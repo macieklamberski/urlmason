@@ -38,6 +38,7 @@ import {
 } from './queries.js'
 import {
   type CheckNames,
+  groupReferenceRegex,
   validateCaseMark,
   validateCheckNames,
   validateCheckRegex,
@@ -525,15 +526,27 @@ const joinRegexes = (regexes: Array<RegExp>): RegExp => {
   return new RegExp([...new Set(sources)].join('|') || '(?!)', 'i')
 }
 
-// A host or domain entry as a regex source: a string as a literal, a pattern without its anchors,
-// and a function as any domain, which `isListedHost` checks after the match.
-const toEntrySource = (entry: HostEntry): string => {
-  if (isFunction(entry)) {
-    return anyDomainSource
+// A function, or a pattern whose flags or groups would change in the joined host regex, which
+// `isListedHost` tests as written after the match.
+const isTestedEntry = (entry: HostEntry): boolean => {
+  if (isString(entry)) {
+    return false
   }
 
+  return (
+    isFunction(entry) || !isAnyOf(entry.flags, ['', 'i']) || groupReferenceRegex.test(entry.source)
+  )
+}
+
+// A host or domain entry as a regex source: a string as a literal, a pattern without its anchors,
+// and a tested entry as any domain.
+const toEntrySource = (entry: HostEntry): string => {
   if (isString(entry)) {
     return escapeRegex(entry)
+  }
+
+  if (isFunction(entry) || isTestedEntry(entry)) {
+    return anyDomainSource
   }
 
   // Each alternative loses its own anchors, so `^\d+$|^x$` reads as `\d+|x` inside the group.
@@ -619,16 +632,24 @@ const toParentDomains = (host: string): Array<string> => {
   return labels.map((_label, index) => labels.slice(index).join('.'))
 }
 
+// A host that is its own registrable domain, as `example.com` and not `blog.example.com`.
+const isApexHost = (host: string): boolean => {
+  return getRegistrableDomain(`https://${host}`) === host
+}
+
 // Whether a host, with or without `www`, is an exact host, one label under a tenant domain, or a
 // subdomain entry or any host under one. `www` is a tenant's label only where it can be a tenant.
+// In a page table `www` is read in front of an exact apex host only, since a subdomain serves no
+// `www` of its own.
 const isListedHost = (host: string, options: UrlTableOptions): boolean => {
   const bareHost = stripWww(host)
   const tenantHosts = options.isWwwTenant ? [host, bareHost] : [bareHost]
   const parentDomains = tenantHosts.map((form) => form.slice(form.indexOf('.') + 1))
+  const isWwwDropped = !options.isFallThrough || isApexHost(bareHost)
 
   return (
     isListedIn(host, options.hosts?.exact) ||
-    isListedIn(bareHost, options.hosts?.exact) ||
+    (isWwwDropped && isListedIn(bareHost, options.hosts?.exact)) ||
     parentDomains.some((domain) => isListedIn(domain, options.hosts?.tenant)) ||
     toParentDomains(host).some((domain) => isListedIn(domain, options.hosts?.subdomain))
   )
@@ -638,11 +659,6 @@ const isListedHost = (host: string, options: UrlTableOptions): boolean => {
 // fills the domain too.
 const getTenantDomain = (host: string, tenants?: Array<HostEntry>): string | undefined => {
   return toParentDomains(host).find((domain) => isListedIn(domain, tenants))
-}
-
-// A host that is its own registrable domain, as `example.com` and not `blog.example.com`.
-const isApexHost = (host: string): boolean => {
-  return getRegistrableDomain(`https://${host}`) === host
 }
 
 // A template as two functions: the values of a URL it takes, and its URL for a page's values.
@@ -690,7 +706,8 @@ const compileRowTemplate = (
 
   const subdomains = options.hosts?.subdomain ?? []
   const hasHosts = hosts.length > 0 || tenantDomains.length > 0 || subdomains.length > 0
-  const hasHostCheck = [...hosts, ...(options.hosts?.tenant ?? []), ...subdomains].some(isFunction)
+  const hostEntries = [...hosts, ...(options.hosts?.tenant ?? []), ...subdomains]
+  const hasHostCheck = hostEntries.some(isTestedEntry)
 
   validateTenantHost(key, host, tenantDomains.length)
   validateOpenTail(key, parsed)
@@ -819,7 +836,7 @@ const compileRowTemplate = (
     const prefixSource = `${hostGuard}${fixedPrefixSource}${tenantPrefixSource}`
 
     if (isPageFixedHost && !isAnyHost) {
-      const forms = listedForms.length > 0 ? listedForms : [host]
+      const forms = [...new Set([host, ...listedForms])]
       const sources = isApexHost(bareHost) ? [toPageHostSource(bareHost)] : forms.map(escapeRegex)
 
       return new RegExp(`^(?:${sources.join('|')})${pathPattern}$`, flags)
@@ -895,7 +912,7 @@ const compileRowTemplate = (
       return { names: toHostNames(host), suffixes: [] }
     }
 
-    if (host === hostPlaceholder || host.includes('{domain}')) {
+    if (host === hostPlaceholder || host.endsWith('{domain}')) {
       const isHostOnly = host === hostPlaceholder
 
       const hostEntries = isHostOnly ? [...hosts, ...subdomains] : []
@@ -1081,8 +1098,11 @@ const compileRowTemplate = (
       }
     }
 
-    // A function among the hosts matched any domain, so the host read is checked by it.
-    if (isHostChecked && hasHostCheck && ('host' in params || 'domain' in params)) {
+    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
+    // so the host read is checked by `isListedHost`.
+    const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
+
+    if (isHostChecked && (hasHostCheck || isPageWww) && ('host' in params || 'domain' in params)) {
       const isListed = isString(params.domain)
         ? isListedIn(params.domain, options.hosts?.tenant)
         : isListedHost(url.hostname, options)

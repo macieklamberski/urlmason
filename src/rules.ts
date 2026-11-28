@@ -76,7 +76,7 @@ const adjacentExpressionRegex = /\{([^{}]*)\}(?=\{([^{}]*)\})/g
 // An expression a URL part ends at, the query and the fragment.
 const partExpressionRegex = /^[?&#]/
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
-const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
+export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 // A port or a user in a host.
 const hostTextRegex = /[:@]/
 
