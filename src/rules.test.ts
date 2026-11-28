@@ -9,17 +9,21 @@ import {
   validateCaseMark,
   validateCheckNames,
   validateCheckRegex,
+  validateDotSegments,
   validateEntityNames,
   validateExpressions,
   validateFragment,
+  validateHostLabels,
   validateHostText,
   validateKeywords,
   validateListNames,
+  validateListPairs,
   validateListSplit,
   validateOpenTail,
   validateOptionalPlacement,
   validateParamNames,
   validatePatternGroups,
+  validatePrototypeNames,
   validateQueryPlaceholders,
   validateQueryValueNames,
   validateReservedNames,
@@ -284,6 +288,76 @@ describe('validateHostText', () => {
   })
 })
 
+describe('validateHostLabels', () => {
+  it('should throw for a label with a value and text outside ASCII', () => {
+    const value = 'https://{blog}-bücher.example/feed'
+    const throwing = () => validateHostLabels(value, '{blog}-bücher.example')
+
+    expect(throwing).toThrow(
+      'The template https://{blog}-bücher.example/feed writes a host label with a value and text outside ASCII, which no URL reads',
+    )
+  })
+
+  it('should take a value beside a fixed label outside ASCII', () => {
+    const value = 'https://{blog}.bücher.example/feed'
+    const throwing = () => validateHostLabels(value, '{blog}.xn--bcher-kva.example')
+
+    expect(throwing).not.toThrow()
+  })
+})
+
+describe('validateDotSegments', () => {
+  it('should throw for a fixed dot segment', () => {
+    const value = 'https://example.com/./{id}'
+    const throwing = () => validateDotSegments(value, '/./{id}')
+
+    expect(throwing).toThrow(
+      'The template https://example.com/./{id} writes the segment ., which a URL parser resolves away',
+    )
+  })
+
+  it('should throw for a fixed dot segment written escaped', () => {
+    const value = 'https://example.com/x/%2E%2e/{id}'
+    const throwing = () => validateDotSegments(value, '/x/%2E%2e/{id}')
+
+    expect(throwing).toThrow(
+      'The template https://example.com/x/%2E%2e/{id} writes the segment %2E%2e, which a URL parser resolves away',
+    )
+  })
+
+  it('should take a segment that holds a dot beside other text', () => {
+    const value = 'https://example.com/.well-known/{id}.xml'
+    const throwing = () => validateDotSegments(value, '/.well-known/{id}.xml')
+
+    expect(throwing).not.toThrow()
+  })
+})
+
+describe('validateListPairs', () => {
+  it('should throw for two lists with only a value between them', () => {
+    const value = 'https://example.com{/sections*}/{lang}{/tags*}'
+    const throwing = () => validateListPairs(value, '{/sections*}/{lang}{/tags*}')
+
+    expect(throwing).toThrow(
+      'The template https://example.com{/sections*}/{lang}{/tags*} writes {/sections*} and {/tags*} with no fixed text between them, so the two are split by a guess',
+    )
+  })
+
+  it('should take two lists with fixed text between them', () => {
+    const value = 'https://example.com{/project*}/tree/{branch}{/file*}'
+    const throwing = () => validateListPairs(value, '{/project*}/tree/{branch}{/file*}')
+
+    expect(throwing).not.toThrow()
+  })
+
+  it('should take the base in front of a list', () => {
+    const value = '{scheme}://{host}{/base*}{/path*}/feed/'
+    const throwing = () => validateListPairs(value, '{/base*}{/path*}/feed/')
+
+    expect(throwing).not.toThrow()
+  })
+})
+
 describe('validateBasePlacement', () => {
   it('should throw for a base behind a host of more than one placeholder', () => {
     const value = 'https://{blog}.{domain}{/base*}/feed'
@@ -476,6 +550,13 @@ describe('validateQueryPlaceholders', () => {
     expect(throwing).toThrow(`Not a URL template: ${value}`)
   })
 
+  it('should throw for a list in a query value', () => {
+    const value = 'https://example.com/x?q={/tags*}'
+    const throwing = () => validateQueryPlaceholders(value, [], [['q', '{/tags*}']], '?q={/tags*}')
+
+    expect(throwing).toThrow(`Not a URL template: ${value}`)
+  })
+
   it('should take a flag whose fixed text holds an escape', () => {
     const value = 'https://example.com/p?caf%C3%A9{id}'
     const throwing = () => validateQueryPlaceholders(value, ['café{id}'], [], '?caf%C3%A9{id}')
@@ -585,6 +666,48 @@ describe('validateReservedNames', () => {
       reservedNames: ['url'],
     }
     const throwing = () => validateReservedNames(value)
+
+    expect(throwing).not.toThrow()
+  })
+})
+
+describe('validatePrototypeNames', () => {
+  it('should throw for a placeholder named as a member of every object', () => {
+    const value: TemplateNames = {
+      template: 'https://example.com/u/{constructor}',
+      queryValueNames: [],
+      placeholderNames: ['constructor'],
+      reservedNames: [],
+    }
+    const throwing = () => validatePrototypeNames(value)
+
+    expect(throwing).toThrow(
+      'The template https://example.com/u/{constructor} writes constructor, a name every object already holds',
+    )
+  })
+
+  it('should throw for a query name named as a member of every object', () => {
+    const value: TemplateNames = {
+      template: 'https://example.com/u{?toString}',
+      queryValueNames: ['toString'],
+      placeholderNames: [],
+      reservedNames: [],
+    }
+    const throwing = () => validatePrototypeNames(value)
+
+    expect(throwing).toThrow(
+      'The template https://example.com/u{?toString} writes toString, a name every object already holds',
+    )
+  })
+
+  it('should take names no object holds', () => {
+    const value: TemplateNames = {
+      template: 'https://example.com/{user}/{+url}{?page}',
+      queryValueNames: ['page'],
+      placeholderNames: ['user'],
+      reservedNames: ['url'],
+    }
+    const throwing = () => validatePrototypeNames(value)
 
     expect(throwing).not.toThrow()
   })
@@ -830,7 +953,7 @@ describe('validateCaseMark', () => {
   })
 
   it('should throw for a marked value in a template with two lists', () => {
-    const value = parseTemplate('https://example.com{/sections*}/{lang}{/tags*}')
+    const value = parseTemplate('https://example.com{/sections*}/in/{lang}{/tags*}')
     const throwing = () => validateCaseMark('feed', value, { case: ['lang'] })
 
     expect(throwing).toThrow(
@@ -862,6 +985,44 @@ describe('validateListNames', () => {
 
     expect(throwing).toThrow(
       'The post row writes path as one value, which another template writes as a list',
+    )
+  })
+
+  it('should throw for a name one template writes as a list and another as a query name', () => {
+    const value: Array<NamedTemplate> = [
+      {
+        key: 'archive',
+        names: ['path*'],
+      },
+      {
+        key: 'search',
+        names: [],
+        optionalNames: ['path'],
+      },
+    ]
+    const throwing = () => validateListNames(value)
+
+    expect(throwing).toThrow(
+      'The search row writes path as one value, which another template writes as a list',
+    )
+  })
+
+  it('should throw for a name one template passes as a map and another writes as one value', () => {
+    const value: Array<NamedTemplate> = [
+      {
+        key: 'search',
+        names: [],
+        passedName: 'query',
+      },
+      {
+        key: 'page',
+        names: ['query'],
+      },
+    ]
+    const throwing = () => validateListNames(value)
+
+    expect(throwing).toThrow(
+      'The page row writes query as one value, which another template writes as a map',
     )
   })
 

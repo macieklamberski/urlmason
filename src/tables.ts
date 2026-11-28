@@ -428,8 +428,9 @@ const toCheckFunctions = <Rest extends Array<unknown>>(
 
     validateCheckRegex(name, check)
 
-    // The anchors bind the whole pattern only where no `|` sits outside a group, as in `^\d+|x$`.
-    const wholeRegex = new RegExp(`^(?:${check.source})$`, check.flags)
+    // The anchors bind the whole pattern only where no `|` sits outside a group, as in `^\d+|x$`,
+    // and only without the `m` flag, which ends a value at its first line break.
+    const wholeRegex = new RegExp(`^(?:${check.source})$`, check.flags.replace('m', ''))
 
     functions[name] = (value, ..._rest) => wholeRegex.test(value)
   }
@@ -1804,7 +1805,12 @@ const createTable = <const Row extends UrlRow>(
   const compiled = compiledRows.flat()
 
   validateListNames(
-    compiled.map((template) => ({ key: rows[template.rowIndex].key, names: template.names })),
+    compiled.map((template) => ({
+      key: rows[template.rowIndex].key,
+      names: template.names,
+      optionalNames: template.optionalNames,
+      passedName: template.passedName,
+    })),
   )
   const checkNames: CheckNames = {
     templates: compiled.map((template) => ({
