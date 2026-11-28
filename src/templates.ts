@@ -24,6 +24,7 @@ import {
   nonAsciiRegex,
   parseQuery,
   type QueryPair,
+  toFlagNames,
   toPair,
   toSearchParams,
   writeQuery,
@@ -144,6 +145,12 @@ export type CompiledNameFlag = {
   rawRegex: RegExp
 }
 
+export type FlagValueCheck = (
+  name: string,
+  value: string,
+  values: Record<string, UrlValue>,
+) => boolean
+
 export type ListSplit = {
   list: string
   reserved: string
@@ -198,8 +205,15 @@ export type CompiledTemplate = Omit<ParsedTemplate, 'params' | 'nameFlags'> & {
   // own spelling.
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
   readRawFragment: (hash: string) => RegExpExecArray | undefined
+  // The match of the first flag that takes a pair with no value under the name: its pattern takes
+  // the name, no other part of the template names it, and the checks pass the values it holds.
+  readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
+  // The index each flag takes among the names of the pairs with no value, undefined for a pair with
+  // one: the first name no earlier flag took that the flag takes as `readFlagName` does, else the
+  // first its pattern takes, which the checks then refuse, or -1.
+  claimFlags: (names: Array<string | undefined>, values: Record<string, UrlValue>) => Array<number>
   // The pairs in the order the template writes them, and every other pair behind them as given.
-  orderPairs: (pairs: Array<QueryPair>) => Array<QueryPair>
+  orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
   // A value as a pretty build writes it in a part of the URL other than the host.
   encodeValue: (value: string, part: TextPart) => string
   // Fixed query text and a name as the template writes them, and a pair as its text writes it.
@@ -1059,6 +1073,8 @@ export const compileTemplate = (
   // The marks a table reads a query under, where a `;` or a leading `amp;` written in a name or a
   // value would split its pair, and the names whose copies read in any letter case.
   lenient: Pick<UrlLenient, 'semicolon' | 'ampersandEntity' | 'case'> = {},
+  // Whether the checks pass a value a flag's name holds, beside the values read so far.
+  isFlagValueChecked: FlagValueCheck = () => true,
 ): CompiledTemplate => {
   const { scheme, host, path, isOpen, names, reservedNames, restName } = parsed
   const captured: Array<Captured> = []
@@ -1166,27 +1182,89 @@ export const compileTemplate = (
       rawRegex: new RegExp(`^${rawGuard}${rawSource}$`, 'd'),
     }
   })
-  // A pair's place is the first part of the query that takes it: a fixed pair or a flag as
-  // written, then an optional name.
-  const queryParts = [
-    ...parsed.queryOrder.map((name) => {
-      const flag = nameFlags[parsed.nameFlags.indexOf(name)]
+  const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
+  // A pair under a name the template takes is no flag, as `print` of `?p{id}&print`.
+  const matchFlagPattern = (flag: CompiledNameFlag, name: string): RegExpExecArray | undefined => {
+    const match = isAnyOf(name, takenNames) ? null : flag.regex.exec(name)
 
-      if (!flag) {
-        return (pair: QueryPair) => isNamed(pair, name)
-      }
-
-      return (pair: QueryPair) => !pair.rawValue && flag.regex.test(pair.name)
-    }),
-    ...parsed.optionalNames.map((name) => (pair: QueryPair) => isNamed(pair, name)),
-  ]
-  const toQueryPlace = (pair: QueryPair): number => {
-    const place = queryParts.findIndex((isPart) => isPart(pair))
-
-    return place === -1 ? queryParts.length : place
+    if (match) {
+      return match
+    }
   }
-  const orderPairs: CompiledTemplate['orderPairs'] = (pairs) => {
-    return [...pairs].sort((left, right) => toQueryPlace(left) - toQueryPlace(right))
+  // Nor is a pair whose value a check refuses.
+  const matchFlagName = (
+    flag: CompiledNameFlag,
+    name: string,
+    values: Record<string, UrlValue>,
+  ): RegExpExecArray | undefined => {
+    const match = matchFlagPattern(flag, name)
+
+    if (!match) {
+      return
+    }
+
+    const isChecked = Object.entries(match.groups ?? {}).every(([group, value]) => {
+      const groupCaptured = getCaptured(group)
+
+      return !groupCaptured || isFlagValueChecked(groupCaptured.name, value, values)
+    })
+
+    if (isChecked) {
+      return match
+    }
+  }
+  const readFlagName: CompiledTemplate['readFlagName'] = (name, values) => {
+    for (const flag of nameFlags) {
+      const match = matchFlagName(flag, name, values)
+
+      if (match) {
+        return match
+      }
+    }
+  }
+  const claimFlags: CompiledTemplate['claimFlags'] = (flagNames, values) => {
+    const indexes: Array<number> = []
+
+    for (const flag of nameFlags) {
+      const findFree = (match: (name: string) => RegExpExecArray | undefined): number => {
+        return flagNames.findIndex((name, nameIndex) => {
+          return name !== undefined && !indexes.includes(nameIndex) && match(name) !== undefined
+        })
+      }
+      const checkedIndex = findFree((name) => matchFlagName(flag, name, values))
+      // A row whose checks refuse every pair the pattern takes refuses the URL, which then passes
+      // to no row of another shape.
+      const index =
+        checkedIndex === -1 ? findFree((name) => matchFlagPattern(flag, name)) : checkedIndex
+
+      indexes.push(index)
+    }
+
+    return indexes
+  }
+  // A pair's place is the first part of the query that takes it: a fixed pair or the flag that
+  // took it, then an optional name.
+  const namedParts = [
+    ...parsed.queryOrder.map((name) => (parsed.nameFlags.includes(name) ? undefined : name)),
+    ...parsed.optionalNames,
+  ]
+  const flagPlaces = [...namedParts.keys()].filter((place) => namedParts[place] === undefined)
+  const orderPairs: CompiledTemplate['orderPairs'] = (pairs, values) => {
+    const flagIndexes = claimFlags(toFlagNames(pairs), values)
+    const toQueryPlace = (pair: QueryPair, index: number): number => {
+      const flagIndex = flagIndexes.indexOf(index)
+      const place =
+        flagIndex === -1
+          ? namedParts.findIndex((name) => name !== undefined && isNamed(pair, name))
+          : flagPlaces[flagIndex]
+
+      return place === -1 ? namedParts.length : place
+    }
+    const places = pairs.map(toQueryPlace)
+
+    return [...pairs.keys()]
+      .sort((left, right) => places[left] - places[right])
+      .map((index) => pairs[index])
   }
   const multiSegmentCaptures = Object.fromEntries(
     names.filter(isMultiSegment).map((name) => [name, multiSegmentCapture]),
@@ -1320,13 +1398,15 @@ export const compileTemplate = (
     return match
   }
 
-  const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
   // The pairs no other part of the template takes, a name given twice as a list of its values.
-  const readPassedQuery = (searchParams: URLSearchParams): UrlMap => {
+  const readPassedQuery = (
+    searchParams: URLSearchParams,
+    values: Record<string, UrlValue>,
+  ): UrlMap => {
     const lists = new Map<string, Array<string>>()
 
     for (const [name, value] of searchParams) {
-      const isFlag = !value && nameFlags.some((flag) => flag.regex.test(name))
+      const isFlag = !value && readFlagName(name, values) !== undefined
 
       if (isAnyOf(name, takenNames) || isFlag) {
         continue
@@ -1430,19 +1510,33 @@ export const compileTemplate = (
       }
     }
 
-    const flagNames = [...getSearchParams()].filter(([, value]) => !value).map(([name]) => name)
+    const flagNames = [...getSearchParams()].map(([name, value]) => (value ? undefined : name))
+    const flagIndexes = claimFlags(flagNames, values)
 
-    // A flag is the first pair with no value whose name the flag's pattern takes and no earlier
-    // flag took.
-    for (const { regex } of nameFlags) {
-      const index = flagNames.findIndex((name) => regex.test(name))
-      const flagMatch = index === -1 ? null : regex.exec(flagNames[index])
+    for (const [flagIndex, { regex }] of nameFlags.entries()) {
+      const flagMatch = regex.exec(flagNames[flagIndexes[flagIndex]] ?? '')
 
       if (!flagMatch || !readGroups(values, copyRead, flagMatch.groups)) {
         return
       }
+    }
 
-      flagNames.splice(index, 1)
+    // A flag given twice has one value, as a name is, so a copy under another value reads nothing.
+    const hasOtherFlagValue = flagNames.some((name, index) => {
+      if (name === undefined || flagIndexes.includes(index)) {
+        return false
+      }
+
+      const matches = nameFlags.map((flag) => matchFlagName(flag, name, values)).filter(isPresent)
+
+      return (
+        matches.length > 0 &&
+        !matches.some((match) => readGroups({ ...values }, copyRead, match.groups))
+      )
+    })
+
+    if (hasOtherFlagValue) {
+      return
     }
 
     for (const name of parsed.optionalNames) {
@@ -1454,7 +1548,7 @@ export const compileTemplate = (
     }
 
     if (parsed.passedName !== undefined) {
-      const passed = readPassedQuery(getSearchParams())
+      const passed = readPassedQuery(getSearchParams(), values)
 
       if (Object.keys(passed).length > 0) {
         values[parsed.passedName] = passed
@@ -1603,8 +1697,8 @@ export const compileTemplate = (
       const map = isPlainObject(passed) ? passed : { [passedName]: passed }
 
       for (const [name, item] of toMapEntries(map)) {
-        // A name the template writes itself, or one a flag takes, would not read back into the map.
-        if (isAnyOf(name, takenNames) || nameFlags.some((flag) => flag.regex.test(name))) {
+        // A name the template writes itself would not read back into the map.
+        if (isAnyOf(name, takenNames)) {
           return
         }
 
@@ -1645,7 +1739,7 @@ export const compileTemplate = (
     const base = writeBase(`${filledScheme}://${filledHost}${filledPath}`, pairs)
     const filledFragment =
       writtenFragment === undefined ? '' : `#${fillPlaceholders(writtenFragment, 'fragment')}`
-    const url = `${base}${writeQuery(orderPairs(pairs))}${filledFragment}`
+    const url = `${base}${writeQuery(orderPairs(pairs, values))}${filledFragment}`
     const parsedUrl = parseUrl(url)
 
     // A scheme or host value can move the URL to another scheme or host that still parses, as the
@@ -1675,6 +1769,8 @@ export const compileTemplate = (
     fill,
     readFragment,
     readRawFragment,
+    readFlagName,
+    claimFlags,
     orderPairs,
     encodeValue,
     encodeQueryText,
