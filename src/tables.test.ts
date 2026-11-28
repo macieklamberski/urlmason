@@ -7023,6 +7023,18 @@ describe('defineTable', () => {
       expect(unicodeHosts.buildUrl('shop', value)).toBe(expected)
     })
 
+    it('should read a host row under any host beside a fixed host outside ASCII', () => {
+      const value = 'https://example.org/shop/42'
+      const expected = 'shop'
+      const table = defineTable([
+        { key: 'book', main: 'https://bücher.example/feed/{id}' },
+        { key: 'shop', main: 'https://{host}/shop/{id}' },
+      ])
+      const match = table.readUrl(value, { isAnyHost: true })
+
+      expect(match?.key).toBe(expected)
+    })
+
     it('should read a URL on the host of a template written in capitals as exact', () => {
       const value = 'https://books.example.com/42'
       const match = capitalHosts.readUrl(value)
