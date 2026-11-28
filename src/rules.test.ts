@@ -818,6 +818,15 @@ describe('validateCaseMark', () => {
     )
   })
 
+  it('should throw for a marked value that shares the name of a flag', () => {
+    const value = parseTemplate('https://example.com/p?{user}-{id}')
+    const throwing = () => validateCaseMark('feed', value, { case: ['user'] })
+
+    expect(throwing).toThrow(
+      'The feed row marks the case of user, which shares a part of its URL with another value',
+    )
+  })
+
   it('should throw for a marked value that shares a query value', () => {
     const value = parseTemplate('https://example.com/range.rss?r={from}-{to}')
     const throwing = () => validateCaseMark('feed', value, { case: ['to'] })
