@@ -12,12 +12,11 @@ import {
   validateEntityNames,
   validateExpressions,
   validateFragment,
-  validateHostNames,
   validateHostText,
+  validateKeywords,
   validateListNames,
   validateListSplit,
   validateOpenTail,
-  validateOpenTailPlacement,
   validateOptionalPlacement,
   validateParamNames,
   validatePatternGroups,
@@ -40,6 +39,21 @@ const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/]
 const splitCheckNames: Array<string> = ['options', 'url']
 const groupPatterns: Array<RegExp> = [/^(\w)\1$/, /^(?<letter>\w)\k<letter>$/, /^(?<year>\d{4})$/]
 const plainGroupPatterns: Array<RegExp> = [/^(\d+)-(\w+)$/, /^(?=\d)\w+$/, /^(?<=a)\w+$/, /^\\1$/]
+const misplacedKeywords: Array<string> = [
+  'https://example.com/{tail}/feed',
+  'https://example.com/feed?page={base}',
+  'https://example.com/{/tail*}/feed',
+  'https://example.com/{/base*}',
+  'https://example.com/feed{?page,tail}',
+  'https://example.com/raw/{+base}',
+  'https://example.com/feed{#tail}',
+  '{base}://example.com/feed',
+]
+const keywordLikeTemplates: Array<string> = [
+  'https://example.com/{tails}/feed',
+  'https://example.com{/basement*}/feed',
+  'https://example.com/{host}/{domain}/{scheme}',
+]
 const separatedTemplates: Array<string> = [
   'https://example.com/{slug}-{id}',
   'https://example.com/{user}{/tail*}',
@@ -213,19 +227,31 @@ describe('validateAdjacentValues', () => {
   })
 })
 
-describe('validateHostNames', () => {
-  it('should throw for `{host}` outside the host', () => {
-    const value = 'https://example.com/{host}/feed'
-    const throwing = () => validateHostNames(value, ['host'])
+describe('validateKeywords', () => {
+  it.each(misplacedKeywords)('should throw for a keyword in %s', (value) => {
+    const throwing = () => validateKeywords(value, [value])
+
+    expect(throwing).toThrow('but base is only {/base*} right behind the host and tail only')
+  })
+
+  it('should name the expression that writes the keyword', () => {
+    const value = 'https://example.com/{tail}/feed'
+    const throwing = () => validateKeywords(value, [value])
 
     expect(throwing).toThrow(
-      'The template https://example.com/{host}/feed writes {host} outside its host, where it reads no host',
+      'The template https://example.com/{tail}/feed writes {tail}, but base is only {/base*} right behind the host and tail only {/tail*} at the end of the path',
     )
   })
 
-  it('should take other names outside the host', () => {
-    const value = 'https://{host}/domain/{domain}/feed'
-    const throwing = () => validateHostNames(value, ['domain'])
+  it.each(keywordLikeTemplates)('should take %s', (value) => {
+    const throwing = () => validateKeywords(value, [value])
+
+    expect(throwing).not.toThrow()
+  })
+
+  it('should take parts left out', () => {
+    const value = 'https://example.com/feed'
+    const throwing = () => validateKeywords(value, [undefined, ''])
 
     expect(throwing).not.toThrow()
   })
@@ -259,34 +285,25 @@ describe('validateHostText', () => {
 })
 
 describe('validateBasePlacement', () => {
-  it('should throw for a base behind a fixed host', () => {
-    const value = 'https://example.com{/base*}/feed'
-    const throwing = () => validateBasePlacement(value, 'example.com', '{/base*}/feed')
-
-    expect(throwing).toThrow(
-      'The template https://example.com{/base*}/feed writes {/base*} behind a host other than {host}, where no URL reads it',
-    )
-  })
-
-  it('should throw for a base behind a tenant host', () => {
+  it('should throw for a base behind a host of more than one placeholder', () => {
     const value = 'https://{blog}.{domain}{/base*}/feed'
-    const throwing = () => validateBasePlacement(value, '{blog}.{domain}', '{/base*}/feed')
+    const throwing = () => validateBasePlacement(value, undefined, '{/base*}/feed')
 
     expect(throwing).toThrow(
-      'The template https://{blog}.{domain}{/base*}/feed writes {/base*} behind a host other than {host}, where no URL reads it',
+      'The template https://{blog}.{domain}{/base*}/feed writes {/base*} behind a host other than one placeholder, where no URL reads it',
     )
   })
 
-  it('should take a base behind `{host}`', () => {
-    const value = '{scheme}://{host}{/base*}/feed'
-    const throwing = () => validateBasePlacement(value, '{host}', '{/base*}/feed')
+  it('should take a base behind a host of one placeholder', () => {
+    const value = '{scheme}://{site}{/base*}/feed'
+    const throwing = () => validateBasePlacement(value, 'site', '{/base*}/feed')
 
     expect(throwing).not.toThrow()
   })
 
   it('should take a list named otherwise behind a fixed host', () => {
     const value = 'https://example.com{/sections*}/feed'
-    const throwing = () => validateBasePlacement(value, 'example.com', '{/sections*}/feed')
+    const throwing = () => validateBasePlacement(value, undefined, '{/sections*}/feed')
 
     expect(throwing).not.toThrow()
   })
@@ -694,29 +711,6 @@ describe('validateListSplit', () => {
   })
 })
 
-describe('validateOpenTailPlacement', () => {
-  it('should throw for an open tail in front of more of the path', () => {
-    const value = parseTemplate('https://example.com/{/tail*}/feed')
-    const throwing = () => validateOpenTailPlacement('feed', value)
-
-    expect(throwing).toThrow('The feed row writes {/tail*} elsewhere than at the end of its path')
-  })
-
-  it('should throw for an open tail in the query', () => {
-    const value = parseTemplate('https://example.com/{owner}?tab={/tail*}')
-    const throwing = () => validateOpenTailPlacement('feed', value)
-
-    expect(throwing).toThrow('The feed row writes {/tail*} elsewhere than at the end of its path')
-  })
-
-  it('should take an open tail at the end of the path', () => {
-    const value = parseTemplate('https://example.com/feed{/tail*}')
-    const throwing = () => validateOpenTailPlacement('feed', value)
-
-    expect(throwing).not.toThrow()
-  })
-})
-
 describe('validateEntityNames', () => {
   const parsed = parseTemplate('https://example.com/feed?alt=rss&amp;page=1')
 
@@ -761,14 +755,20 @@ describe('validateSemicolons', () => {
 })
 
 describe('validateTenantHost', () => {
-  it('should throw for a `{domain}` host with no tenant domains', () => {
-    const throwing = () => validateTenantHost('blog', '{blog}.{domain}', 0)
+  it('should throw for a tenant domain slot with no tenant domains', () => {
+    const throwing = () => validateTenantHost('blog', 'domain', 0)
 
     expect(throwing).toThrow('No hosts for the blog row')
   })
 
-  it('should take a `{domain}` host with tenant domains', () => {
-    const throwing = () => validateTenantHost('blog', '{blog}.{domain}', 1)
+  it('should take a tenant domain slot with tenant domains', () => {
+    const throwing = () => validateTenantHost('blog', 'domain', 1)
+
+    expect(throwing).not.toThrow()
+  })
+
+  it('should take a host with no tenant domain slot', () => {
+    const throwing = () => validateTenantHost('blog', undefined, 0)
 
     expect(throwing).not.toThrow()
   })
@@ -782,13 +782,6 @@ describe('validateOpenTail', () => {
     expect(throwing).toThrow(
       'The feed row writes {/tail*} in a path with path, which takes several segments, so the two are split by a guess',
     )
-  })
-
-  it('should throw for an open tail beside a value named tail', () => {
-    const value = parseTemplate('https://example.com/{tail}/feed{/tail*}')
-    const throwing = () => validateOpenTail('feed', value)
-
-    expect(throwing).toThrow('The feed row names a value tail, which {/tail*} is read as')
   })
 
   it('should take an open tail behind values of one segment', () => {

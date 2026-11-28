@@ -21,13 +21,13 @@ export type UrlLenient = {
 
 export type UrlRow<Key extends string = string> = {
   key: Key
-  // The row's URL. `{name}` is one host label, path segment or query value, `{scheme}` the page's
-  // scheme, `{/name*}` one or more path segments, `{/base*}` behind the host the folder the site
-  // sits in, and `{/tail*}` at the end of the path any segments. The base and the tail may be
-  // empty. `{+name}` is path text as written, slashes included, up to the next fixed text, and at
-  // the end of a template with no query or fragment the rest of the URL. A fragment is written
-  // behind a `#`, as `#!/video/{id}`, or whole as `{#name}`, and a URL then has to carry it. A
-  // `{host}` row of a table without hosts reads only on any host.
+  // The row's URL. `{name}` is one host label, path segment or query value, and of any name the
+  // scheme, a host of one placeholder, or the last label of a host of several, a tenant domain.
+  // `{/name*}` is one or more path segments, `{/base*}` right behind the host the folder the site
+  // sits in, and `{/tail*}` at the end of the path any segments, both possibly empty and both
+  // names written nowhere else. `{+name}` is path text as written up to the next fixed text, and
+  // at the end of a template with no query or fragment the rest of the URL. A fragment is written
+  // behind a `#`, as `#!/video/{id}`, or whole as `{#name}`, and a URL then has to carry it.
   main: string
   // Other URLs that serve the same thing, such as a legacy host, written as `main` is.
   aliases?: Array<string>
@@ -63,16 +63,16 @@ export type UrlValues = Record<string, UrlValue | undefined>
 export type UrlHostCheck = (host: string) => boolean
 
 export type UrlHosts = {
-  // The exact hosts a `{host}` placeholder stands for. A pattern stands for one name across
+  // The exact hosts a host of one placeholder stands for. A pattern stands for one name across
   // suffixes, such as `/^example\.(?:com|de)$/`, anchored at both ends, and matches the host as
   // given or without `www`. A function stands for the hosts it accepts.
   exact?: Array<string | RegExp | UrlHostCheck>
-  // The domains tenants live under: a `{domain}` placeholder stands for one, and `{host}` for every
-  // one-label tenant under one. A pattern stands for a family of domains, such as
-  // `/^blogspot\.(?:com|com\.[a-z]{2})$/`, anchored at both ends, and a function for the domains
-  // it accepts.
+  // The domains tenants live under: the last label of a host of several stands for one, and a host
+  // of one placeholder for every one-label tenant under one. A pattern stands for a family of
+  // domains, such as `/^blogspot\.(?:com|com\.[a-z]{2})$/`, anchored at both ends, and a function
+  // for the domains it accepts.
   tenant?: Array<string | RegExp | UrlHostCheck>
-  // The domains a `{host}` placeholder stands for together with every host under them, at any
+  // The domains a host of one placeholder stands for together with every host under them, at any
   // depth, as `example.com` for `example.com`, `blog.example.com` and `a.b.example.com`. A pattern
   // and a function stand for the domains they accept.
   subdomain?: Array<string | RegExp | UrlHostCheck>
@@ -105,9 +105,10 @@ export type UrlTableOptions = {
   isFallThrough?: boolean
 }
 
-// How the `{host}` rows read a URL on any host. With either option only those rows are read,
-// `hosts` is left aside, the URL is never exact, and `scheme`, `host` and a `base` that is not
-// empty are among the values read. A row without `{/base*}` reads only an empty base.
+// How the rows whose host is one placeholder read a URL on any host. With either option only those
+// rows are read, `hosts` is left aside, and the URL is never exact. The scheme and the host are
+// read under the names the row's template gives them, and a `base` that is not empty under its
+// own. A row without `{/base*}` reads only an empty base.
 export type UrlReadOptions = {
   // The folder the page lives under, as `/forum`. The URL's path starts with it, in any letter
   // case and trailing slash. It wins over `isAnyHost`.
@@ -142,8 +143,8 @@ type CommonNames<Template extends string> = (
   ? Names
   : never
 
-// The open tail is no value, the base is absent where it is empty, and a query name where the URL
-// leaves it out.
+// The keywords: the open tail is no value, and the base is absent where it is empty. A query name
+// is absent where the URL leaves it out.
 type TailName = '/tail*'
 type BaseName = '/base*'
 type QueryName = `?${string}`
@@ -186,24 +187,14 @@ type KeyRows<Key, Row> = [Extract<Row, { key: Key }>] extends [never]
 
 type KeyValues<Key, Row> = TemplateValues<RowTemplates<KeyRows<Key, Row>>>
 
-// The values the read options add: a read under any host or a given base reads the scheme of a row
-// that writes its own, a read of the table's own hosts adds none, and options that do not say which
-// read it is may add it.
-type OptionValues<Options> = [Options] extends [{ isAnyHost: true } | { base: UrlValue }]
-  ? { scheme: string }
-  : [Options] extends [undefined | { isAnyHost?: false; base?: undefined }]
-    ? unknown
-    : { scheme?: string }
+export type UrlMatch<Key extends string, Row> = Key extends Key ? UrlKeyMatch<Key, Row> : never
 
-export type UrlMatch<Key extends string, Row, Options = undefined> = Key extends Key
-  ? UrlKeyMatch<Key, Row, Options>
-  : never
-
-export type UrlKeyMatch<Key extends string, Row, Options = undefined> = {
+export type UrlKeyMatch<Key extends string, Row> = {
   key: Key
-  // The values read, decoded. The segments a row's `{/tail*}` took are no value: only the checks
-  // see them, as `tail`. A URL with a tail is not exact and has no main URL.
-  values: KeyValues<Key, Row> & OptionValues<Options>
+  // The values read, decoded, each under the name its template gives it. The segments a row's
+  // `{/tail*}` took are no value: only the checks see them, as `tail`. A URL with a tail is not
+  // exact and has no main URL.
+  values: KeyValues<Key, Row>
   row: Row
   isAliasMatch: boolean
   // Whether the URL is written as the row writes it: the same case, the same trailing slash, each
@@ -238,10 +229,7 @@ export type UrlTable<Key extends string, Row> = {
   rows: Array<Row>
   buildUrl: (key: Key, values?: UrlValues, options?: UrlBuildOptions<Row>) => string | undefined
   buildUrls: (key: Key, values?: UrlValues, options?: UrlBuildOptions<Row>) => Array<string>
-  readUrl: <Options extends UrlReadOptions | undefined = undefined>(
-    url: string,
-    options?: Options,
-  ) => UrlMatch<Key, Row, Options> | undefined
+  readUrl: (url: string, options?: UrlReadOptions) => UrlMatch<Key, Row> | undefined
   // The URL written as its row's main URL, a main URL as itself, or undefined for a URL the table
   // does not hold or cannot rewrite safely.
   getMainUrl: (url: string, options?: UrlWriteOptions) => string | undefined

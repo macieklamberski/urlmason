@@ -52,7 +52,8 @@ export type NamedTemplate = {
   names: Array<string>
 }
 
-const hostPlaceholder = '{host}'
+// The names of the folder behind the host and of the tail at the end of the path.
+const keywords = ['base', 'tail']
 
 const expressionRegex = /\{([^{}]*)\}/g
 const braceRegex = /[{}]/
@@ -77,6 +78,8 @@ const adjacentExpressionRegex = /\{([^{}]*)\}(?=\{([^{}]*)\})/g
 const partExpressionRegex = /^[?&#]/
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
+// The operator in front of an expression's names, as `?` of `{?a,b}`.
+const operatorRegex = /^[/+#?&]/
 // A port or a user in a host.
 const hostTextRegex = /[:@]/
 
@@ -162,16 +165,25 @@ export const validateAdjacentValues = (template: string): void => {
   }
 }
 
-// `{host}` names the host, so elsewhere it would read the URL's own host.
-export const validateHostNames = (template: string, outsideNames: Array<string>): void => {
-  if (outsideNames.includes('host')) {
-    throw new Error(t(locales.errors.misplacedHostName, { template, expression: hostPlaceholder }))
+// `base` and `tail` are read as the folder and the tail wherever they sit, so the parts of a
+// template outside those two places name neither.
+export const validateKeywords = (template: string, parts: Array<string | undefined>): void => {
+  for (const [expression, body] of parts.join('').matchAll(expressionRegex)) {
+    const names = body.replace(operatorRegex, '').split(',')
+
+    if (names.some((name) => keywords.includes(toBareName(name)))) {
+      throw new Error(t(locales.errors.misplacedKeyword, { template, expression }))
+    }
   }
 }
 
-// The base is read only on a `{host}` host, so behind any other no URL reads it.
-export const validateBasePlacement = (template: string, host: string, path: string): void => {
-  if (path.startsWith(basePlaceholder) && host !== hostPlaceholder) {
+// The base is read only on a host of one placeholder, so behind any other no URL reads it.
+export const validateBasePlacement = (
+  template: string,
+  hostName: string | undefined,
+  path: string,
+): void => {
+  if (path.startsWith(basePlaceholder) && hostName === undefined) {
     throw new Error(t(locales.errors.misplacedBase, { template }))
   }
 }
@@ -330,13 +342,6 @@ export const validateListSplit = (
   }
 }
 
-// An open tail anywhere but at the end of the path, as `{/tail*}/feed`, has no end to read it to.
-export const validateOpenTailPlacement = (key: string, parsed: ParsedTemplate): void => {
-  if (`${parsed.host}${parsed.path}${parsed.search ?? ''}`.includes(openTailSuffix)) {
-    throw new Error(t(locales.errors.misplacedOpenTail, { key }))
-  }
-}
-
 // Behind another pair a name that starts with `amp;` is written `&amp;`, which a table under the
 // mark reads as `&`.
 export const validateEntityNames = (
@@ -367,9 +372,14 @@ export const validateSemicolons = (
   }
 }
 
-// A `{domain}` host reads only the tenant domains, so a table without them reads none.
-export const validateTenantHost = (key: string, host: string, tenantCount: number): void => {
-  if (host.includes('{domain}') && tenantCount === 0) {
+// A host of several labels that ends in a placeholder reads only the tenant domains there, so a
+// table without them reads none.
+export const validateTenantHost = (
+  key: string,
+  parentName: string | undefined,
+  tenantCount: number,
+): void => {
+  if (parentName !== undefined && tenantCount === 0) {
     throw new Error(t(locales.errors.missingHosts, { key }))
   }
 }
@@ -387,10 +397,6 @@ export const validateOpenTail = (key: string, parsed: ParsedTemplate): void => {
     const name = toBareName(multiSegmentName)
 
     throw new Error(t(locales.errors.openTailBesideMultiSegment, { key, name }))
-  }
-
-  if (parsed.names.some((name) => toBareName(name) === openTailName)) {
-    throw new Error(t(locales.errors.openTailName, { key }))
   }
 }
 
