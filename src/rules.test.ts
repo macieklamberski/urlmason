@@ -934,6 +934,15 @@ describe('validateCaseMark', () => {
     )
   })
 
+  it('should throw for a marked value that shares a fragment segment', () => {
+    const value = parseTemplate('https://example.com/app#!/{user}-{lang}')
+    const throwing = () => validateCaseMark('feed', value, { case: ['lang'] })
+
+    expect(throwing).toThrow(
+      'The feed row marks the case of lang, which shares a part of its URL with another value',
+    )
+  })
+
   it('should throw for a marked value that shares the name of a flag', () => {
     const value = parseTemplate('https://example.com/p?{user}-{id}')
     const throwing = () => validateCaseMark('feed', value, { case: ['user'] })

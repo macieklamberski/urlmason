@@ -71,8 +71,9 @@ export type Captured = {
   name: string
   part: TemplatePart
   isList: boolean
-  // Whether a check pattern reads it, which can take a slash no value of one segment holds.
-  isPatterned: boolean
+  // Where a check pattern reads it, the characters a value of its part holds, since a pattern can
+  // take others, as a slash in a path segment or a dot in a host label.
+  unitRegex?: RegExp
 }
 
 // A parameter a template sets itself, as `alt=rss`, `id={id}` or the flag `rss`.
@@ -183,7 +184,7 @@ export type CompiledParam = TemplateParam & {
 
 export type CaptureIn = (
   part: TemplatePart,
-) => (name: string, source: string, isPatterned?: boolean) => string
+) => (name: string, source: string, patternUnit?: string) => string
 
 // The values of a URL, and whether copies of a name matched only in another case, which the case
 // mark made possible.
@@ -313,6 +314,33 @@ export const toLengthGuard = (maxLength: number, stops?: string): string => {
   }
 
   return `(?=[^${stops}]{0,${maxLength}}(?:[${stops}]|$))`
+}
+
+// The parts of a template a value stops at: each host label, path segment, query value, flag name
+// and fragment segment.
+export const toValueParts = (parsed: ParsedTemplate): Array<string> => {
+  return [
+    ...parsed.host.split('.'),
+    ...splitPath(parsed.path),
+    ...parsed.params.map((param) => param.value),
+    ...parsed.nameFlags,
+    ...splitPath(parsed.fragment ?? ''),
+  ]
+}
+
+// A path or a fragment with a segment of several values that lacks the fixed text ending it is
+// refused before any split of that segment is tried.
+const toEndingGuard = (text: string, mapLiteral: MapText): string => {
+  const hasSharedSegment = splitPath(text).some((segment) => {
+    return [...segment.matchAll(placeholderRegex)].length > 1
+  })
+  const ending = mapLiteral(text.split(placeholderRegex).at(-1) ?? '')
+
+  if (!hasSharedSegment || !ending) {
+    return ''
+  }
+
+  return `(?=[^]*${escapeRegex(ending)}$)`
 }
 
 // A text split at its placeholders holds one between each two pieces of fixed text.
@@ -850,7 +878,7 @@ const toLiteralSource = (text: string): string => {
 // encoded brace in it stays a literal, and encoded for a raw query value as the template writes it.
 export const toRegexSource = (
   text: string,
-  wrapCapture: (name: string, source: string, isPatterned?: boolean) => string,
+  wrapCapture: (name: string, source: string, patternUnit?: string) => string,
   capture: Capture,
   captures: Record<string, string> = {},
   mapLiteral: MapText = (literal) => literal,
@@ -905,7 +933,7 @@ export const toRegexSource = (
       const source = wrapCapture(
         piece,
         captures[piece] ?? pattern ?? laterSource ?? capture.source,
-        pattern !== undefined,
+        pattern === undefined ? undefined : capture.unit,
       )
 
       // A list holds the slash in front of it, so a list that may be empty leaves out both.
@@ -1110,12 +1138,12 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 }
 
 // A parsed template as the patterns that read a URL and the function that writes one. A value of
-// two in one path segment whose check is a pattern is read by that pattern, as `pathPatterns`
+// two in one part of the URL whose check is a pattern is read by that pattern, as `splitPatterns`
 // gives it.
 export const compileTemplate = (
   parsed: ParsedTemplate,
-  pathPatterns: Record<string, string> = {},
-  writtenPathPatterns: Record<string, string> = pathPatterns,
+  splitPatterns: Record<string, string> = {},
+  writtenSplitPatterns: Record<string, string> = splitPatterns,
   // The marks a table reads a query under, where a `;` or a leading `amp;` written in a name or a
   // value would split its pair, and the names whose copies read in any letter case.
   lenient: Pick<UrlLenient, 'semicolon' | 'ampersandEntity' | 'case'> = {},
@@ -1125,12 +1153,12 @@ export const compileTemplate = (
   const { scheme, host, path, isOpen, names, reservedNames, restName } = parsed
   const captured: Array<Captured> = []
   const captureIn: CaptureIn = (part) => {
-    return (name, source, isPatterned = false) => {
+    return (name, source, patternUnit) => {
       captured.push({
         name: toBareName(name),
         part,
         isList: part === 'path' && isMultiSegment(name),
-        isPatterned,
+        unitRegex: patternUnit === undefined ? undefined : new RegExp(`^${patternUnit}*$`),
       })
 
       return `(?<${captureGroupPrefix}${captured.length - 1}>${source})`
@@ -1184,13 +1212,21 @@ export const compileTemplate = (
     return toPair(text)
   }
   const params = parsed.params.map((param): CompiledParam => {
-    const source = toRegexSource(param.value, captureIn('query'), queryCapture)
+    const source = toRegexSource(
+      param.value,
+      captureIn('query'),
+      queryCapture,
+      {},
+      undefined,
+      splitPatterns,
+    )
     const rawSource = toRegexSource(
       param.value,
       captureIn('query'),
       queryCapture,
       {},
       encodeQueryText,
+      writtenSplitPatterns,
     )
     const isShared = countValues(param.value.split(placeholderRegex)) > 1
     const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
@@ -1209,14 +1245,21 @@ export const compileTemplate = (
   })
   // A flag's name is read as a path segment is: a value stops at a slash.
   const nameFlags = parsed.nameFlags.map((text): CompiledNameFlag => {
-    const source = toRegexSource(text, captureIn('query'), pathCapture, {}, undefined, pathPatterns)
+    const source = toRegexSource(
+      text,
+      captureIn('query'),
+      pathCapture,
+      {},
+      undefined,
+      splitPatterns,
+    )
     const rawSource = toRegexSource(
       text,
       captureIn('query'),
       writtenPathCapture,
       {},
       encodeQueryName,
-      writtenPathPatterns,
+      writtenSplitPatterns,
     )
     const isShared = countValues(text.split(placeholderRegex)) > 1
     const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
@@ -1335,7 +1378,7 @@ export const compileTemplate = (
     pathCapture,
     pathCaptures,
     decodePath,
-    pathPatterns,
+    splitPatterns,
     reservedNames,
   )
   // A template with no path is a site, which a URL names with or without the slash of its root.
@@ -1346,15 +1389,22 @@ export const compileTemplate = (
         writtenPathCapture,
         pathCaptures,
         (literal) => encodeLiteral(literal, 'path'),
-        writtenPathPatterns,
+        writtenSplitPatterns,
         reservedNames,
       )
     : '/?'
+  const isOpenEnded = isOpen || restName !== undefined
+  const readEndingGuard = isOpenEnded
+    ? ''
+    : toEndingGuard(path.replace(trailingSlashRegex, ''), decodePath)
+  const rawEndingGuard = isOpenEnded
+    ? ''
+    : toEndingGuard(path, (literal) => encodeLiteral(literal, 'path'))
   // An open tail is every segment behind the path, an empty one included, as pages link them. A
   // decoded line break is part of it, which `.` leaves out.
   const readPathSource = isOpen
     ? `${pathGuard}${pathSource}(?:/${captureIn('path')(`${openTailName}*`, '[^]*')})?`
-    : `${pathGuard}${pathSource}`
+    : `${readEndingGuard}${pathGuard}${pathSource}`
 
   const { fragment, fragmentReservedNames } = parsed
   const fragmentCaptures = Object.fromEntries(
@@ -1364,6 +1414,7 @@ export const compileTemplate = (
   const toFragmentRegex = (
     capture: Capture,
     mapLiteral: MapText,
+    patterns: Record<string, string>,
     maxLength: number,
     flags: string,
   ): RegExp | undefined => {
@@ -1377,19 +1428,26 @@ export const compileTemplate = (
       capture,
       fragmentCaptures,
       mapLiteral,
-      {},
+      patterns,
       fragmentReservedNames,
     )
     const isShared =
       fragmentReservedNames.length > 1 || hasValueBehindReserved(fragment, fragmentReservedNames)
     const guard = isShared ? toLengthGuard(maxLength) : ''
 
-    return new RegExp(`^${guard}${source}$`, flags)
+    return new RegExp(`^${guard}${toEndingGuard(fragment, mapLiteral)}${source}$`, flags)
   }
-  const fragmentRegex = toFragmentRegex(pathCapture, decodePath, sharedPartMaxLength, 'di')
+  const fragmentRegex = toFragmentRegex(
+    pathCapture,
+    decodePath,
+    splitPatterns,
+    sharedPartMaxLength,
+    'di',
+  )
   const rawFragmentRegex = toFragmentRegex(
     writtenPathCapture,
     (literal) => encodeLiteral(literal, 'fragment'),
+    writtenSplitPatterns,
     writtenPartMaxLength,
     'd',
   )
@@ -1406,8 +1464,15 @@ export const compileTemplate = (
 
     // Every group of a fragment pattern is a value of the template, and set.
     for (const [group, [from, to]] of Object.entries(match.indices?.groups ?? {})) {
-      const name = getCaptured(group)?.name ?? group
-      let value = decodePercent(match.input.slice(from, to))
+      const groupCaptured = getCaptured(group)
+      const name = groupCaptured?.name ?? group
+      const matched = match.input.slice(from, to)
+
+      if (groupCaptured?.unitRegex && !groupCaptured.unitRegex.test(matched)) {
+        return
+      }
+
+      let value = decodePercent(matched)
 
       if (fragmentReservedNames.includes(name)) {
         const start = toWrittenOffset(hash, from)
@@ -1489,7 +1554,7 @@ export const compileTemplate = (
         return true
       }
 
-      if (groupCaptured.isPatterned && value.includes('/')) {
+      if (groupCaptured.unitRegex && !groupCaptured.unitRegex.test(value)) {
         return false
       }
 
@@ -1807,7 +1872,7 @@ export const compileTemplate = (
     params,
     nameFlags,
     readPathSource,
-    rawPathSource: `${rawPathGuard}${rawPathSource}`,
+    rawPathSource: `${rawEndingGuard}${rawPathGuard}${rawPathSource}`,
     captureIn,
     getCaptured,
     read,

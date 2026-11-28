@@ -13,6 +13,7 @@ import {
   placeholderRegex,
   splitPath,
   toBareName,
+  toValueParts,
 } from './templates.js'
 import type { UrlLenient } from './types.js'
 
@@ -472,22 +473,15 @@ export const validateOpenTail = (key: string, parsed: ParsedTemplate): void => {
   }
 }
 
-// Two values in one host label, path segment or query value are split by a guess, and a
-// lowercase can move the split to another place. So are two lists in one template.
+// Two values in one host label, path segment, query value, flag name or fragment segment are split
+// by a guess, and a lowercase can move the split to another place. So are two lists in one template.
 export const validateCaseMark = (
   key: string,
   parsed: ParsedTemplate,
   lenient: UrlLenient | undefined,
 ): void => {
   const hasTwoMultiSegment = parsed.names.filter(isMultiSegment).length > 1
-  const sharedPieces = hasTwoMultiSegment
-    ? [parsed.text]
-    : [
-        ...parsed.host.split('.'),
-        ...splitPath(parsed.path),
-        ...parsed.params.map((param) => param.value),
-        ...parsed.nameFlags,
-      ]
+  const sharedPieces = hasTwoMultiSegment ? [parsed.text] : toValueParts(parsed)
   const name = sharedPieces
     .map((piece) => [...piece.matchAll(placeholderRegex)].map(([, name]) => toBareName(name)))
     .filter((pieceNames) => pieceNames.length > 1)

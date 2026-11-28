@@ -802,7 +802,12 @@ const sharedPages = defineTable([
 ])
 
 const checkedSharedPages = defineTable(
-  [{ key: 'page', main: 'https://example.com/pages/{board}-c{category}-{user}-s{section}.xml' }],
+  [
+    { key: 'page', main: 'https://example.com/pages/{board}-c{category}-{user}-s{section}.xml' },
+    { key: 'app', main: 'https://app.example.com/#!/pages/{board}-c{category}-{user}-s{section}' },
+    { key: 'search', main: 'https://example.com/search?q={board}-c{category}-{user}-s{section}' },
+    { key: 'blog', main: 'https://c{category}-{board}.example.com/feed' },
+  ],
   { checks: { category: digitsRegex, section: digitsRegex } },
 )
 
@@ -1039,6 +1044,7 @@ const apps = defineTable([
   { key: 'cut', main: 'https://cut.example.com/#{+text}Fb' },
   { key: 'note', main: 'https://notes.example.com/#{+path}.{format}' },
   { key: 'board', main: 'https://boards.example.com/#{board}-{user}-{page}.xml' },
+  { key: 'entry', main: 'https://entries.example.com/#{id}-{+path}.xml' },
 ])
 
 const openPages = defineTable([
@@ -5551,6 +5557,43 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should split a fragment segment where the pattern of a value ends', () => {
+      const value = 'https://app.example.com/#!/pages/art-deco-c12-alice-bob-s3'
+      const expected = {
+        board: 'art-deco',
+        category: '12',
+        user: 'alice-bob',
+        section: '3',
+      }
+      const match = checkedSharedPages.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a query value where the pattern of a value ends', () => {
+      const value = 'https://example.com/search?q=art-deco-c12-alice-bob-s3'
+      const expected = {
+        board: 'art-deco',
+        category: '12',
+        user: 'alice-bob',
+        section: '3',
+      }
+      const match = checkedSharedPages.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a host label where the pattern of a value ends', () => {
+      const value = 'https://c12-art-deco.example.com/feed'
+      const expected = {
+        category: '12',
+        board: 'art-deco',
+      }
+      const match = checkedSharedPages.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read 100 kB of values with a pattern in a segment within a second', () => {
       const value = `https://example.com/pages/${'-c1-s1'.repeat(16000)}-cx-sx.xml`
       const startedAt = performance.now()
@@ -6322,6 +6365,47 @@ describe('defineTable', () => {
       const value = 'https://forum.example.com/showthread.php?1/2-hello'
 
       expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a pattern in a shared fragment segment that reads across a slash', () => {
+      const table = defineTable(
+        [{ key: 'page', main: 'https://app.example.com/#{board}-{user}' }],
+        {
+          checks: { board: hyphenFreeRegex },
+        },
+      )
+      const value = 'https://app.example.com/#art/deco-alice'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a pattern in a shared host label that reads across a dot', () => {
+      const table = defineTable(
+        [{ key: 'blog', main: 'https://{board}-{user}.example.com/feed' }],
+        {
+          checks: { board: hyphenFreeRegex },
+        },
+      )
+      const value = 'https://art.deco-alice.example.com/feed'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a pattern in a shared query value across a slash', () => {
+      const table = defineTable(
+        [{ key: 'search', main: 'https://example.com/search?q={board}-{user}' }],
+        {
+          checks: { board: hyphenFreeRegex },
+        },
+      )
+      const value = 'https://example.com/search?q=art/deco-alice'
+      const expected = {
+        board: 'art/deco',
+        user: 'alice',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
     })
 
     it('should return undefined for a host pattern that reads across a slash', () => {
@@ -7567,6 +7651,15 @@ describe('defineTable', () => {
       const value = `https://notes.example.com/#${'a'.repeat(997)}.xml`
 
       expect(apps.readUrl(value)).toBeUndefined()
+    })
+
+    it('should refuse 1 MB of a crafted fragment that lacks its fixed ending within 100 ms', () => {
+      const value = `https://entries.example.com/#${'a-'.repeat(499)}/${'a/'.repeat(500000)}`
+      const startedAt = performance.now()
+
+      apps.readUrl(value)
+
+      expect(performance.now() - startedAt).toBeLessThan(100)
     })
 
     it('should read 200 kB of a crafted fragment of a reserved value beside another one within a second', () => {
