@@ -2275,7 +2275,8 @@ const createTable = <const Row extends UrlRow>(
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const tableUrl = readTableUrl(url)
 
-    if (!tableUrl) {
+    // A host no row takes is none of the rows, so the query is never read for the marks.
+    if (!tableUrl || !canTakeHost(tableUrl.hostname)) {
       return
     }
 
