@@ -1,4 +1,6 @@
 import {
+  decodeFormPart,
+  decodePath,
   decodePercent,
   endsWithAnyOf,
   escapeRegex,
@@ -77,17 +79,10 @@ import type {
 } from './types.js'
 import { isUtf8Text, toDecodedText, toLowerCaseValue } from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
-import {
-  decodePath,
-  dotSegmentRegex,
-  toSegments,
-  toWrittenOffset,
-  trailingSlashRegex,
-} from './utils/paths.js'
+import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   appendValue,
   cutHref,
-  decodeQueryValue,
   entityPrefix,
   isEntityPair,
   isNamed,
@@ -1707,7 +1702,7 @@ const compileRowTemplate = ({
   const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
     const param = ownParams.find((own) => isNamed(pair, own.name))
     const flagMatch = pair.rawValue ? undefined : compiled.readFlagName(pair.name, known)
-    const match = param ? param.regex.exec(decodeQueryValue(pair.rawValue ?? '')) : flagMatch
+    const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
 
     if (!match) {
       return

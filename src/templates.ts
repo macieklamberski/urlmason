@@ -1,5 +1,6 @@
 import {
   coerceArray,
+  decodePath,
   decodePercent,
   encodePathSegment,
   escapeRegex,
@@ -14,6 +15,7 @@ import {
   isPresent,
   isString,
   parseUrl,
+  toPercentEscape,
   trimArray,
   trimObject,
 } from 'trousse'
@@ -40,20 +42,9 @@ import {
   validateTemplateMatch,
 } from './rules.js'
 import type { UrlEncoding, UrlLenient, UrlMap, UrlValue, UrlValues } from './types.js'
-import {
-  encodeDecoded,
-  encodeStrictValue,
-  singleEscapeRegex,
-  toPercentEscape,
-} from './utils/escapes.js'
+import { encodeDecoded, encodeStrictValue, singleEscapeRegex } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
-import {
-  decodePath,
-  dotSegmentRegex,
-  toSegments,
-  toWrittenOffset,
-  trailingSlashRegex,
-} from './utils/paths.js'
+import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   appendValue,
   encodeText,

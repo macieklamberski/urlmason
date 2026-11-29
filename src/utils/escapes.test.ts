@@ -6,7 +6,6 @@ import {
   toDecodedText,
   toDecodedUnit,
   toLowerCaseValue,
-  toPercentEscape,
 } from './escapes.js'
 
 describe('toDecodedText', () => {
@@ -316,22 +315,6 @@ describe('encodeDecoded', () => {
     const value = ''
 
     expect(encodeDecoded(value, encodeURIComponent)).toBe(value)
-  })
-})
-
-describe('toPercentEscape', () => {
-  it('should write a character as its escape', () => {
-    const value = '^'
-    const expected = '%5E'
-
-    expect(toPercentEscape(value)).toBe(expected)
-  })
-
-  it('should write a space as its escape', () => {
-    const value = ' '
-    const expected = '%20'
-
-    expect(toPercentEscape(value)).toBe(expected)
   })
 })
 
