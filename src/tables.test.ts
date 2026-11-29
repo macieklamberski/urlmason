@@ -1366,7 +1366,7 @@ const isCheckedDomain = (domain: string): boolean => {
 const checkedTenants = defineTable(
   [
     { key: 'posts', main: '{scheme}://{host}/rss' },
-    { key: 'about', main: '{scheme}://{domain}/about' },
+    { key: 'about', main: '{scheme}://{blog}.{tld}/about' },
   ],
   { hosts: { tenant: [isCheckedDomain] }, isWwwTenantPrefix: true },
 )
@@ -1992,12 +1992,29 @@ describe('defineTable', () => {
       expect(page?.buildUrls('site')).toEqual(expected)
     })
 
-    it('should fill the domain for a page on the tenant domain itself', () => {
-      const value = 'https://example.com/about'
-      const expected = 'https://example.com/feed'
+    it('should fill a host of one placeholder named domain with the page host', () => {
+      const value = 'https://alice.example.com/about'
+      const expected = 'https://alice.example.com/feed'
       const page = domainFeeds.forSite(value)
 
       expect(page?.buildUrl('site')).toBe(expected)
+    })
+
+    it('should fill the scheme and host slots of any name', () => {
+      const value = 'http://example.org/about'
+      const expected = 'http://example.org/feed'
+      const table = defineTable([{ key: 'feed', main: '{proto}://{site}/feed' }])
+      const page = table.forSite(value)
+
+      expect(page?.buildUrl('feed')).toBe(expected)
+    })
+
+    it('should leave a path value named after a host slot to the caller', () => {
+      const value = 'https://example.org/about'
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{site}/domain/{domain}/feed' }])
+      const page = table.forSite(value)
+
+      expect(page?.buildUrl('feed')).toBeUndefined()
     })
   })
 
@@ -5636,12 +5653,21 @@ describe('defineTable', () => {
   })
 
   describe('with hosts that rule a URL out', () => {
-    it('should read a URL on a tenant domain alone', () => {
-      const value = 'https://example.com/feed'
-      const expected = 'site'
+    it('should read a host of one placeholder named domain as the whole host', () => {
+      const value = 'https://alice.example.com/feed'
+      const expected = {
+        scheme: 'https',
+        domain: 'alice.example.com',
+      }
       const match = domainFeeds.readUrl(value)
 
-      expect(match?.key).toBe(expected)
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a tenant domain alone on a host of one placeholder', () => {
+      const value = 'https://example.com/feed'
+
+      expect(domainFeeds.readUrl(value)).toBeUndefined()
     })
 
     it('should read a tenant behind www', () => {
@@ -5670,15 +5696,107 @@ describe('defineTable', () => {
       expect(domainFeeds.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a tenant domain in front of fixed host labels', () => {
-      const value = 'https://example.org.example.com/feed'
-      const expected = { domain: 'example.org' }
+    it('should read a value named domain in front of fixed host labels as one label', () => {
+      const value = 'https://blog.example.com/feed'
+      const expected = { domain: 'blog' }
       const table = defineTable([{ key: 'feed', main: 'https://{domain}.example.com/feed' }], {
         hosts: { tenant: ['example.org'] },
       })
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+  })
+
+  describe('with placeholders whose job comes from their place', () => {
+    it('should read a value named host in the path as a plain value', () => {
+      const value = 'https://example.com/mirror/alice'
+      const expected = { host: 'alice' }
+      const table = defineTable([{ key: 'mirror', main: 'https://example.com/mirror/{host}' }])
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should check a path value named domain against no tenant domain', () => {
+      const value = 'https://example.de/domain/example.net/.rss'
+      const expected = {
+        scheme: 'https',
+        host: 'example.de',
+        domain: 'example.net',
+      }
+      const table = defineTable(
+        [{ key: 'domain', main: '{scheme}://{host}/domain/{domain}/.rss' }],
+        {
+          hosts: { exact: [isCheckedDomain], tenant: ['example.org'] },
+        },
+      )
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read the last label of a host of several as a tenant domain of any name', () => {
+      const value = 'https://alice.example.com/feed'
+      const expected = {
+        sub: 'alice',
+        host: 'example.com',
+      }
+      const table = defineTable([{ key: 'feed', main: 'https://{sub}.{host}/feed' }], {
+        hosts: { tenant: ['example.com'] },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should throw for a tenant domain slot of any name with no tenant domains', () => {
+      const throwing = () => {
+        return defineTable([{ key: 'feed', main: 'https://{sub}.{host}/feed' }], {
+          hosts: { exact: ['example.com'] },
+        })
+      }
+
+      expect(throwing).toThrow('No hosts for the feed row')
+    })
+
+    it('should check a whole host of any name without its port', () => {
+      const value = 'https://example.com:8080/feed'
+      const expected = {
+        proto: 'https',
+        site: 'example.com:8080',
+      }
+      const table = defineTable([{ key: 'feed', main: '{proto}://{site}/feed' }], {
+        hosts: { exact: ['example.com'] },
+        checks: { site: (site) => site === 'example.com' },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should write an alias with a scheme and host of any name as the main URL', () => {
+      const value = 'http://example.com:8080/rss'
+      const expected = 'http://example.com:8080/feed'
+      const table = defineTable(
+        [{ key: 'feed', main: '{proto}://{site}/feed', aliases: ['{proto}://{site}/rss'] }],
+        { hosts: { exact: ['example.com'] } },
+      )
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build a scheme of any name written in capitals', () => {
+      const value = {
+        proto: 'HTTPS',
+        site: 'example.com',
+      }
+      const expected = 'https://example.com/feed'
+      const table = defineTable([{ key: 'feed', main: '{proto}://{site}/feed' }], {
+        hosts: { exact: ['example.com'] },
+      })
+
+      expect(table.buildUrl('feed', value)).toBe(expected)
     })
   })
 
@@ -7598,7 +7716,9 @@ describe('defineTable', () => {
         return defineTable([{ key: 'repo', main: 'https://example.com/{owner}{/tail*}/issues' }])
       }
 
-      expect(throwing).toThrow('The repo row writes {/tail*} elsewhere than at the end of its path')
+      expect(throwing).toThrow(
+        'The template https://example.com/{owner}{/tail*}/issues writes {/tail*}, but base is only {/base*} right behind the host and tail only {/tail*} at the end of the path',
+      )
     })
 
     it('should throw for an open tail in a path with a value of several segments', () => {
@@ -7644,12 +7764,12 @@ describe('defineTable', () => {
   })
 
   describe('with a base given', () => {
-    it('should read the scheme of a row that writes its own', () => {
-      const table = defineTable([{ key: 'feed', main: 'https://{host}/feed' }])
+    it('should read the scheme and host under the names the row gives them', () => {
+      const table = defineTable([{ key: 'feed', main: '{proto}://{site}/feed' }])
       const value = 'https://example.org/feed'
       const match = table.readUrl(value, { base: [] })
       const values = match?.values
-      const expected: typeof values = { scheme: 'https', host: 'example.org' }
+      const expected: typeof values = { proto: 'https', site: 'example.org' }
 
       expect(values).toEqual(expected)
     })
@@ -7865,12 +7985,12 @@ describe('defineTable', () => {
   })
 
   describe('with a base the URL shows', () => {
-    it('should read the scheme of a row that writes its own', () => {
+    it('should read no scheme for a row that writes a fixed one', () => {
       const table = defineTable([{ key: 'feed', main: 'https://{host}/feed' }])
       const value = 'https://example.org/feed'
       const match = table.readUrl(value, { isAnyHost: true })
       const values = match?.values
-      const expected: typeof values = { scheme: 'https', host: 'example.org' }
+      const expected: typeof values = { host: 'example.org' }
 
       expect(values).toEqual(expected)
     })
@@ -9086,25 +9206,30 @@ describe('defineTable', () => {
       expect(match?.key).toBe('posts')
     })
 
-    it('should read a domain row on a domain the function accepts', () => {
-      const value = 'https://example.de/about'
+    it('should read a tenant domain slot of any name on a domain the function accepts', () => {
+      const value = 'https://alice.example.de/about'
+      const expected = {
+        scheme: 'https',
+        blog: 'alice',
+        tld: 'example.de',
+      }
       const match = checkedTenants.readUrl(value)
 
-      expect(match?.key).toBe('about')
+      expect(match?.values).toEqual(expected)
     })
 
-    it('should return undefined for a domain row on a domain the function refuses', () => {
-      const value = 'https://example.net/about'
+    it('should return undefined for a tenant domain slot on a domain the function refuses', () => {
+      const value = 'https://alice.example.net/about'
 
       expect(checkedTenants.readUrl(value)).toBeUndefined()
     })
 
-    it('should build a domain row for a page under a domain the function accepts', () => {
+    it('should fill a tenant domain slot of any name for a page under an accepted domain', () => {
       const value = 'https://alice.example.co.uk/'
-      const expected = 'https://example.co.uk/about'
+      const expected = 'https://bob.example.co.uk/about'
       const page = checkedTenants.forSite(value)
 
-      expect(page?.buildUrl('about')).toBe(expected)
+      expect(page?.buildUrl('about', { blog: 'bob' })).toBe(expected)
     })
 
     it('should build a URL on a host the function refuses', () => {

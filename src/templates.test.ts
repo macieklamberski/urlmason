@@ -3,7 +3,9 @@ import { defineTable } from './tables.js'
 import {
   encodeParserText,
   isTypedValue,
+  type ParsedTemplate,
   parseTemplate,
+  type TemplateJobs,
   toAsciiHost,
   toSlotText,
 } from './templates.js'
@@ -52,6 +54,47 @@ describe('parseTemplate', () => {
     }
 
     expect(parseTemplate(value)).toMatchObject(expected)
+  })
+
+  it('should read a scheme slot and a host of one placeholder of any name', () => {
+    const value = '{Proto}://{site}/feed'
+    const expected: Partial<ParsedTemplate> = {
+      scheme: '{Proto}',
+      jobs: { schemeName: 'Proto', hostName: 'site' },
+    }
+
+    expect(parseTemplate(value)).toMatchObject(expected)
+  })
+
+  it('should read the last label of a host of several as the tenant domain', () => {
+    const value = 'https://{blog}.{tld}/feed'
+    const expected: TemplateJobs = { parentName: 'tld' }
+
+    expect(parseTemplate(value).jobs).toEqual(expected)
+  })
+
+  it('should read no job of a host that ends in fixed labels', () => {
+    const value = 'https://{blog}.example.com/feed'
+    const expected: TemplateJobs = {}
+
+    expect(parseTemplate(value).jobs).toEqual(expected)
+  })
+
+  it('should read a value named host outside the host as a plain value', () => {
+    const value = 'https://example.com/mirror/{host}'
+    const expected: Partial<ParsedTemplate> = {
+      jobs: {},
+      names: ['host'],
+    }
+
+    expect(parseTemplate(value)).toMatchObject(expected)
+  })
+
+  it('should take the base right behind the host and the tail at the end of the path', () => {
+    const value = '{scheme}://{site}{/base*}/feed{/tail*}'
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).not.toThrow()
   })
 
   it('should throw for a port in the host', () => {
@@ -237,12 +280,12 @@ describe('parseTemplate', () => {
     )
   })
 
-  it('should throw for `{host}` in the path', () => {
-    const value = 'https://example.com/mirror/{host}'
+  it('should throw for a keyword outside its place', () => {
+    const value = 'https://example.com/{tail}/feed'
     const throwing = () => parseTemplate(value)
 
     expect(throwing).toThrow(
-      `The template ${value} writes {host} outside its host, where it reads no host`,
+      `The template ${value} writes {tail}, but base is only {/base*} right behind the host and tail only {/tail*} at the end of the path`,
     )
   })
 
@@ -251,7 +294,7 @@ describe('parseTemplate', () => {
     const throwing = () => parseTemplate(value)
 
     expect(throwing).toThrow(
-      `The template ${value} writes {/base*} behind a host other than {host}, where no URL reads it`,
+      `The template ${value} writes {/base*} behind a host other than one placeholder, where no URL reads it`,
     )
   })
 })

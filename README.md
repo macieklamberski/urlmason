@@ -124,7 +124,7 @@ feeds.buildUrl('tag', { tags: ['C++', 'web dev'] }, { encoding: 'strict' })
 
 ### Read a URL on any host
 
-A row on `{host}` can read software that runs on many sites, such as forums, under whatever folder the site sits in:
+A row whose host is one placeholder can read software that runs on many sites, such as forums, under whatever folder the site sits in. The scheme and the host come back under the names the template gives them:
 
 ```typescript
 const forums = defineTable([
@@ -196,6 +196,8 @@ blogs.readUrl('https://alice.example.co.uk/feed')?.values
 // { blog: 'alice', domain: 'example.co.uk' }
 ```
 
+The last label of a host of several is the tenant domain, whatever its name, so `https://{blog}.{tld}/feed` reads `tld` the same way.
+
 ## Templates
 
 A template is a full URL written in the [RFC 6570](https://www.rfc-editor.org/rfc/rfc6570) URI Template syntax. Builds follow the RFC and are checked against its own test suite, and the few places urlmason departs from it are [listed below](#where-it-differs-from-rfc-6570). Each placeholder reads from and builds into its own part of the URL:
@@ -208,18 +210,20 @@ A template is a full URL written in the [RFC 6570](https://www.rfc-editor.org/rf
 | `?name{id}` | A value inside the name of a flag, a pair with no value | `https://example.com/spip.php?article{id}` |
 | `{?query*}` | Every pair no other part of the template names, as a map | `https://example.com/search{?q,query*}` |
 | `{&a,b}` | The same, behind a query the template writes | `https://example.com/feed?alt=rss{&page}` |
-| `{scheme}` | The URL's scheme | `{scheme}://example.com/feed` |
-| `{host}` | A host the table lists | `{scheme}://{host}/feed` |
-| `{domain}` | A tenant domain the table lists | `https://{blog}.{domain}/feed` |
-| `{/base*}` | The folder a site sits in, possibly empty | `{scheme}://{host}{/base*}/feed.php` |
-| `{/tail*}` | Any segments at the end of the path, possibly empty | `https://example.com/{user}{/tail*}` |
+| `{name}` as the scheme | The URL's scheme | `{scheme}://example.com/feed` |
+| `{name}` as the whole host | A host the table lists | `{scheme}://{host}/feed` |
+| `{name}` as the last label of a host | A tenant domain the table lists | `https://{blog}.{domain}/feed` |
+| `{/base*}` | Keyword: the folder a site sits in, possibly empty | `{scheme}://{host}{/base*}/feed.php` |
+| `{/tail*}` | Keyword: any segments at the end of the path, possibly empty | `https://example.com/{user}{/tail*}` |
 | `{+name}` | Path text as written, slashes included, up to the next fixed text | `https://example.com/raw/{+path}/feed.xml` |
 | `{+name}` | At the end of a template with no query or fragment, the rest of the URL | `https://example.com/proxy/{+url}` |
 | `{#name}` | The whole fragment as written, at the end of a template | `https://example.com/{page}{#section}` |
 
+A placeholder's job in the scheme and the host comes from where it sits, so any name works there, and a name like `host` in the path is an ordinary value. `base` and `tail` are the two keywords: `{/base*}` goes only right behind the host and `{/tail*}` only at the end of the path, and a template that writes either name anywhere else throws.
+
 A value may be a string, a list or a map. A list in a slot of one value is written as its items joined by commas, and a map as its names and values joined by commas, as RFC 6570 writes them. A name is a list everywhere in a table or nowhere, so `{/path*}` in one row and `{path}` in another throw when the table is defined, since values read from the first would build the second joined. A row reads a URL only when every value passes its checks, and builds a URL only from values that do.
 
-A template a table could not read back throws when the table is defined. Two values with no fixed text between them, as `{first}{second}`, have no place where one ends, so they throw, while `{slug}-{id}` and a value in front of a list, as `{user}{/tail*}`, read fine. `{host}` outside the host throws, and so does `{/base*}` behind a host other than `{host}`.
+A template a table could not read back throws when the table is defined. Two values with no fixed text between them, as `{first}{second}`, have no place where one ends, so they throw, while `{slug}-{id}` and a value in front of a list, as `{user}{/tail*}`, read fine. `{/base*}` behind a host other than one placeholder throws, and so does a host of several labels that ends in a placeholder, on a table without `hosts.tenant`.
 
 ### Rows
 
@@ -271,7 +275,7 @@ A list that only says yes or no to a value belongs here, in the table. A list th
 
 ### Hosts
 
-`hosts.exact` lists the hosts a `{host}` placeholder stands for, and `hosts.tenant` the domains that `{domain}` stands for and that tenants live under. `hosts.subdomain` lists domains that `{host}` stands for together with every host under them, so `example.com` covers `player.eu.example.com` too. An entry is a string, a pattern anchored at both ends, or a function that takes a host. A fixed host matches with or without `www`.
+`hosts.exact` lists the hosts a host of one placeholder stands for, and `hosts.tenant` the domains that tenants live under, which the last label of a host of several stands for. `hosts.subdomain` lists domains that a host of one placeholder stands for together with every host under them, so `example.com` covers `player.eu.example.com` too. An entry is a string, a pattern anchored at both ends, or a function that takes a host. A fixed host matches with or without `www`.
 
 A host reads as a parsed URL spells it: in lowercase, with a label outside ASCII in punycode. A host in a template or a string entry can be written either way: a template on `bücher.example` reads `https://bücher.example/` and `https://xn--bcher-kva.example/` alike, and a build writes the punycode. A pattern or a function sees the host only in that form.
 
@@ -340,7 +344,7 @@ A `{x}` value reads `%7C` as `|`, but a `{+x}` or `{#x}` value reads as written,
 
 ### `table.readUrl(url, options?)`
 
-Returns the row a URL is and its values, or `undefined`. `isAliasMatch` says the URL matched an alias, and `isExactMatch` that it's written exactly as its template is. `isLenientMatch` says a lenient mark was needed, as for `/Alice/feed/` lowercased to `alice` by the `case` mark, and such a read is never exact. With `{ isAnyHost: true }`, a `{host}` row reads a URL on any host, under the folder its path shows, and `{ base }` names that folder.
+Returns the row a URL is and its values, or `undefined`. `isAliasMatch` says the URL matched an alias, and `isExactMatch` that it's written exactly as its template is. `isLenientMatch` says a lenient mark was needed, as for `/Alice/feed/` lowercased to `alice` by the `case` mark, and such a read is never exact. With `{ isAnyHost: true }`, a row whose host is one placeholder reads a URL on any host, under the folder its path shows, and `{ base }` names that folder. The scheme and the host are read under the names the row's template gives them, so a row that writes `https` reads no scheme.
 
 ### `table.buildUrl(key, values, options?)`
 
@@ -354,11 +358,11 @@ Builds every spelling the values fill of the first row that has one: its main UR
 
 ### `table.getMainUrl(url, options?)`
 
-Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. It reads only the table's own hosts, as `readUrl` does without `isAnyHost`, so a `{host}` alias on a table with no `hosts` gets no main URL.
+Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. It reads only the table's own hosts, as `readUrl` does without `isAnyHost`, so an alias whose host is one placeholder, on a table with no `hosts`, gets no main URL.
 
 ### `table.forSite(url)`
 
-Returns `buildUrl` and `buildUrls` with `{scheme}`, `{host}` and `{domain}` filled from a page's URL. `{domain}` is the page's host or the nearest parent domain `hosts.tenant` lists, so a page on `example.com` itself fills it too.
+Returns `buildUrl` and `buildUrls` with the scheme, a host of one placeholder and the last label of a host of several filled from a page's URL, whatever their names. The last label is the page's host or the nearest parent domain `hosts.tenant` lists, so a page on `example.com` itself fills it too. A placeholder elsewhere is left to the values given, whatever its name.
 
 ## Thanks
 

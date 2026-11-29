@@ -46,7 +46,6 @@ import {
   validateListNames,
   validateListSplit,
   validateOpenTail,
-  validateOpenTailPlacement,
   validateSemicolons,
   validateTenantHost,
 } from './rules.js'
@@ -67,9 +66,9 @@ import {
   type ParsedTemplate,
   parseTemplate,
   placeholderRegex,
-  schemePlaceholder,
   sharedPartMaxLength,
   splitPath,
+  type TemplateJobs,
   type TemplatePart,
   type TemplateRead,
   type TextPart,
@@ -134,7 +133,7 @@ type RowTemplate = {
     tableUrl: TableUrl,
     isWwwOptional: boolean,
     isSlashLoose: boolean,
-    base?: UrlValues,
+    origin?: ReadOrigin,
   ) => TemplateRead | undefined
   // The values of a URL in the spelling it has, read only from a URL written as the template is:
   // the same case, the same trailing slash, each own parameter once and under its own name. A
@@ -183,7 +182,8 @@ type RowTemplate = {
   passedName?: string
   // Every value the template writes, the names a check or a case mark may give.
   checkNames: Array<string>
-  getUrl: (params?: UrlValues, encoding?: UrlEncoding) => BuiltUrl
+  // A page's origin fills the slots that hold the scheme, the host and the tenant domain.
+  getUrl: (params?: UrlValues, encoding?: UrlEncoding, site?: SiteOrigin) => BuiltUrl
 }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
@@ -257,9 +257,9 @@ const percentEscapeRegex = /%[0-9a-f]{2}/gi
 const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 
-// The host a `{host}` row is read on in any-host reads, with the path behind the base as its path.
+// The host a row whose host is one placeholder is read on in any-host reads, with the path behind
+// the base as its path.
 const standInOrigin = 'https://root.invalid'
-const hostPlaceholder = '{host}'
 // An install sits at most a few segments deep, and each base tried is one more pass over the URL.
 const maxBasePathSegments = 8
 const anyDomainSource = '[^./]+(?:\\.[^./]+)+'
@@ -407,9 +407,11 @@ const toGivenNames = (checks: Record<string, unknown> = {}): Array<string> => {
   return Object.keys(checks).filter((name) => checks[name] !== undefined)
 }
 
-// Every check as a function.
+// Every check as a function. A host is read with its port, which names no other host, so the check
+// of a name that holds a whole host sees the host alone.
 const toCheckFunctions = <Rest extends Array<unknown>>(
   checks: Record<string, CheckFunction<Rest> | RegExp | undefined> = {},
+  hostNames: Array<string> = [],
 ): Record<string, CheckFunction<Rest>> => {
   const functions: Record<string, CheckFunction<Rest>> = {}
 
@@ -432,14 +434,34 @@ const toCheckFunctions = <Rest extends Array<unknown>>(
     functions[name] = (value, ..._rest) => wholeRegex.test(value)
   }
 
-  const hostCheck = functions.host
+  for (const name of hostNames) {
+    const hostCheck = functions[name]
 
-  // A host is read with its port, which names no other host, so its check sees the host alone.
-  if (hostCheck) {
-    functions.host = (value, ...rest) => hostCheck(value.replace(portRegex, ''), ...rest)
+    if (hostCheck) {
+      functions[name] = (value, ...rest) => hostCheck(value.replace(portRegex, ''), ...rest)
+    }
   }
 
   return functions
+}
+
+// An origin's values under the names that hold the scheme, the host and the tenant domain.
+const toJobValues = (jobs: TemplateJobs | undefined, origin: SiteOrigin): UrlValues => {
+  const values: UrlValues = {}
+
+  if (jobs?.schemeName !== undefined) {
+    values[jobs.schemeName] = origin.scheme
+  }
+
+  if (jobs?.hostName !== undefined) {
+    values[jobs.hostName] = origin.host
+  }
+
+  if (jobs?.parentName !== undefined) {
+    values[jobs.parentName] = origin.parent
+  }
+
+  return values
 }
 
 // A row the table keeps to itself, so an edit of a row given, returned or selected changes no read.
@@ -471,11 +493,26 @@ const toTableUrl = (url: URL, path = url.pathname.replace(leadingSlashesRegex, '
   }
 }
 
+// The scheme and host of a page, and the tenant domain its host lives under.
+type SiteOrigin = {
+  scheme: string
+  host: string
+  parent?: string
+}
+
+// The scheme, host and base an any-host read takes a URL under.
+type ReadOrigin = SiteOrigin & {
+  base?: Array<string>
+}
+
+// The names the template a stand-in row was made from gives its scheme and its host.
+type OriginNames = Pick<TemplateJobs, 'schemeName' | 'hostName'>
+
 // A table, and the read its any-host reads use: on the stand-in host, under the scheme, host and
 // base the URL is read under.
 type ReadStandIn<Key extends string, Row> = (
   url: string,
-  base: UrlValues,
+  origin: ReadOrigin,
 ) => UrlMatch<Key, Row> | undefined
 
 type TableParts<Key extends string, Row> = {
@@ -668,7 +705,7 @@ const isListedHost = (host: string, options: UrlTableOptions): boolean => {
 
 // A template as two functions: the values of a URL it takes, and its URL for a page's values.
 const compileRowTemplate = (
-  template: string,
+  built: ParsedTemplate,
   { key, checks: givenRowChecks, lenient: rowLenient }: UrlRow,
   rowIndex: number,
   isAlias: boolean,
@@ -677,8 +714,8 @@ const compileRowTemplate = (
   rowChecks: Record<string, RowCheckFunction>,
   lenient: UrlLenient | undefined,
   hasAmpersandMark: boolean,
+  originNames?: OriginNames,
 ): RowTemplate => {
-  const built = parseTemplate(template)
   const hasBase = built.path.startsWith(basePlaceholder)
   // A table reads a URL on its own hosts, where the base is empty, so its rows read without it.
   const parsed: ParsedTemplate = hasBase
@@ -689,14 +726,12 @@ const compileRowTemplate = (
         names: built.names.filter((name) => name !== 'base*'),
       }
     : built
-  const { scheme, host, path, isOpen, reservedNames, restName, listSplit } = parsed
+  const { scheme, host, path, isOpen, jobs, reservedNames, restName, listSplit } = parsed
 
   validateListSplit(key, listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
 
   // A reserved value that ends a template takes whatever follows, as an open tail does.
   const isOpenEnded = isOpen || restName !== undefined
-
-  validateOpenTailPlacement(key, parsed)
 
   const ownNames = parsed.params.map((param) => param.name)
 
@@ -714,7 +749,7 @@ const compileRowTemplate = (
   const hostEntries = [...hosts, ...(options.hosts?.tenant ?? []), ...subdomains]
   const hasHostCheck = hostEntries.some(isTestedEntry)
 
-  validateTenantHost(key, host, tenantDomains.length)
+  validateTenantHost(key, jobs.parentName, tenantDomains.length)
   validateOpenTail(key, parsed)
   validateCaseMark(key, parsed, lenient)
 
@@ -820,16 +855,23 @@ const compileRowTemplate = (
         return isTestedEntry(value) ? toEntrySource(value) : `(?:[^./]+\\.)*${toEntrySource(value)}`
       }),
     ]
-    const isFixedHost = !host.startsWith('{') || host.startsWith('{domain}')
+    const isFixedHost = !host.startsWith('{')
     const bareHost = stripWww(host)
     const listedForms = [bareHost, `www.${bareHost}`].filter((form) => listedHosts.includes(form))
     const isPageFixedHost = Boolean(options.isFallThrough) && isFixedHost && !host.includes('{')
     const fixedPrefixSource = isFixedHost && !isPageFixedHost ? wwwSource : ''
-    const isTenantHost = !isFixedHost && !host.startsWith('{host}')
+    const isTenantHost = !isFixedHost && jobs.hostName === undefined
     const tenantPrefixSource = isTenantHost ? tenantWwwSource : ''
-    const hostCaptures = isAnyHost
-      ? { host: anyHostSource, domain: anyHostSource }
-      : { host: `(?:${hostSources.join('|')})`, domain: domainSource }
+    const hostCaptures: Record<string, string> = {}
+
+    if (jobs.hostName !== undefined) {
+      hostCaptures[jobs.hostName] = isAnyHost ? anyHostSource : `(?:${hostSources.join('|')})`
+    }
+
+    if (jobs.parentName !== undefined) {
+      hostCaptures[jobs.parentName] = isAnyHost ? anyHostSource : domainSource
+    }
+
     const hostSource = toRegexSource(
       normalize(host),
       compiled.captureIn('host'),
@@ -921,8 +963,8 @@ const compileRowTemplate = (
       return { names: toHostNames(host), suffixes: [] }
     }
 
-    if (host === hostPlaceholder || host.endsWith('{domain}')) {
-      const isHostOnly = host === hostPlaceholder
+    if (jobs.hostName !== undefined || jobs.parentName !== undefined) {
+      const isHostOnly = jobs.hostName !== undefined
 
       const hostEntries = isHostOnly ? [...hosts, ...subdomains] : []
 
@@ -945,16 +987,16 @@ const compileRowTemplate = (
 
     const suffix = host.slice(host.lastIndexOf('}') + 1).toLowerCase()
 
-    if (host.includes(hostPlaceholder) || !suffix.startsWith('.')) {
+    if (!suffix.startsWith('.')) {
       return
     }
 
     return { names: [], suffixes: [suffix] }
   }
 
-  // A `{host}` row of a table without hosts serves any site, so nothing in its URL names the
-  // platform, and only an any-host read takes it.
-  const claimsUrls = !host.includes(hostPlaceholder) || hasHosts
+  // A row whose host is one placeholder, on a table without hosts, serves any site, so nothing in
+  // its URL names the platform, and only an any-host read takes it.
+  const claimsUrls = jobs.hostName === undefined || hasHosts
   // The segments in front of whatever ends the path open.
   const openDepth = splitPath(path).length - (restName === undefined ? 0 : 1)
   // A reserved value is read as the URL spells it, so a URL it holds stays that URL: the text its
@@ -1111,9 +1153,12 @@ const compileRowTemplate = (
     // so the host read is checked by `isListedHost`.
     const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
 
-    if (isHostChecked && (hasHostCheck || isPageWww) && ('host' in params || 'domain' in params)) {
-      const isListed = isString(params.domain)
-        ? isListedIn(params.domain, options.hosts?.tenant)
+    const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
+
+    if (isHostChecked && (hasHostCheck || isPageWww) && isHostRead) {
+      const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
+      const isListed = isString(parentValue)
+        ? isListedIn(parentValue, options.hosts?.tenant)
         : isListedHost(url.hostname, options)
 
       if (!isListed) {
@@ -1122,12 +1167,12 @@ const compileRowTemplate = (
     }
 
     // A host is read with its port, as `forSite` fills it.
-    if ('host' in params) {
-      params.host = url.host
+    if (jobs.hostName !== undefined) {
+      params[jobs.hostName] = url.host
     }
 
-    if (scheme === schemePlaceholder) {
-      params.scheme = url.protocol.slice(0, -1)
+    if (jobs.schemeName !== undefined) {
+      params[jobs.schemeName] = url.protocol.slice(0, -1)
     }
 
     if (reservedNames.length > 0 && !readReserved(match, tableUrl, params)) {
@@ -1145,7 +1190,22 @@ const compileRowTemplate = (
     }
   }
 
-  const readParams: RowTemplate['readParams'] = (tableUrl, isWwwOptional, isSlashLoose, base) => {
+  // The scheme, host and base a stand-in row is read under, by the names its own template gives.
+  const toOriginValues = (origin: ReadOrigin | undefined): UrlValues | undefined => {
+    if (!origin) {
+      return
+    }
+
+    const values = toJobValues(originNames, origin)
+
+    if (origin.base) {
+      values.base = origin.base
+    }
+
+    return values
+  }
+
+  const readParams: RowTemplate['readParams'] = (tableUrl, isWwwOptional, isSlashLoose, origin) => {
     if (
       hasSlash !== undefined &&
       tableUrl.isSlashed !== hasSlash &&
@@ -1158,7 +1218,9 @@ const compileRowTemplate = (
       return
     }
 
-    return readMatch(tableUrl, isWwwOptional ? optionalWwwRegex : asGivenRegex, true, base)
+    const regex = isWwwOptional ? optionalWwwRegex : asGivenRegex
+
+    return readMatch(tableUrl, regex, true, toOriginValues(origin))
   }
 
   // A name the template holds twice reads one value, so two different ones read nothing.
@@ -1411,12 +1473,12 @@ const compileRowTemplate = (
       hash = `#${respelledFragment.text}`
     }
 
-    if ('host' in rawParams) {
-      rawParams.host.value = url.host
+    if (jobs.hostName !== undefined) {
+      rawParams[jobs.hostName] = { value: url.host, part: 'host' }
     }
 
-    if (scheme === schemePlaceholder) {
-      rawParams.scheme = { value: url.protocol.slice(0, -1), part: 'host' }
+    if (jobs.schemeName !== undefined) {
+      rawParams[jobs.schemeName] = { value: url.protocol.slice(0, -1), part: 'host' }
     }
 
     return {
@@ -1564,7 +1626,7 @@ const compileRowTemplate = (
     const text = toDecodedText(toSlotText(builtValue, placeholder))
     const readText = toDecodedText(toSlotText(readValue ?? '', placeholder))
 
-    if (name === 'scheme' || hostNames.includes(name)) {
+    if (name === jobs.schemeName || hostNames.includes(name)) {
       return isLooseMatch(toAsciiHost(text), readText)
     }
 
@@ -1573,7 +1635,11 @@ const compileRowTemplate = (
 
   // A template whose placeholders the values do not all fill builds no URL. One it builds reads
   // back the values it was built from, and the checks see them as the URL writes them.
-  const getUrl: RowTemplate['getUrl'] = (params = {}, encoding = 'pretty') => {
+  const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site) => {
+    const ownParams = givenParams ?? {}
+    // An undefined value the caller passes leaves the one of the page in place.
+    const params = site ? { ...toJobValues(jobs, site), ...trimObject(ownParams) } : ownParams
+
     if (!checkNames.every((name) => isTypedValue(params[name]))) {
       return { refusal: 'table' }
     }
@@ -1691,6 +1757,8 @@ const compileRowTemplate = (
 const createTable = <const Row extends UrlRow>(
   givenRows: Array<Row>,
   givenOptions: UrlTableOptions = {},
+  // The names of each row's templates a stand-in table was made from, by row and template.
+  originNames: Array<Array<OriginNames>> = [],
 ): TableParts<Row['key'], Row> => {
   type Key = Row['key']
   type Select = (row: Row) => boolean
@@ -1709,12 +1777,18 @@ const createTable = <const Row extends UrlRow>(
   }
   const hasAmpersandMark = lenient.ampersandEntity === true
   const hasFixedCaseMark = lenient.fixedCase === true
-  const checks = toCheckFunctions(options.checks)
-  const rowChecks = rows.map((row) => toCheckFunctions(row.checks))
+  const parsedRows = rows.map((row) => [row.main, ...(row.aliases ?? [])].map(parseTemplate))
+  const givenHostNames = [
+    ...parsedRows.flat().map((parsed) => parsed.jobs.hostName),
+    ...originNames.flat().map((names) => names.hostName),
+  ]
+  const wholeHostNames = [...new Set(givenHostNames.filter(isPresent))]
+  const checks = toCheckFunctions(options.checks, wholeHostNames)
+  const rowChecks = rows.map((row) => toCheckFunctions(row.checks, wholeHostNames))
   const compiledRows = rows.map((row, rowIndex) => {
-    return [row.main, ...(row.aliases ?? [])].map((template, index) => {
+    return parsedRows[rowIndex].map((parsed, index) => {
       return compileRowTemplate(
-        template,
+        parsed,
         row,
         rowIndex,
         index > 0,
@@ -1723,6 +1797,7 @@ const createTable = <const Row extends UrlRow>(
         rowChecks[rowIndex],
         lenient,
         hasAmpersandMark,
+        originNames[rowIndex]?.[index],
       )
     })
   })
@@ -1807,11 +1882,14 @@ const createTable = <const Row extends UrlRow>(
     key: string,
     params: UrlValues | undefined,
     buildOptions: UrlBuildOptions<Row> | undefined,
+    site?: SiteOrigin,
   ): Array<Array<string>> | undefined => {
     const rowUrls: Array<Array<string>> = []
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
-      const builds = templates.map((candidate) => candidate.getUrl(params, buildOptions?.encoding))
+      const builds = templates.map((candidate) => {
+        return candidate.getUrl(params, buildOptions?.encoding, site)
+      })
 
       if (builds.some((build) => build.refusal === 'table')) {
         return
@@ -1828,13 +1906,23 @@ const createTable = <const Row extends UrlRow>(
   }
 
   // A key with several shapes builds the first one whose placeholders the values fill.
-  const buildUrl: UrlTable<Key, Row>['buildUrl'] = (key, params, buildOptions) => {
-    return buildRowUrls(key, params, buildOptions)?.flat()[0]
+  const buildUrl = (
+    key: Key,
+    params?: UrlValues,
+    buildOptions?: UrlBuildOptions<Row>,
+    site?: SiteOrigin,
+  ): string | undefined => {
+    return buildRowUrls(key, params, buildOptions, site)?.flat()[0]
   }
 
   // Every URL the values fill of the first row of the key that builds one.
-  const buildUrls: UrlTable<Key, Row>['buildUrls'] = (key, params, buildOptions) => {
-    return buildRowUrls(key, params, buildOptions)?.find((urls) => urls.length > 0) ?? []
+  const buildUrls = (
+    key: Key,
+    params?: UrlValues,
+    buildOptions?: UrlBuildOptions<Row>,
+    site?: SiteOrigin,
+  ): Array<string> => {
+    return buildRowUrls(key, params, buildOptions, site)?.find((urls) => urls.length > 0) ?? []
   }
 
   // A parameter that the templates of a key set to different fixed values, or that only some of
@@ -1942,7 +2030,7 @@ const createTable = <const Row extends UrlRow>(
     tableUrl: TableUrl,
     isWwwOptional: boolean,
     isSlashLoose: boolean,
-    base?: UrlValues,
+    origin?: ReadOrigin,
   ): TakenTemplate | undefined => {
     let refused: TakenTemplate | undefined
     let isPassedToAll = options.isFallThrough === true
@@ -1952,7 +2040,7 @@ const createTable = <const Row extends UrlRow>(
         continue
       }
 
-      const read = template.readParams(tableUrl, isWwwOptional, isSlashLoose, base)
+      const read = template.readParams(tableUrl, isWwwOptional, isSlashLoose, origin)
 
       if (!read) {
         continue
@@ -2040,20 +2128,23 @@ const createTable = <const Row extends UrlRow>(
   const findSpelledTemplate = (
     tableUrl: TableUrl,
     isWwwOptional: boolean,
-    base?: UrlValues,
+    origin?: ReadOrigin,
   ): TakenTemplate | undefined => {
-    const found = findTemplate(tableUrl, isWwwOptional, false, base)
+    const found = findTemplate(tableUrl, isWwwOptional, false, origin)
 
     if (found?.params || !hasSlashMark) {
       return found
     }
 
-    const loose = findTemplate(tableUrl, isWwwOptional, true, base)
+    const loose = findTemplate(tableUrl, isWwwOptional, true, origin)
 
     return loose?.params ? { ...loose, isMarkNeeded: true } : (found ?? loose)
   }
 
-  const readTableTemplate = (tableUrl: TableUrl, base?: UrlValues): TakenTemplate | undefined => {
+  const readTableTemplate = (
+    tableUrl: TableUrl,
+    origin?: ReadOrigin,
+  ): TakenTemplate | undefined => {
     if (!canTakeHost(tableUrl.hostname)) {
       return
     }
@@ -2061,7 +2152,7 @@ const createTable = <const Row extends UrlRow>(
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
       options.isWwwTenant && asGivenRegex.test(tableUrl.hostPath)
-        ? findSpelledTemplate(tableUrl, false, base)
+        ? findSpelledTemplate(tableUrl, false, origin)
         : undefined
 
     if (asGiven) {
@@ -2069,13 +2160,13 @@ const createTable = <const Row extends UrlRow>(
     }
 
     if (optionalWwwRegex.test(tableUrl.hostPath)) {
-      return findSpelledTemplate(tableUrl, true, base)
+      return findSpelledTemplate(tableUrl, true, origin)
     }
   }
 
   // The template a URL is read by. Under the ampersand mark the server sees the query with `&`, so
   // the pairs are the ones of the query with `&amp;` read as `&`.
-  const readTemplate = (url: string, base?: UrlValues): FoundTemplate | undefined => {
+  const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const tableUrl = readTableUrl(url)
 
     if (!tableUrl) {
@@ -2101,7 +2192,7 @@ const createTable = <const Row extends UrlRow>(
       readableUrl = { ...readableUrl, query: toUrlQuery(readSemicolons(pairs), hash) }
     }
 
-    const found = readTableTemplate(readableUrl, base)
+    const found = readTableTemplate(readableUrl, origin)
 
     if (!found?.params) {
       return
@@ -2125,23 +2216,25 @@ const createTable = <const Row extends UrlRow>(
   type RootTable = TableParts<Key, RootRow>
   type RootTables = Record<'all' | 'fixed' | 'based' | 'basedFixed', RootTable>
 
-  // The `{host}` rows as rows on one fixed host, which stands for whatever host and base a URL is
-  // read under. Every other part of a read is the one a table on a fixed host does.
+  // The rows whose host is one placeholder as rows on one fixed host, which stands for whatever
+  // host and base a URL is read under. Every other part of a read is the one a table on a fixed
+  // host does.
   const defineRootUrls = (
     isBaseNeeded: boolean,
     takesTemplate: (parsed: ParsedTemplate) => boolean,
   ): RootTable => {
     const rootRows: Array<RootRow> = []
+    const rootNames: Array<Array<OriginNames>> = []
 
     for (const [rootRowIndex, row] of rows.entries()) {
       const standIns: Array<string> = []
+      const standInNames: Array<OriginNames> = []
       let isMainRead = false
 
-      for (const [index, template] of [row.main, ...(row.aliases ?? [])].entries()) {
-        const parsed = parseTemplate(template)
+      for (const [index, parsed] of parsedRows[rootRowIndex].entries()) {
+        const { schemeName, hostName } = parsed.jobs
 
-        // A fixed host is parsed in punycode, so its length is no offset into the text as written.
-        if (!isAnyOf(parsed.host, hostPlaceholder)) {
+        if (hostName === undefined) {
           continue
         }
 
@@ -2157,6 +2250,7 @@ const createTable = <const Row extends UrlRow>(
         }
 
         standIns.push(standIn.text)
+        standInNames.push({ schemeName, hostName })
 
         if (index === 0) {
           isMainRead = true
@@ -2167,13 +2261,11 @@ const createTable = <const Row extends UrlRow>(
 
       if (main !== undefined) {
         rootRows.push({ ...row, key: row.key, main, aliases, rootRowIndex, isMainRead })
+        rootNames.push(standInNames)
       }
     }
 
-    return createTable(rootRows, {
-      ...options,
-      hosts: undefined,
-    })
+    return createTable(rootRows, { ...options, hosts: undefined }, rootNames)
   }
 
   // Defined on the first any-host read, so a table never read that way compiles no pattern.
@@ -2192,8 +2284,8 @@ const createTable = <const Row extends UrlRow>(
     return rootTables
   }
 
-  // A URL read by its `{host}` rows alone, whatever its host: under the base given, or under the
-  // base its own path shows. A row without `{/base*}` reads only an empty base.
+  // A URL read only by the rows whose host is one placeholder, whatever its host: under the base
+  // given, or under the base its own path shows. A row without `{/base*}` reads only an empty base.
   const readRooted = (url: string, readOptions: UrlReadOptions): UrlMatch<Key, Row> | undefined => {
     const parsedUrl = parseUrl(url)
 
@@ -2212,15 +2304,17 @@ const createTable = <const Row extends UrlRow>(
           ? tables[isFixed ? 'basedFixed' : 'based']
           : tables[isFixed ? 'fixed' : 'all']
 
-      const readBase: UrlValues = {
+      const origin: ReadOrigin = {
         scheme: parsedUrl.protocol.slice(0, -1),
         host: parsedUrl.host,
-        ...(base.length > 0 && { base }),
+        base: base.length > 0 ? base : undefined,
       }
-      // The values read hold the scheme, host and base, a marked base in lowercase.
+
+      // The values read hold the scheme and host under the names the row gives them, and the
+      // base, a marked base in lowercase.
       return table.readStandIn(
         `${standInOrigin}${rest.join('')}${parsedUrl.search}${parsedUrl.hash}`,
-        readBase,
+        origin,
       )
     }
     const readUnder = (baseLength: number): UrlMatch<Key, Row> | undefined => {
@@ -2293,8 +2387,8 @@ const createTable = <const Row extends UrlRow>(
 
   // A URL read by the table's own rows. A row on the stand-in host gets the scheme, host and base
   // the URL is read under.
-  const readOwn = (url: string, base?: UrlValues): UrlMatch<Key, Row> | undefined => {
-    const found = readTemplate(url, base)
+  const readOwn = (url: string, origin?: ReadOrigin): UrlMatch<Key, Row> | undefined => {
+    const found = readTemplate(url, origin)
 
     if (!found) {
       return
@@ -2318,17 +2412,12 @@ const createTable = <const Row extends UrlRow>(
     })
   }
 
-  // The values a read under any host or a given base adds are typed from the options given.
-  const readUrl: UrlTable<Key, Row>['readUrl'] = <Options extends UrlReadOptions | undefined>(
-    url: string,
-    readOptions?: Options,
-  ) => {
-    const match =
-      readOptions?.base !== undefined || readOptions?.isAnyHost
-        ? readRooted(url, readOptions)
-        : readOwn(url)
+  const readUrl: UrlTable<Key, Row>['readUrl'] = (url, readOptions) => {
+    if (readOptions?.base !== undefined || readOptions?.isAnyHost) {
+      return readRooted(url, readOptions)
+    }
 
-    return match as UrlMatch<Key, Row, Options> | undefined
+    return readOwn(url)
   }
 
   // Whether a value a template reads is a value the source URL read: in any case for a host value
@@ -2605,9 +2694,10 @@ const createTable = <const Row extends UrlRow>(
     return parseUrl(writtenUrl)?.href
   }
 
-  // The table for one page: `{scheme}` and `{host}` come from the page URL, `{domain}` is its host
-  // without the tenant under `hosts.tenant`, `example.co.uk` for `alice.example.co.uk`. A value
-  // the caller passes wins, so a caller passes the `base` the page names.
+  // The table for one page: the scheme slot and a host of one placeholder come from the page URL,
+  // and the last label of a host of several is its host without the tenant under `hosts.tenant`,
+  // `example.co.uk` for `alice.example.co.uk`. A value the caller passes wins, so a caller passes
+  // the `base` the page names.
   const forSite: UrlTable<Key, Row>['forSite'] = (url) => {
     const parsedUrl = parseUrl(url)
 
@@ -2615,24 +2705,27 @@ const createTable = <const Row extends UrlRow>(
       return
     }
 
-    const urlParams: UrlValues = {
+    const site: SiteOrigin = {
       scheme: parsedUrl.protocol.slice(0, -1),
       host: parsedUrl.host,
-      domain: getListedDomain(parsedUrl.hostname, options.hosts?.tenant),
-    }
-    // An undefined value the caller passes leaves the one of the page in place.
-    const withUrlParams = (params: UrlValues = {}): UrlValues => {
-      return { ...urlParams, ...trimObject(params) }
+      parent: getListedDomain(parsedUrl.hostname, options.hosts?.tenant),
     }
 
     return {
-      buildUrl: (key, values, buildOptions) => buildUrl(key, withUrlParams(values), buildOptions),
-      buildUrls: (key, values, buildOptions) => buildUrls(key, withUrlParams(values), buildOptions),
+      buildUrl: (key, values, buildOptions) => buildUrl(key, values, buildOptions, site),
+      buildUrls: (key, values, buildOptions) => buildUrls(key, values, buildOptions, site),
     }
   }
 
   return {
-    table: { rows: rows.map(copyRow), buildUrl, buildUrls, readUrl, getMainUrl, forSite },
+    table: {
+      rows: rows.map(copyRow),
+      buildUrl: (key, values, buildOptions) => buildUrl(key, values, buildOptions),
+      buildUrls: (key, values, buildOptions) => buildUrls(key, values, buildOptions),
+      readUrl,
+      getMainUrl,
+      forSite,
+    },
     checkNames,
     readStandIn: readOwn,
   }

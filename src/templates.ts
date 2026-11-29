@@ -35,8 +35,8 @@ import {
   validateBasePlacement,
   validateExpressions,
   validateFragment,
-  validateHostNames,
   validateHostText,
+  validateKeywords,
   validateOptionalPlacement,
   validateParamNames,
   validateQueryPlaceholders,
@@ -104,6 +104,15 @@ export const toAsciiLowerCaseText = (text: string): string => {
   return text.replace(asciiUpperCaseRegex, (letters) => letters.toLowerCase())
 }
 
+// The names that hold a job by where they sit, whatever they are called: the scheme, a host of one
+// placeholder as the whole host, and the last label of a host of several, when it is one
+// placeholder, as the domain a tenant lives under.
+export type TemplateJobs = {
+  schemeName?: string
+  hostName?: string
+  parentName?: string
+}
+
 // A template read into its parts. Its text writes a list as `{/name*}` and the open tail as
 // `{/tail*}`.
 export type ParsedTemplate = {
@@ -115,6 +124,7 @@ export type ParsedTemplate = {
   // The query as written, with its question mark.
   search?: string
   isOpen: boolean
+  jobs: TemplateJobs
   // The placeholders but the open tail, a list as `name*`.
   names: Array<string>
   params: Array<TemplateParam>
@@ -228,7 +238,7 @@ export const trailingSlashRegex = /\/$/
 
 // A host ends where a path, a query or a list starts, as `{host}{/base*}`.
 const templateRegex =
-  /^(https?|\{scheme\}):\/\/((?:[^/?#{]|\{[^/{}]*\})+)((?:\/|\{\/)[^?#]*)?(\?(?!\?)[^#]*)?$/i
+  /^(https?|\{\w+\}):\/\/((?:[^/?#{]|\{[^/{}]*\})+)((?:\/|\{\/)[^?#]*)?(\?(?!\?)[^#]*)?$/i
 // Query names a URL may carry, as `{?max-results,q}`, and behind a fixed query `{&q}`. A name may
 // hold a hyphen, as the platforms write them. The last may be a passed query, as `{?page,query*}`.
 const optionalQueryRegex = /\{([?&])([\w-]+(?:,[\w-]+)*\*?)\}$/
@@ -261,6 +271,7 @@ const subDelimiterRegex = /[!'()*]/g
 // A scheme and host with no path, where a parser reads the path `/` before a query.
 const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
 const ownGroupRegex = /^p\d+$/
+const wholePlaceholderRegex = /^\{(\w+)\}$/
 // A `.` or `..` segment is resolved away by a parser, so a URL holding one names another path.
 export const dotSegmentRegex = /^(?:\.|%2e){1,2}$/i
 
@@ -269,7 +280,6 @@ const hostDelimiterRegex = /[/?#@\\]/
 const nonAsciiLabelRegex = /\P{ASCII}/u
 const loneSurrogateRegex = /\p{Cs}/u
 
-export const schemePlaceholder = '{scheme}'
 // The folder a site sits in, `{/base*}` behind the host.
 export const basePlaceholder = '{/base*}'
 // The label a host label is converted in front of.
@@ -330,6 +340,20 @@ export const isMultiSegment = (placeholder: string): boolean => {
 
 export const toBareName = (placeholder: string): string => {
   return isMultiSegment(placeholder) ? placeholder.slice(0, -1) : placeholder
+}
+
+// The names whose job comes from where they sit in the scheme and the host.
+const toJobs = (scheme: string, host: string): TemplateJobs => {
+  const labels = host.split('.')
+  const toName = (text: string | undefined): string | undefined => {
+    return wholePlaceholderRegex.exec(text ?? '')?.[1]
+  }
+
+  if (labels.length === 1) {
+    return { schemeName: toName(scheme), hostName: toName(host) }
+  }
+
+  return { schemeName: toName(scheme), parentName: toName(labels.at(-1)) }
 }
 
 const isEmptyList = (placeholder: string): boolean => {
@@ -955,8 +979,10 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 
   validateHostText(template, givenHost)
 
-  const scheme = givenScheme.toLowerCase()
+  // A parser writes a scheme in lowercase, and a placeholder keeps its name as written.
+  const scheme = givenScheme.startsWith('{') ? givenScheme : givenScheme.toLowerCase()
   const host = toAsciiHost(givenHost)
+  const jobs = toJobs(scheme, host)
   const reservedNames = [...givenPath.matchAll(reservedRegex)].map(([, name]) => name)
   const split = listSplitRegex.exec(givenPath)
   const hasSplit = split !== null && `{/${split[1]}*}` !== basePlaceholder
@@ -1026,14 +1052,23 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 
   validateReservedNames(names)
   validateAdjacentValues(template)
-  validateHostNames(template, [
-    ...[...`${givenPath}${search ?? ''}${fragmentText}`.matchAll(placeholderRegex)].map(
-      ([, name]) => toBareName(name),
-    ),
-    ...names.reservedNames,
-    ...names.queryValueNames,
+
+  // The folder right behind the host and the tail at the end of the path are the only places the
+  // keywords sit.
+  const basedPath = givenPath.startsWith(basePlaceholder)
+    ? givenPath.slice(basePlaceholder.length)
+    : givenPath
+  const innerPath = isOpen ? basedPath.slice(0, -openTailSuffix.length) : basedPath
+
+  validateKeywords(template, [
+    givenScheme,
+    givenHost,
+    innerPath,
+    search,
+    optional?.[0],
+    fragmentText,
   ])
-  validateBasePlacement(template, host, givenPath)
+  validateBasePlacement(template, jobs.hostName, givenPath)
 
   const lastName = reservedNames.at(-1)
   // A template that writes a query or a fragment keeps the URL's own for itself.
@@ -1047,6 +1082,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     path,
     search,
     isOpen,
+    jobs,
     names: [
       ...`${scheme}${host}${path}${search ?? ''}${fragment ?? ''}`.matchAll(placeholderRegex),
     ].map(([, name]) => name),
