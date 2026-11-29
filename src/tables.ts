@@ -159,6 +159,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
     // The origin of a template that writes `https` itself, with the host values as the URL has them.
     getHttpsOrigin: (rawParams: RawParams) => string | undefined
+    // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
+    isHttpsWritten: boolean
     // The checks that refuse the values, the table's before the row's, or none where they pass.
     toRefusal: (params: Record<string, UrlValue>) => BuiltUrl['refusal']
     // The path without its trailing slash and the own parameter names, with every value left out,
@@ -1780,6 +1782,7 @@ const compileRowTemplate = ({
     pipeNames,
     getRawUrl,
     getHttpsOrigin,
+    isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,
     shape,
     fixedTextLength: fixedText.length,
@@ -2444,13 +2447,15 @@ const createTable = <const Row extends UrlRow>({
     // A value the value case mark lowercased needed the mark, and one already in lowercase did not.
     const isLenientMatch =
       found.isMarkNeeded || found.lowercaseNames.length > 0 || rawRead?.isRespelled === true
+    const isSchemeRewritten =
+      found.template.isHttpsWritten && found.tableUrl.url.protocol === 'http:'
 
     return toMatch({
       key: row.key,
       values,
       row: copyRow(row),
       isAliasMatch: found.template.isAlias,
-      isExactMatch: rawRead !== undefined && !isLenientMatch,
+      isExactMatch: rawRead !== undefined && !isLenientMatch && !isSchemeRewritten,
       isLenientMatch,
     })
   }
