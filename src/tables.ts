@@ -14,6 +14,7 @@ import {
   isString,
   omit,
   parseUrl,
+  setKey,
   startsWithAnyOf,
   stripWww,
   t,
@@ -442,7 +443,7 @@ const toCheckFunctions = <Rest extends Array<unknown>>(
     }
 
     if (isFunction(check)) {
-      functions[name] = check
+      setKey(functions, name, check)
 
       continue
     }
@@ -455,9 +456,9 @@ const toCheckFunctions = <Rest extends Array<unknown>>(
     // and only without the `m` flag, which ends a value at its first line break.
     const wholeRegex = new RegExp(`^(?:${check.source})$`, check.flags.replace('m', ''))
 
-    functions[name] = (value, ..._rest) => {
+    setKey(functions, name, (value, ..._rest) => {
       return wholeRegex.test(value)
-    }
+    })
   }
 
   for (const name of hostNames) {

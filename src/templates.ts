@@ -15,6 +15,7 @@ import {
   isPresent,
   isString,
   parseUrl,
+  setKey,
   toPercentEscape,
   trimArray,
   trimObject,
@@ -471,13 +472,13 @@ const toTypedValue = (value: unknown): UrlValue | undefined => {
 
   for (const [name, item] of Object.entries(value)) {
     if (Array.isArray(item)) {
-      map[name] = toTexts(item)
+      setKey(map, name, toTexts(item))
 
       continue
     }
 
     if (isPresent(item)) {
-      map[name] = String(item)
+      setKey(map, name, String(item))
     }
   }
 
