@@ -35,7 +35,7 @@ export type ReservedPlacement = {
 }
 
 // The names a template reads from the query, and the ones its other parts read.
-export type TemplateNames = {
+export type TemplateNameLists = {
   template: string
   queryValueNames: Array<string>
   placeholderNames: Array<string>
@@ -81,7 +81,7 @@ const fragmentExpressionRegex = /^#\w+$/
 // A list and query names are no part of a fragment.
 const fragmentRefusedRegex = /\{[/?&#]/
 // An expression with the next one right behind it, as `{first}` of `{first}{second}`.
-const adjacentExpressionRegex = /\{([^{}]*)\}(?=\{([^{}]*)\})/g
+const adjacentExpressionRegex = /\{(?<body>[^{}]*)\}(?=\{(?<next>[^{}]*)\})/g
 // An expression a URL part ends at, the query and the fragment.
 const partExpressionRegex = /^[?&#]/
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
@@ -99,30 +99,36 @@ const throwInvalidTemplate = (template: string): never => {
   throw new Error(t(locales.errors.invalidTemplate, { template }))
 }
 
-// An old spelling is refused with the one that replaces it, a passed query as one no template
-// takes, and any operator or modifier but a list with its slash.
-export const validateExpressions = (template: string): void => {
-  const throwOldSpelling = (expression: string, spelling: string): never => {
-    throw new Error(t(locales.errors.oldTemplateSpelling, { template, expression, spelling }))
-  }
+const throwOldSpelling = (template: string, expression: string, spelling: string): never => {
+  throw new Error(t(locales.errors.oldTemplateSpelling, { template, expression, spelling }))
+}
+
+// An old spelling of a list or a passed query is refused with the one that replaces it.
+export const validateOldSpellings = (template: string): void => {
   const oldList = oldListRegex.exec(template)
 
   if (oldList) {
-    throwOldSpelling(oldList[0], `{/${oldList[1] || openTailName}*}`)
+    throwOldSpelling(template, oldList[0], `{/${oldList[1] || openTailName}*}`)
   }
 
   if (template.includes(oldQuery)) {
-    throwOldSpelling(oldQuery, '{?query*}')
+    throwOldSpelling(template, oldQuery, '{?query*}')
   }
+}
 
-  // A brace left once every expression is taken out opens or closes nothing, as `{/id*`.
+// A brace left once every expression is taken out opens or closes nothing, as `{/id*`.
+export const validateBraces = (template: string): void => {
   if (braceRegex.test(template.replace(expressionRegex, ''))) {
     throw new Error(t(locales.errors.unbalancedBrace, { template }))
   }
+}
 
+// Any operator or modifier but a list with its slash is refused, and the old open tail with the
+// spelling that replaces it.
+export const validateExpressions = (template: string): void => {
   for (const [expression, body] of template.matchAll(expressionRegex)) {
     if (expression === oldTail) {
-      throwOldSpelling(oldTail, openTailSuffix)
+      throwOldSpelling(template, oldTail, openTailSuffix)
     }
 
     if (plainExpressionRegex.test(body) || optionalQueryExpressionRegex.test(body)) {
@@ -156,7 +162,10 @@ export const validateFragment = (
 // Two values with no fixed text between them, as `{first}{second}`, are split by a guess no check
 // settles. A list behind a value that takes no slash starts at a slash, and the base at any list.
 export const validateAdjacentValues = (template: string): void => {
-  for (const [expression, body, next] of template.matchAll(adjacentExpressionRegex)) {
+  for (const match of template.matchAll(adjacentExpressionRegex)) {
+    const [expression] = match
+    const { body, next } = match.groups ?? {}
+
     if (partExpressionRegex.test(next)) {
       continue
     }
@@ -267,9 +276,9 @@ export const validateReservedPlacement = (placement: ReservedPlacement): void =>
   const hasListBeside = [...placement.base.matchAll(placeholderRegex)].some(([, name]) => {
     return isMultiSegment(name) && !placement.besideNames.includes(name)
   })
-  const misplaced = reservedAnywhereRegex.exec(
-    placement.reservedNames.length > 0 && hasListBeside ? placement.template : placement.ownText,
-  )
+  const hasSharedPath = placement.reservedNames.length > 0 && hasListBeside
+  const searchedText = hasSharedPath ? placement.template : placement.ownText
+  const misplaced = reservedAnywhereRegex.exec(searchedText)
 
   if (misplaced) {
     const expression = misplaced[0]
@@ -300,7 +309,9 @@ export const validateQueryPlaceholders = (
   valueEntries: Array<[string, string]>,
   search: string | undefined,
 ): void => {
-  const countPlaceholders = (text: string): number => [...text.matchAll(placeholderRegex)].length
+  const countPlaceholders = (text: string): number => {
+    return [...text.matchAll(placeholderRegex)].length
+  }
   const decodedTexts = [...nameFlags, ...valueEntries.flat()]
   const decodedCount = decodedTexts.reduce((count, text) => count + countPlaceholders(text), 0)
   // An escaped brace decodes to a placeholder the template does not write, as `%7Bid%7D`.
@@ -314,7 +325,7 @@ export const validateQueryPlaceholders = (
 }
 
 // A name read from the query and a placeholder of the same name would give one value two sources.
-export const validateQueryValueNames = (names: TemplateNames): void => {
+export const validateQueryValueNames = (names: TemplateNameLists): void => {
   const otherNames = new Set([...names.placeholderNames, ...names.reservedNames])
 
   if (names.queryValueNames.some((name) => otherNames.has(name))) {
@@ -334,7 +345,7 @@ export const validateParamNames = (template: string, paramNames: Array<string>):
 
 // A name `Object.prototype` holds, as `constructor`, is found on every object of values, so a read
 // never takes it and a build given no value writes the member the object inherits.
-export const validatePrototypeNames = (names: TemplateNames): void => {
+export const validatePrototypeNames = (names: TemplateNameLists): void => {
   const name = [...names.placeholderNames, ...names.reservedNames, ...names.queryValueNames].find(
     (name) => Object.hasOwn(Object.prototype, name),
   )
@@ -345,7 +356,7 @@ export const validatePrototypeNames = (names: TemplateNames): void => {
 }
 
 // A name read as written and decoded, or as written twice, would give one value two sources.
-export const validateReservedNames = (names: TemplateNames): void => {
+export const validateReservedNames = (names: TemplateNameLists): void => {
   const placeholderNames = new Set(names.placeholderNames)
   const isRepeated =
     new Set(names.reservedNames).size !== names.reservedNames.length ||
@@ -356,18 +367,18 @@ export const validateReservedNames = (names: TemplateNames): void => {
   }
 }
 
-// A pattern with a `g` or `y` flag answers differently on a second call, and one without both
-// anchors takes a value that only holds a match.
-export const validateCheckRegex = (name: string, check: RegExp): void => {
+// A pattern with a `g` or `y` flag answers differently on a second call.
+export const validateCheckRegexFlags = (name: string, check: RegExp): void => {
   if (check.global || check.sticky) {
     throw new Error(t(locales.errors.statefulCheckRegex, { name }))
   }
+}
 
+// A pattern without both anchors takes a value that only holds a match.
+export const validateCheckRegexAnchors = (name: string, check: RegExp): void => {
   if (!check.source.startsWith('^') || !check.source.endsWith('$')) {
     throw new Error(t(locales.errors.unanchoredCheckRegex, { name }))
   }
-
-  validatePatternGroups(name, check)
 }
 
 // A pattern joined with the others reads its groups by number among theirs, and a name may appear
@@ -478,7 +489,8 @@ export const validateOpenTail = (key: string, parsed: ParsedTemplate): void => {
 }
 
 // Two values in one host label, path segment, query value, flag name or fragment segment are split
-// by a guess, and a lowercase can move the split to another place. So are two lists in one template.
+// by a guess, and a lowercase can move the split to another place. So are two lists in one
+// template.
 export const validateCaseMark = (
   key: string,
   parsed: ParsedTemplate,

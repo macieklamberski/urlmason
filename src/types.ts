@@ -20,14 +20,8 @@ export type UrlLenient = {
 
 export type UrlRow<Key extends string = string> = {
   key: Key
-  // The row's URL. `{name}` is one host label, path segment or query value, and of any name the
-  // scheme, a host of one placeholder, or the last label of a host of several, a tenant domain.
-  // `{/name*}` is one or more path segments, `{/base*}` right behind the host the folder the site
-  // sits in, read only empty on the table's own hosts, and `{/tail*}` at the end of the path any
-  // segments, both possibly empty and both names written nowhere else. `{+name}` is path or
-  // fragment text as written up to the next fixed text, and at the end of a template with no query
-  // or fragment the rest of the URL. A fragment is written behind a `#`, as `#!/video/{id}`, or
-  // whole as `{#name}`, and a URL then has to carry it.
+  // The row's URL as a template: `{name}` is one host label, path segment or query value, and
+  // `{/name*}` one or more path segments. The README's Templates section lists every form.
   main: string
   // Other URLs that serve the same thing, such as a legacy host, written as `main` is.
   aliases?: Array<string> | undefined
@@ -39,9 +33,8 @@ export type UrlRow<Key extends string = string> = {
   // `(row) => row.variant === 'rss'`.
   variant?: string | undefined
   // The row's own checks beside the table's, in the same forms: a value passes both. A function
-  // also gets every value the row read or is built from, as `(date, { host }) => …`. A check
-  // left undefined is no check: a list of rows that check different names types each name a row
-  // does not check as undefined.
+  // also gets every value the row read or is built from, as `(date, { host }) => …`. A check left
+  // undefined is no check.
   checks?: Record<string, UrlRowCheck | undefined> | undefined
   // The row's trailing slash and escaped pipe marks over the table's, so
   // `{ trailingSlash: false }` turns it off.
@@ -71,9 +64,8 @@ export type UrlHosts = {
   // given or without `www`. A function stands for the hosts it accepts.
   exact?: Array<string | RegExp | UrlHostCheck> | undefined
   // The domains tenants live under: the last label of a host of several stands for one, and a host
-  // of one placeholder for every one-label tenant under one. A pattern stands for a family of
-  // domains, such as `/^blogspot\.(?:com|com\.[a-z]{2})$/`, anchored at both ends, and a function
-  // for the domains it accepts.
+  // of one placeholder for every one-label tenant under one. A pattern is anchored at both ends,
+  // as `/^blogspot\.(?:com|com\.[a-z]{2})$/`, and a function stands for the domains it accepts.
   tenant?: Array<string | RegExp | UrlHostCheck> | undefined
   // The domains a host of one placeholder stands for together with every host under them, at any
   // depth, as `example.com` for `example.com`, `blog.example.com` and `a.b.example.com`. A pattern
@@ -109,10 +101,9 @@ export type UrlTableOptions = {
   isFallThrough?: boolean | undefined
 }
 
-// How the rows whose host is one placeholder read a URL on any host. With either option only those
-// rows are read, `hosts` is left aside, and the URL is never exact. The scheme and the host are
-// read under the names the row's template gives them, and a `base` that is not empty under its
-// own. A row without `{/base*}` reads only an empty base.
+// How the rows whose host is one placeholder read a URL on any host: only those rows, `hosts` left
+// aside, and never an exact read. The scheme, the host and a base that is not empty are read under
+// the names the template gives them, and a row without `{/base*}` reads only an empty base.
 export type UrlReadOptions = {
   // The folder the page lives under, as `/forum`. The URL's path starts with it, in any letter
   // case and trailing slash. It wins over `isAnyHost`.
