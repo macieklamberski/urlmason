@@ -35,49 +35,10 @@ import {
   validateTemplateMatch,
   validateTenantHost,
 } from './rules.js'
-import { parseTemplate } from './templates.js'
+import { type ListSplit, parseTemplate } from './templates.js'
+import type { UrlLenient } from './types.js'
 
-const wholeTextRegex = /^(.+)$/
-const anchoredRegex = /^\d+$/i
-const backreferenceRegex = /^(\w)\1$/
-
-const statefulChecks: Array<RegExp> = [/^\d+$/g, /^\d+$/y]
-const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/]
-const splitCheckNames: Array<string> = ['options', 'url']
-const groupPatterns: Array<RegExp> = [
-  /^(\w)\1$/,
-  /^(\w)(\w)\2$/,
-  /^(?<letter>\w)\k<letter>$/,
-  /^(?<year>\d{4})$/,
-]
-const plainGroupPatterns: Array<RegExp> = [/^(\d+)-(\w+)$/, /^(?=\d)\w+$/, /^(?<=a)\w+$/, /^\\1$/]
-const misplacedKeywords: Array<string> = [
-  'https://example.com/{tail}/feed',
-  'https://example.com/feed?page={base}',
-  'https://example.com/{/tail*}/feed',
-  'https://example.com/{/base*}',
-  'https://example.com/feed{?page,tail}',
-  'https://example.com/raw/{+base}',
-  'https://example.com/feed{#tail}',
-  '{base}://example.com/feed',
-]
-const keywordLikeTemplates: Array<string> = [
-  'https://example.com/{tails}/feed',
-  'https://example.com{/basement*}/feed',
-  'https://example.com/{host}/{domain}/{scheme}',
-]
-const separatedTemplates: Array<string> = [
-  'https://example.com/{slug}-{id}',
-  'https://example.com/{user}{/tail*}',
-  'https://example.com/{section}{/tags*}',
-  '{scheme}://{host}{/base*}/feed',
-  '{scheme}://{host}{/base*}{/path*}.atom',
-  'https://example.com/feed{?page}',
-  'https://example.com/feed?alt=rss{&page}',
-  'https://example.com/{page}{#section}',
-]
-
-type AdjacentCase = {
+type RefusedCase = {
   value: string
   expected: string
 }
@@ -87,13 +48,22 @@ type FragmentCase = {
   fragment?: string
 }
 
-type ExpressionCase = {
-  value: string
-  expected: string
-}
+const wholeTextRegex = /^(.+)$/
+const anchoredRegex = /^\d+$/i
+const backreferenceRegex = /^(\w)\1$/
+
+const statefulChecks: Array<RegExp> = [/^\d+$/g, /^\d+$/y]
+const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/]
+const groupPatterns: Array<RegExp> = [
+  /^(\w)\1$/,
+  /^(\w)(\w)\2$/,
+  /^(?<letter>\w)\k<letter>$/,
+  /^(?<year>\d{4})$/,
+]
+const plainGroupPatterns: Array<RegExp> = [/^(\d+)-(\w+)$/, /^(?=\d)\w+$/, /^(?<=a)\w+$/, /^\\1$/]
 
 describe('validateOldSpellings', () => {
-  const refusedTemplates: Array<ExpressionCase> = [
+  const refusedTemplates: Array<RefusedCase> = [
     {
       value: 'https://example.com/{id}/{*}',
       expected: 'The template https://example.com/{id}/{*} writes /{*}, which is spelled {/tail*}',
@@ -118,7 +88,7 @@ describe('validateOldSpellings', () => {
 })
 
 describe('validateBraces', () => {
-  const refusedTemplates: Array<ExpressionCase> = [
+  const refusedTemplates: Array<RefusedCase> = [
     {
       value: 'https://example.com/{/id*',
       expected:
@@ -134,7 +104,7 @@ describe('validateBraces', () => {
 })
 
 describe('validateExpressions', () => {
-  const refusedTemplates: Array<ExpressionCase> = [
+  const refusedTemplates: Array<RefusedCase> = [
     {
       value: 'https://example.com/feed{*}',
       expected: 'The template https://example.com/feed{*} writes {*}, which is spelled {/tail*}',
@@ -251,51 +221,68 @@ describe('validateExpressions', () => {
 })
 
 describe('validateAdjacentValues', () => {
-  const refusedTemplates: Array<AdjacentCase> = [
+  const separatedTemplates: Array<string> = [
+    'https://example.com/{slug}-{id}',
+    'https://example.com/{user}{/tail*}',
+    'https://example.com/{section}{/tags*}',
+    '{scheme}://{host}{/base*}/feed',
+    '{scheme}://{host}{/base*}{/path*}.atom',
+    'https://example.com/feed{?page}',
+    'https://example.com/feed?alt=rss{&page}',
+    'https://example.com/{page}{#section}',
+  ]
+  const refusedTemplates: Array<RefusedCase> = [
     {
       value: 'https://example.com/{first}{second}',
-      expected: '{first}{second}',
+      expected:
+        'The template https://example.com/{first}{second} writes {first}{second}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://{blog}{site}.example.com/feed',
-      expected: '{blog}{site}',
+      expected:
+        'The template https://{blog}{site}.example.com/feed writes {blog}{site}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com/search?q={first}{second}',
-      expected: '{first}{second}',
+      expected:
+        'The template https://example.com/search?q={first}{second} writes {first}{second}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com/spip.php?article{id}{slug}',
-      expected: '{id}{slug}',
+      expected:
+        'The template https://example.com/spip.php?article{id}{slug} writes {id}{slug}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com/feed#{first}{second}',
-      expected: '{first}{second}',
+      expected:
+        'The template https://example.com/feed#{first}{second} writes {first}{second}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com/{+path}{format}/feed',
-      expected: '{+path}{format}',
+      expected:
+        'The template https://example.com/{+path}{format}/feed writes {+path}{format}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com/{+path}{/tags*}',
-      expected: '{+path}{/tags*}',
+      expected:
+        'The template https://example.com/{+path}{/tags*} writes {+path}{/tags*}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com{/sections*}{/tags*}',
-      expected: '{/sections*}{/tags*}',
+      expected:
+        'The template https://example.com{/sections*}{/tags*} writes {/sections*}{/tags*}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com{/sections*}{slug}',
-      expected: '{/sections*}{slug}',
+      expected:
+        'The template https://example.com{/sections*}{slug} writes {/sections*}{slug}, two values with no fixed text between them, so the two are split by a guess',
     },
   ]
 
   it.each(refusedTemplates)('should throw for $value', ({ value, expected }) => {
     const throwing = () => validateAdjacentValues(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes ${expected}, two values with no fixed text between them, so the two are split by a guess`,
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it.each(separatedTemplates)('should take %p', (value) => {
@@ -306,6 +293,22 @@ describe('validateAdjacentValues', () => {
 })
 
 describe('validateKeywords', () => {
+  const misplacedKeywords: Array<string> = [
+    'https://example.com/{tail}/feed',
+    'https://example.com/feed?page={base}',
+    'https://example.com/{/tail*}/feed',
+    'https://example.com/{/base*}',
+    'https://example.com/feed{?page,tail}',
+    'https://example.com/raw/{+base}',
+    'https://example.com/feed{#tail}',
+    '{base}://example.com/feed',
+  ]
+  const keywordLikeTemplates: Array<string> = [
+    'https://example.com/{tails}/feed',
+    'https://example.com{/basement*}/feed',
+    'https://example.com/{host}/{domain}/{scheme}',
+  ]
+
   it.each(misplacedKeywords)('should throw for a keyword in %s', (value) => {
     const throwing = () => validateKeywords(value, [value])
 
@@ -465,6 +468,7 @@ describe('validateBasePlacement', () => {
 })
 
 describe('validateFragment', () => {
+  const template = 'https://example.com/watch#{/path*}'
   const refusedFragments: Array<FragmentCase> = [
     {
       body: 'https://example.com/watch',
@@ -491,10 +495,9 @@ describe('validateFragment', () => {
   ]
 
   it.each(refusedFragments)('should throw for %o', ({ body, fragment }) => {
-    const value = 'https://example.com/watch#{/path*}'
-    const throwing = () => validateFragment(value, body, fragment)
+    const throwing = () => validateFragment(template, body, fragment)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/watch#{/path*}')
   })
 
   it('should take a fragment of fixed text and values', () => {
@@ -511,14 +514,14 @@ describe('validateTemplateMatch', () => {
     const match = wholeTextRegex.exec(value)
     const throwing = () => validateTemplateMatch(value, value, match)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/feed?alt=rss{&page}/more')
   })
 
   it('should throw for a template its pattern does not match', () => {
     const value = 'example.com/feed'
     const throwing = () => validateTemplateMatch(value, value, null)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: example.com/feed')
   })
 
   it('should throw for optional names in front of the end', () => {
@@ -526,7 +529,7 @@ describe('validateTemplateMatch', () => {
     const match = wholeTextRegex.exec(value)
     const throwing = () => validateTemplateMatch(value, value, match)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/feed{?page}/more')
   })
 
   it('should take a template its pattern matches', () => {
@@ -601,14 +604,14 @@ describe('validateOptionalPlacement', () => {
     const value = 'https://example.com/feed?alt=rss{?page}'
     const throwing = () => validateOptionalPlacement(value, '?', '?alt=rss')
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/feed?alt=rss{?page}')
   })
 
   it('should throw for `&` names with no query', () => {
     const value = 'https://example.com/feed{&page}'
     const throwing = () => validateOptionalPlacement(value, '&', undefined)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/feed{&page}')
   })
 
   it('should take `&` names behind a query', () => {
@@ -624,7 +627,7 @@ describe('validateQueryPlaceholders', () => {
     const value = 'https://example.com/feed?{name}=1'
     const throwing = () => validateQueryPlaceholders(value, [], [['{name}', '1']], '?{name}=1')
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/feed?{name}=1')
   })
 
   it('should throw for a flag written escaped', () => {
@@ -633,7 +636,7 @@ describe('validateQueryPlaceholders', () => {
       return validateQueryPlaceholders(value, ['article{id}'], [], '?article%7Bid%7D')
     }
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/spip.php?article%7Bid%7D')
   })
 
   it('should throw for an escaped placeholder beside the same placeholder', () => {
@@ -642,21 +645,21 @@ describe('validateQueryPlaceholders', () => {
       return validateQueryPlaceholders(value, ['{id}', '{id}'], [], '?{id}&%7Bid%7D')
     }
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/p?{id}&%7Bid%7D')
   })
 
   it('should throw for an escaped placeholder in a fixed value', () => {
     const value = 'https://example.com/f?q=%7Bx%7D'
     const throwing = () => validateQueryPlaceholders(value, [], [['q', '{x}']], '?q=%7Bx%7D')
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/f?q=%7Bx%7D')
   })
 
   it('should throw for a list in a query value', () => {
     const value = 'https://example.com/x?q={/tags*}'
     const throwing = () => validateQueryPlaceholders(value, [], [['q', '{/tags*}']], '?q={/tags*}')
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/x?q={/tags*}')
   })
 
   it('should take a flag whose fixed text holds an escape', () => {
@@ -717,14 +720,14 @@ describe('validateParamNames', () => {
     const value = 'https://example.com/feed?types=page&types=post'
     const throwing = () => validateParamNames(value, ['types', 'types'])
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/feed?types=page&types=post')
   })
 
   it('should throw for a parameter named twice in two cases', () => {
     const value = 'https://example.com/feed{?a,A}'
     const throwing = () => validateParamNames(value, ['a', 'A'])
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow('Not a URL template: https://example.com/feed{?a,A}')
   })
 
   it('should take parameters named once', () => {
@@ -926,10 +929,11 @@ describe('validateCheckNames', () => {
 })
 
 describe('validateListSplit', () => {
-  const listSplit = {
+  const listSplit: ListSplit = {
     list: 'options',
     reserved: 'url',
   }
+  const splitCheckNames: Array<string> = ['options', 'url']
 
   it('should throw for a split with a check on neither value', () => {
     const throwing = () => validateListSplit('proxy', listSplit, ['user'])
@@ -977,8 +981,8 @@ describe('validateEntityNames', () => {
   })
 
   it('should throw for a flag that starts with `amp;` under the mark', () => {
-    const flagged = parseTemplate('https://example.com/feed?alt=rss&amp;{id}')
-    const throwing = () => validateEntityNames('feed', flagged, true)
+    const value = parseTemplate('https://example.com/feed?alt=rss&amp;{id}')
+    const throwing = () => validateEntityNames('feed', value, true)
 
     expect(throwing).toThrow(
       'The feed row sets amp;{id}, which the ampersand mark reads as another parameter',
@@ -988,7 +992,8 @@ describe('validateEntityNames', () => {
 
 describe('validateSemicolons', () => {
   it('should throw for a `;` in the query under the mark', () => {
-    const throwing = () => validateSemicolons('feed', '?alt=rss;atom', { semicolon: true })
+    const options: UrlLenient = { semicolon: true }
+    const throwing = () => validateSemicolons('feed', '?alt=rss;atom', options)
 
     expect(throwing).toThrow(
       'The feed row writes ; in its query, which the semicolon mark reads as a separator',
@@ -1050,14 +1055,16 @@ describe('validateOpenTail', () => {
 describe('validateCaseMark', () => {
   it('should take a marked value beside one list', () => {
     const value = parseTemplate('https://example.com{/path*}/{id}')
-    const throwing = () => validateCaseMark('feed', value, { case: ['id'] })
+    const options: UrlLenient = { case: ['id'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).not.toThrow()
   })
 
   it('should throw for a marked value that shares a segment', () => {
     const value = parseTemplate('https://example.com/{user}-{lang}/feed')
-    const throwing = () => validateCaseMark('feed', value, { case: ['lang'] })
+    const options: UrlLenient = { case: ['lang'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
       'The feed row marks the case of lang, which shares a part of its URL with another value',
@@ -1066,7 +1073,8 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares a host label', () => {
     const value = parseTemplate('https://{blog}-{user}.example.com/feed')
-    const throwing = () => validateCaseMark('feed', value, { case: ['blog'] })
+    const options: UrlLenient = { case: ['blog'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
       'The feed row marks the case of blog, which shares a part of its URL with another value',
@@ -1075,7 +1083,8 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares a fragment segment', () => {
     const value = parseTemplate('https://example.com/app#!/{user}-{lang}')
-    const throwing = () => validateCaseMark('feed', value, { case: ['lang'] })
+    const options: UrlLenient = { case: ['lang'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
       'The feed row marks the case of lang, which shares a part of its URL with another value',
@@ -1084,7 +1093,8 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares the name of a flag', () => {
     const value = parseTemplate('https://example.com/p?{user}-{id}')
-    const throwing = () => validateCaseMark('feed', value, { case: ['user'] })
+    const options: UrlLenient = { case: ['user'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
       'The feed row marks the case of user, which shares a part of its URL with another value',
@@ -1093,7 +1103,8 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares a query value', () => {
     const value = parseTemplate('https://example.com/range.rss?r={from}-{to}')
-    const throwing = () => validateCaseMark('feed', value, { case: ['to'] })
+    const options: UrlLenient = { case: ['to'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
       'The feed row marks the case of to, which shares a part of its URL with another value',
@@ -1102,7 +1113,8 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value in a template with two lists', () => {
     const value = parseTemplate('https://example.com{/sections*}/in/{lang}{/tags*}')
-    const throwing = () => validateCaseMark('feed', value, { case: ['lang'] })
+    const options: UrlLenient = { case: ['lang'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
       'The feed row marks the case of lang, which shares a part of its URL with another value',
@@ -1111,7 +1123,8 @@ describe('validateCaseMark', () => {
 
   it('should take a marked value alone in its segment', () => {
     const value = parseTemplate('https://example.com/{user}/{lang}/feed')
-    const throwing = () => validateCaseMark('feed', value, { case: ['lang'] })
+    const options: UrlLenient = { case: ['lang'] }
+    const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).not.toThrow()
   })
