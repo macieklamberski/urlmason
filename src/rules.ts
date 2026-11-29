@@ -17,7 +17,7 @@ import {
 } from './templates.js'
 import type { UrlLenient } from './types.js'
 
-export type ValidateTemplateMatch = (
+type ValidateTemplateMatch = (
   template: string,
   base: string,
   match: RegExpExecArray | null,

@@ -13,7 +13,6 @@ export type QueryPair = {
 // A URL's href cut once. `search` holds a bare `?` and `hash` a bare `#`, which the `search` and
 // `hash` of a URL leave out.
 export type HrefParts = {
-  base: string
   search: string
   hash: string
 }
@@ -40,7 +39,6 @@ export const cutHref = (url: URL): HrefParts => {
   const [base] = beforeHash.split('?', 1)
 
   return {
-    base,
     search: beforeHash.slice(base.length),
     hash: url.href.slice(beforeHash.length),
   }
@@ -106,16 +104,14 @@ export const appendValue = (pair: QueryPair, valueText: string): QueryPair => {
   }
 }
 
-// The only reader of a query. One leading `?` is dropped and a `#` ends the query. An empty pair
+// The only reader of a query, given without its fragment. One leading `?` is dropped. An empty pair
 // stays in the list, so a bare `?` is one empty pair and no query is no pair.
 export const parseQuery = (search: string): Array<QueryPair> => {
   if (!search) {
     return []
   }
 
-  const [query] = search.split('#')
-
-  return query.replace(leadingQuestionMarkRegex, '').split('&').map(toPair)
+  return search.replace(leadingQuestionMarkRegex, '').split('&').map(toPair)
 }
 
 // The only writer of a query: the pairs as they are behind one `?`, and nothing for no pair.
