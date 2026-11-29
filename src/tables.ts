@@ -40,6 +40,7 @@ import {
   type CompiledTemplate,
   compileTemplate,
   encodeLiteral,
+  encodeParserText,
   encodeReservedSlot,
   type FlagValueCheck,
   isMultiSegment,
@@ -567,7 +568,18 @@ const readWrittenRest = (tableUrl: TableUrl): string => {
 const toReadTableUrl = (url: string): ReadTableUrl => {
   const parsedUrl = parseUrl(url)
 
-  return { url, tableUrl: parsedUrl && isHttpUrl(parsedUrl) ? toTableUrl(parsedUrl) : undefined }
+  if (!parsedUrl || !isHttpUrl(parsedUrl)) {
+    return { url, tableUrl: undefined }
+  }
+
+  // Node 22 keeps a `^` in a path, which newer parsers and a pretty build write as `%5E`.
+  const pathname = encodeParserText(parsedUrl.pathname, 'path')
+
+  if (pathname !== parsedUrl.pathname) {
+    parsedUrl.pathname = pathname
+  }
+
+  return { url, tableUrl: toTableUrl(parsedUrl) }
 }
 
 // Every table is asked about the same URL in turn, so the last URL read is kept for the next one.
@@ -1697,7 +1709,7 @@ const compileRowTemplate = ({
       return { refusal: readRefusal }
     }
 
-    return { url }
+    return { url, tableUrl: undefined }
   }
 
   const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
