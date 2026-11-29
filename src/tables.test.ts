@@ -1601,6 +1601,14 @@ describe('defineTable', () => {
       expect(players.readUrl(value)).toBeUndefined()
     })
 
+    it('should return undefined for a URL left undefined', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }])
+      const value = undefined
+
+      // @ts-expect-error: This is for testing purposes.
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should return undefined for a value its check refuses', () => {
       const value = 'https://www.example.com/abcd/docs/api'
 
@@ -2155,6 +2163,12 @@ describe('defineTable', () => {
 
     it('should return undefined when the URL gives a parameter of the main URL another value', () => {
       const value = 'https://alice.example.org/rss.xml?alt=json'
+
+      expect(spellings.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined when the URL escapes the name of a parameter of the main URL', () => {
+      const value = 'https://alice.example.org/rss.xml?%61lt=rss'
 
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
@@ -3903,6 +3917,13 @@ describe('defineTable', () => {
 
     it('should write copies of a marked name in two cases in lowercase', () => {
       const value = 'https://example.com/m/Alice/alice'
+      const expected = 'https://example.com/m/alice/alice'
+
+      expect(markedCopies.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write copies of a marked name in two cases in lowercase when the first is', () => {
+      const value = 'https://example.com/m/alice/Alice'
       const expected = 'https://example.com/m/alice/alice'
 
       expect(markedCopies.getMainUrl(value)).toBe(expected)
