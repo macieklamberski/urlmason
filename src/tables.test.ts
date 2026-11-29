@@ -9576,6 +9576,38 @@ describe('defineTable', () => {
         expect(sameShapeSelected.readUrl(value)).toBeUndefined()
       })
 
+      it('should return undefined for a value the check refuses beside a row of another shape, after a parameter value no row lists', () => {
+        const table = defineTable([
+          { key: 'sports', main: 'https://example.com/sports/feed?format=atom' },
+          {
+            key: 'news',
+            main: 'https://example.com/{section}/feed',
+            checks: { section: (section) => isAnyOf(section, 'news') },
+          },
+          { key: 'topic', main: 'https://example.com/{topic}/feed' },
+          { key: 'site', main: 'https://example.com{/tail*}{?format}' },
+        ])
+        const value = 'https://example.com/sports/feed?format=rss'
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should return undefined for a value a later check refuses beside a row of another shape, after a parameter value no row lists', () => {
+        const table = defineTable([
+          { key: 'sports', main: 'https://example.com/sports/feed?format=atom' },
+          { key: 'topic', main: 'https://example.com/{topic}/feed' },
+          {
+            key: 'kind',
+            main: 'https://example.com/{section}/{kind}',
+            checks: { kind: (kind) => isAnyOf(kind, 'atom') },
+          },
+          { key: 'site', main: 'https://example.com{/tail*}{?format}' },
+        ])
+        const value = 'https://example.com/sports/feed?format=rss'
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
       it('should read a URL refused under one base under a longer base', () => {
         const value = 'https://example.org/alice/followers/x'
         const expected: Record<string, UrlValue> = {

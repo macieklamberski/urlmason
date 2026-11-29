@@ -2153,9 +2153,9 @@ const createTable = <const Row extends UrlRow>({
   }
   type FoundTemplate = Required<TakenTemplate>
 
-  // The first template that takes the URL decides. A refused value passes the URL on only to a
-  // template of the same shape, as a row for another value of `format`, and a parameter that names
-  // a feed the template doesn't know to every later one. Under `isFallThrough` every refusal does.
+  // The first template that takes the URL decides. A value a check refuses passes the URL on only
+  // to a template of the same shape, as a row for another value of `format`, and a parameter that
+  // names a feed the template doesn't know to every later one. Under `isFallThrough` both do.
   const findTemplate = (
     tableUrl: TableUrl,
     isWwwOptional: boolean,
@@ -2163,10 +2163,10 @@ const createTable = <const Row extends UrlRow>({
     origin?: ReadOrigin,
   ): TakenTemplate | undefined => {
     let refused: TakenTemplate | undefined
-    let isPassedToAll = options.isFallThrough === true
+    let checkRefusedShape: string | undefined
 
     for (const template of inReadOrder) {
-      if (refused && !isPassedToAll && refused.template.shape !== template.shape) {
+      if (checkRefusedShape && checkRefusedShape !== template.shape) {
         continue
       }
 
@@ -2214,8 +2214,8 @@ const createTable = <const Row extends UrlRow>({
         }
       }
 
-      if (!isCheckRefused) {
-        isPassedToAll = true
+      if (isCheckRefused && !options.isFallThrough && !checkRefusedShape) {
+        checkRefusedShape = template.shape
       }
 
       if (!refused) {
