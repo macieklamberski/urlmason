@@ -144,12 +144,6 @@ export const toUrlQuery = (pairs: Array<QueryPair>, hash: string): UrlQuery => {
   return { pairs, searchParams: toSearchParams(pairs), hash }
 }
 
-export const readUrlQuery = (url: URL): UrlQuery => {
-  const { search, hash } = cutHref(url)
-
-  return toUrlQuery(parseQuery(search), hash)
-}
-
 // A query name or value spelled strictly. A `+` stays, since a server may read it as a space.
 const encodeStrictQueryText = (text: string): string => {
   return text

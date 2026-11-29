@@ -15,6 +15,7 @@ import {
   isString,
   parseUrl,
   trimArray,
+  trimObject,
 } from 'trousse'
 import {
   type TemplateNameLists,
@@ -145,6 +146,14 @@ export type ParsedTemplate = {
   passedName?: string
 }
 
+// The patterns of a query value or a flag's name, read decoded and as written.
+type QueryRegexOptions = {
+  text: string
+  capture: Capture
+  writtenCapture: Capture
+  mapLiteral: MapText
+}
+
 // The fragment pattern of a URL read decoded or as written.
 type FragmentRegexOptions = {
   capture: Capture
@@ -206,7 +215,7 @@ export type CompiledTemplate = {
   rawPathSource: string
   // Every placeholder is captured as `p{index}`, so a match is read back to its values.
   captureIn: CaptureIn
-  getCaptured: (group: string) => Captured | undefined
+  getCaptured: (group: string) => Captured
   // The values of a match of the host and path, with the ones of the query, or undefined where the
   // query lacks a parameter the template sets.
   read: (
@@ -221,8 +230,8 @@ export type CompiledTemplate = {
   // elsewhere in the URL: decoded, and as a match of the fragment as written for a URL read in its
   // own spelling.
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
-  // The match of a fragment as written, its fixed text in any case where `isCaseFree` is set.
-  readRawFragment: (hash: string, isCaseFree: boolean) => RegExpExecArray | undefined
+  // The fragment as written, for a URL read in its own spelling.
+  rawFragmentRegex?: RegExp
   // The match of the first flag that takes a pair with no value under the name: its pattern takes
   // the name, no other part of the template names it, and the checks pass the values it holds.
   readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
@@ -241,7 +250,7 @@ export type CompiledTemplate = {
 }
 
 // A text as a pattern: each placeholder a capture, the text around it a literal.
-export type RegexSourceOptions = {
+type RegexSourceOptions = {
   text: string
   wrapCapture: WrapCapture
   capture: Capture
@@ -252,7 +261,7 @@ export type RegexSourceOptions = {
   shortNames?: Array<string>
 }
 
-export type CompileOptions = {
+type CompileOptions = {
   parsed: ParsedTemplate
   splitPatterns?: Record<string, string>
   writtenSplitPatterns?: Record<string, string>
@@ -290,7 +299,6 @@ const hashRegex = /#/
 // A placeholder as written, kept by `split`.
 const placeholderTextRegex = /(\{\/?\w+\*?\})/
 const strayPercentRegex = /%(?![0-9a-f]{2})/gi
-const ownGroupRegex = /^p\d+$/
 const wholePlaceholderRegex = /^\{(\w+)\}$/
 
 // The characters that end a host in a URL.
@@ -445,7 +453,7 @@ export const isTypedValue = (value: unknown): boolean => {
   }
 
   return Object.entries(value).every(([name, item]) => {
-    return isTypedText(name) && (Array.isArray(item) ? item.every(isTypedText) : isTypedText(item))
+    return isTypedText(name) && coerceArray(item).every(isTypedText)
   })
 }
 
@@ -493,11 +501,7 @@ const getPlaceholderValue = (params: UrlValues, placeholder: string): UrlValue |
 
   // A map with no name is no value, as a list with no item.
   if (isPlainObject(value)) {
-    if (Object.keys(value).length === 0) {
-      return
-    }
-
-    return value
+    return trimObject(value)
   }
 
   // A list in a slot of one value is written as its items joined by commas, without empty ones, as
@@ -590,16 +594,6 @@ const encodeSlot = (value: UrlValue, encode: MapText): string => {
   }
 
   return items.map((item) => encode(item).replaceAll(',', '%2C')).join(',')
-}
-
-// A query value or flag name filled: each value in its slot, and the fixed text around it.
-const fillQueryValue = (
-  template: string,
-  values: Record<string, UrlValue>,
-  encodeValue: MapText,
-  encodeFixedText: MapText,
-): string => {
-  return mapTemplate(template, (name) => encodeSlot(values[name], encodeValue), encodeFixedText)
 }
 
 // Fixed text of a template as a URL carries it, its placeholders kept.
@@ -900,14 +894,13 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   const params = valueEntries.map(([name, value]): TemplateParam => {
     const isFlag = !value
     const isFilled = !isFlag && value.includes('{')
-    const param: TemplateParam = {
+
+    return {
       name,
       value,
       isFlag,
       isFilled,
     }
-
-    return param
   })
   const paramNames = [
     ...params.map((param) => param.name),
@@ -1008,12 +1001,7 @@ export const compileTemplate = ({
       return `(?<${captureGroupPrefix}${captured.length - 1}>${source})`
     }
   }
-  // A host pattern can hold a named group of its own, which is no value of the template.
-  const getCaptured = (group: string): Captured | undefined => {
-    if (!ownGroupRegex.test(group)) {
-      return
-    }
-
+  const getCaptured = (group: string): Captured => {
     return captured[Number(group.slice(captureGroupPrefix.length))]
   }
   // Two copies of a name hold one value: the same text, in any case where the value case mark
@@ -1056,48 +1044,23 @@ export const compileTemplate = ({
 
     return toPair(text)
   }
-  const params = parsed.params.map((param): CompiledParam => {
-    const source = toRegexSource({
-      text: param.value,
-      wrapCapture: captureIn('query'),
-      capture: queryCapture,
-      patterns: splitPatterns,
-    })
-    const rawSource = toRegexSource({
-      text: param.value,
-      wrapCapture: captureIn('query'),
-      capture: queryCapture,
-      mapLiteral: encodeQueryText,
-      patterns: writtenSplitPatterns,
-    })
-    const isShared = countValues(param.value.split(placeholderRegex)) > 1
-    const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
-    const rawGuard = isShared ? toLengthGuard(writtenPartMaxLength) : ''
-
-    const writtenName = encodeQueryName(param.name)
-    const writtenValue = param.isFilled ? '' : encodeQueryText(param.value)
-
-    return {
-      ...param,
-      writtenName,
-      pair: toPair(param.isFlag ? writtenName : `${writtenName}=${writtenValue}`),
-      regex: new RegExp(`^${guard}${source}$`, 'i'),
-      rawRegex: new RegExp(`^${rawGuard}${rawSource}$`, 'd'),
-    }
-  })
-  // A flag's name is read as a path segment is: a value stops at a slash.
-  const nameFlags = parsed.nameFlags.map((text): CompiledNameFlag => {
+  const toQueryRegexes = ({
+    text,
+    capture,
+    writtenCapture,
+    mapLiteral,
+  }: QueryRegexOptions): Pick<CompiledParam, 'regex' | 'rawRegex'> => {
     const source = toRegexSource({
       text,
       wrapCapture: captureIn('query'),
-      capture: pathCapture,
+      capture,
       patterns: splitPatterns,
     })
     const rawSource = toRegexSource({
       text,
       wrapCapture: captureIn('query'),
-      capture: writtenPathCapture,
-      mapLiteral: encodeQueryName,
+      capture: writtenCapture,
+      mapLiteral,
       patterns: writtenSplitPatterns,
     })
     const isShared = countValues(text.split(placeholderRegex)) > 1
@@ -1105,9 +1068,39 @@ export const compileTemplate = ({
     const rawGuard = isShared ? toLengthGuard(writtenPartMaxLength) : ''
 
     return {
-      text,
       regex: new RegExp(`^${guard}${source}$`, 'i'),
       rawRegex: new RegExp(`^${rawGuard}${rawSource}$`, 'd'),
+    }
+  }
+  const params = parsed.params.map((param): CompiledParam => {
+    const regexes = toQueryRegexes({
+      text: param.value,
+      capture: queryCapture,
+      writtenCapture: queryCapture,
+      mapLiteral: encodeQueryText,
+    })
+    const writtenName = encodeQueryName(param.name)
+    const writtenValue = param.isFilled ? '' : encodeQueryText(param.value)
+
+    return {
+      ...param,
+      writtenName,
+      pair: toPair(param.isFlag ? writtenName : `${writtenName}=${writtenValue}`),
+      ...regexes,
+    }
+  })
+  // A flag's name is read as a path segment is: a value stops at a slash.
+  const nameFlags = parsed.nameFlags.map((text): CompiledNameFlag => {
+    const regexes = toQueryRegexes({
+      text,
+      capture: pathCapture,
+      writtenCapture: writtenPathCapture,
+      mapLiteral: encodeQueryName,
+    })
+
+    return {
+      text,
+      ...regexes,
     }
   })
   const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
@@ -1132,9 +1125,7 @@ export const compileTemplate = ({
     }
 
     const isChecked = Object.entries(match.groups ?? {}).every(([group, value]) => {
-      const groupCaptured = getCaptured(group)
-
-      return !groupCaptured || isFlagValueChecked(groupCaptured.name, value, values)
+      return isFlagValueChecked(getCaptured(group).name, value, values)
     })
 
     if (isChecked) {
@@ -1290,13 +1281,6 @@ export const compileTemplate = ({
     maxLength: writtenPartMaxLength,
     flags: 'd',
   })
-  const caseFreeRawFragmentRegex = toFragmentRegex({
-    capture: writtenPathCapture,
-    mapLiteral: (literal) => encodeLiteral(literal, 'fragment'),
-    patterns: writtenSplitPatterns,
-    maxLength: writtenPartMaxLength,
-    flags: 'di',
-  })
 
   const readFragment: CompiledTemplate['readFragment'] = (hash, known) => {
     const match = fragmentRegex?.exec(decodePath(hash))
@@ -1311,10 +1295,10 @@ export const compileTemplate = ({
     // Every group of a fragment pattern is a value of the template, and set.
     for (const [group, [from, to]] of Object.entries(match.indices?.groups ?? {})) {
       const groupCaptured = getCaptured(group)
-      const name = groupCaptured?.name ?? group
+      const { name } = groupCaptured
       const matched = match.input.slice(from, to)
 
-      if (groupCaptured?.unitRegex && !groupCaptured.unitRegex.test(matched)) {
+      if (groupCaptured.unitRegex && !groupCaptured.unitRegex.test(matched)) {
         return
       }
 
@@ -1343,17 +1327,6 @@ export const compileTemplate = ({
     }
 
     return { values, isCaseBlind: copyRead.isCaseBlind }
-  }
-
-  const readRawFragment: CompiledTemplate['readRawFragment'] = (hash, isCaseFree) => {
-    const regex = isCaseFree ? caseFreeRawFragmentRegex : rawFragmentRegex
-    const match = regex?.exec(hash)
-
-    if (!match) {
-      return
-    }
-
-    return match
   }
 
   // The pairs no other part of the template takes, a name given twice as a list of its values.
@@ -1397,7 +1370,7 @@ export const compileTemplate = ({
       const groupCaptured = getCaptured(group)
 
       // A list that may be empty and holds no segment leaves its group unset.
-      if (!groupCaptured || value === undefined) {
+      if (value === undefined) {
         return true
       }
 
@@ -1559,6 +1532,14 @@ export const compileTemplate = ({
     const encodeQueryItem = isStrict ? encodeStrictValue : encodePrettyQueryValue
     const encodeName = isStrict ? encodeStrictValue : encodeQueryName
     let isMoved = false
+    // A query value or flag name filled: each value in its slot, and the fixed text around it.
+    const fillQueryValue = (
+      text: string,
+      encodeItem: MapText,
+      encodeFixedText: MapText,
+    ): string => {
+      return mapTemplate(text, (name) => encodeSlot(values[name], encodeItem), encodeFixedText)
+    }
     const fillPlaceholders = (text: string, part: TextPart): string => {
       const encodeItem = (item: string): string => {
         return isStrict ? encodeStrictValue(item) : encodePathValue(item, part)
@@ -1606,7 +1587,7 @@ export const compileTemplate = ({
         continue
       }
 
-      const text = fillQueryValue(own.value, values, encodeQueryItem, encodeQueryText)
+      const text = fillQueryValue(own.value, encodeQueryItem, encodeQueryText)
 
       pairs.push(appendValue(own.pair, text))
     }
@@ -1623,7 +1604,7 @@ export const compileTemplate = ({
     }
 
     for (const { text } of nameFlags) {
-      pairs.push(toWrittenPair(fillQueryValue(text, values, encodeFlagValue, encodeQueryName)))
+      pairs.push(toWrittenPair(fillQueryValue(text, encodeFlagValue, encodeQueryName)))
     }
 
     if (hasFlagSlash) {
@@ -1721,7 +1702,7 @@ export const compileTemplate = ({
     getValues,
     fill,
     readFragment,
-    readRawFragment,
+    rawFragmentRegex,
     readFlagName,
     claimFlags,
     orderPairs,

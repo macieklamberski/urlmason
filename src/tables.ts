@@ -1,5 +1,6 @@
 import {
   decodePercent,
+  endsWithAnyOf,
   escapeRegex,
   isAnyOf,
   isFunction,
@@ -94,7 +95,6 @@ import {
   type QueryPair,
   readAmpersandEntities,
   readSemicolons,
-  readUrlQuery,
   toFlagNames,
   toPair,
   toStrictPair,
@@ -161,7 +161,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
     // The origin of a template that writes `https` itself, with the host values as the URL has them.
     getHttpsOrigin: (rawParams: RawParams) => string | undefined
-    passesChecks: (params: Record<string, UrlValue>) => boolean
+    // The checks that refuse the values, the table's before the row's, or none where they pass.
+    toRefusal: (params: Record<string, UrlValue>) => BuiltUrl['refusal']
     // The path without its trailing slash and the own parameter names, with every value left out,
     // and whether the path has an open tail. Two templates of one shape differ only in their values
     // and host, as two rows for two values of `format`.
@@ -262,14 +263,9 @@ type OriginNames = Pick<TemplateJobs, 'schemeName' | 'hostName'>
 
 // A table, and the read its any-host reads use: on the stand-in host, under the scheme, host and
 // base the URL is read under.
-type ReadStandIn<Key extends string, Row> = (
-  url: string,
-  origin: ReadOrigin,
-) => UrlMatch<Key, Row> | undefined
-
 type TableParts<Key extends string, Row> = {
   table: UrlTable<Key, Row>
-  readStandIn: ReadStandIn<Key, Row>
+  readStandIn: (url: string, origin: ReadOrigin) => UrlMatch<Key, Row> | undefined
   // The names the row checks and the value case mark give, checked on the table given, not a
   // stand-in.
   checkNames: CheckNames
@@ -557,7 +553,9 @@ const isHostPathTaken = (regex: RegExp, tableUrl: TableUrl): boolean => {
 // The query of a URL, parsed once: a URL no template takes the host and path of is never parsed.
 const readQuery = (tableUrl: TableUrl): UrlQuery => {
   if (!tableUrl.query) {
-    tableUrl.query = readUrlQuery(tableUrl.url)
+    const { search, hash } = cutHref(tableUrl.url)
+
+    tableUrl.query = toUrlQuery(parseQuery(search), hash)
   }
 
   return tableUrl.query
@@ -845,13 +843,6 @@ const compileRowTemplate = ({
   const builtCompiled = hasBase ? compileTemplate({ parsed: built, ...compileOptions }) : compiled
   const ownParams = compiled.params
   const { getCaptured } = compiled
-  const passesChecks = (listParams: Record<string, UrlValue>): boolean => {
-    const params = toCheckParams(listParams)
-
-    return Object.entries(params).every(([name, value]) => {
-      return (checks[name]?.(value) ?? true) && (rowChecks[name]?.(value, params) ?? true)
-    })
-  }
   const toRefusal = (listParams: Record<string, UrlValue>): BuiltUrl['refusal'] => {
     const params = toCheckParams(listParams)
     const entries = Object.entries(params)
@@ -1000,8 +991,8 @@ const compileRowTemplate = ({
         return
       }
 
-      const domains = tenantEntries.filter(isString).map((domain) => domain.toLowerCase())
-      const names = hostEntries.filter(isString).flatMap(toHostNames)
+      const domains = tenantEntries.map((domain) => domain.toLowerCase())
+      const names = hostEntries.flatMap(toHostNames)
       // A host under a subdomain entry ends in it, as one under a tenant domain does.
       const parents = isHostOnly
         ? subdomains.filter(isString).map((entry) => entry.toLowerCase())
@@ -1057,9 +1048,9 @@ const compileRowTemplate = ({
     params: Record<string, UrlValue>,
   ): boolean => {
     for (const [group, range] of Object.entries(match.indices?.groups ?? {})) {
-      const name = getCaptured(group)?.name
+      const { name } = getCaptured(group)
 
-      if (!range || name === undefined || !reservedNames.includes(name)) {
+      if (!range || !reservedNames.includes(name)) {
         continue
       }
 
@@ -1087,7 +1078,7 @@ const compileRowTemplate = ({
     // The row took the URL, so its match holds both values.
     const findRange = (name: string): [number, number] => {
       const ranges = Object.entries(match.indices?.groups ?? {})
-      const found = ranges.find(([group, range]) => range && getCaptured(group)?.name === name)
+      const found = ranges.find(([group, range]) => range && getCaptured(group).name === name)
 
       return found?.[1] ?? [0, 0]
     }
@@ -1134,7 +1125,7 @@ const compileRowTemplate = ({
 
       const candidate = { ...params, [split.list]: list, [split.reserved]: reserved }
 
-      if (passesChecks(candidate)) {
+      if (toRefusal(candidate) === undefined) {
         return candidate
       }
     }
@@ -1258,14 +1249,7 @@ const compileRowTemplate = ({
   // A name the template holds twice reads one value, so two different ones read nothing.
   const readRawGroups = (rawParams: RawParams, groups: Record<string, string> = {}): boolean => {
     return Object.entries(groups).every(([group, value]) => {
-      const captured = getCaptured(group)
-
-      // A host pattern can hold a group of its own, set or unset, which is no value to read.
-      if (!captured || value === undefined) {
-        return true
-      }
-
-      const { name, part } = captured
+      const { name, part } = getCaptured(group)
 
       if (rawParams[name] && rawParams[name].value !== value) {
         return false
@@ -1284,16 +1268,11 @@ const compileRowTemplate = ({
     let text = match.input
     // From the last value back, since a value written shorter moves every range behind it.
     const ranges = Object.entries(match.indices?.groups ?? {}).sort(([, left], [, right]) => {
-      return (right?.[0] ?? 0) - (left?.[0] ?? 0)
+      return right[0] - left[0]
     })
 
     for (const [group, range] of ranges) {
       const captured = getCaptured(group)
-
-      if (!range || !captured) {
-        continue
-      }
-
       const isLowercased = lowercaseNames.includes(captured.name)
       const isPiped = pipeNames.includes(captured.name)
 
@@ -1486,9 +1465,10 @@ const compileRowTemplate = ({
     }
 
     let hash: string | undefined
+    const { rawFragmentRegex } = compiled
 
-    if (parsed.fragment !== undefined) {
-      const fragmentMatch = compiled.readRawFragment(url.hash.slice(1), isCaseFree)
+    if (rawFragmentRegex) {
+      const fragmentMatch = toRawRegex(rawFragmentRegex).exec(url.hash.slice(1))
 
       if (!fragmentMatch) {
         return
@@ -1522,9 +1502,8 @@ const compileRowTemplate = ({
   }
 
   const hasNonUtf8Value: RowTemplate['hasNonUtf8Value'] = (rawRead) => {
-    const reservedNames = [...parsed.reservedNames, ...parsed.fragmentReservedNames]
     const values = Object.entries(rawRead.params)
-      .filter(([name]) => !reservedNames.includes(name))
+      .filter(([name]) => !everyReservedName.includes(name))
       .map(([, param]) => param.value)
     // A passed query takes every pair no other part of the template names.
     const namedNames = [...ownNames, ...parsed.optionalNames]
@@ -1737,11 +1716,7 @@ const compileRowTemplate = ({
     const values: Array<[name: string, value: string]> = []
 
     for (const [group, value] of Object.entries(match.groups ?? {})) {
-      const name = getCaptured(group)?.name
-
-      if (name !== undefined && value !== undefined) {
-        values.push([name, value])
-      }
+      values.push([getCaptured(group).name, value])
     }
 
     return values
@@ -1768,7 +1743,7 @@ const compileRowTemplate = ({
     pipeNames,
     getRawUrl,
     getHttpsOrigin,
-    passesChecks,
+    toRefusal,
     shape,
     fixedTextLength: readText.replace(placeholderRegex, '').length,
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
@@ -1896,13 +1871,7 @@ const createTable = <const Row extends UrlRow>({
       return true
     }
 
-    for (const suffix of hostSuffixes) {
-      if (hostname.endsWith(suffix)) {
-        return true
-      }
-    }
-
-    return false
+    return endsWithAnyOf(hostname, hostSuffixes)
   }
   // A URL whose host and path no template takes is none of the rows, whatever its query.
   const asGivenRegex = joinRegexes(claimed.map((candidate) => candidate.asGivenRegex))
@@ -2116,7 +2085,7 @@ const createTable = <const Row extends UrlRow>({
       const lowercaseNames = Object.keys(params).filter((name) => {
         return !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
       })
-      const isCheckRefused = !template.passesChecks(params)
+      const isCheckRefused = template.toRefusal(params) !== undefined
 
       if (!isCheckRefused && !hasUnlistedSelector(template, templateUrl, isWwwOptional)) {
         return {
@@ -2197,10 +2166,6 @@ const createTable = <const Row extends UrlRow>({
     tableUrl: TableUrl,
     origin?: ReadOrigin,
   ): TakenTemplate | undefined => {
-    if (!canTakeHost(tableUrl.hostname)) {
-      return
-    }
-
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
       options.isWwwTenant && isHostPathTaken(asGivenRegex, tableUrl)
