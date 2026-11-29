@@ -2,7 +2,6 @@ import {
   decodeFormPart,
   decodePath,
   decodePercent,
-  endsWithAnyOf,
   escapeRegex,
   isAnyOf,
   isFunction,
@@ -1928,7 +1927,8 @@ const createTable = <const Row extends UrlRow>({
       return true
     }
 
-    return endsWithAnyOf(hostname, hostSuffixes)
+    // A parsed host is lowercase and every suffix was lowercased when the table was defined.
+    return hostSuffixes.some((suffix) => hostname.endsWith(suffix))
   }
   // A URL whose host and path no template takes is none of the rows, whatever its query.
   const asGivenRegex = joinRegexes(claimed.map((candidate) => candidate.asGivenRegex))
