@@ -76,6 +76,11 @@ export const isEntityPair = (pair: QueryPair, index: number): boolean => {
   return index > 0 && pair.text.startsWith(entityPrefix)
 }
 
+// The name of each pair with no value, which a flag can take, and undefined for a pair with one.
+export const toFlagNames = (pairs: Array<QueryPair>): Array<string | undefined> => {
+  return pairs.map((pair) => (pair.rawValue ? undefined : pair.name))
+}
+
 // `&amp;` between two pairs read as `&`: the pair behind it loses its leading `amp;`.
 export const readAmpersandEntities = (pairs: Array<QueryPair>): Array<QueryPair> => {
   return pairs.map((pair, index) => {

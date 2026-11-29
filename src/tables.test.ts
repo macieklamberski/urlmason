@@ -20,6 +20,9 @@ const hexRegex = /^[0-9a-f]+$/i
 const globalDigitsRegex = /^\d+$/g
 const lettersAndPipesRegex = /^[a-z|]+$/
 const hyphenFreeRegex = /^[^-]+$/
+const formatRegex = /^(?:rss|atom)$/
+const wordRegex = /^[\w-]+$/
+const lettersRegex = /^[a-z]+$/
 const exampleSubdomainRegex = /^.+\.example\.com$/
 
 const playerRows: Array<PlayerRow> = [
@@ -481,6 +484,22 @@ const uncheckedNameFlags = defineTable([
   { key: 'article', main: 'https://example.com/spip.php?article{id}' },
   { key: 'compare', main: 'https://example.com/compare.php?item{first}&item{second}' },
 ])
+
+const fixedFlagNames = defineTable([
+  { key: 'print', main: 'https://example.com/index.php?p{id}&print' },
+  { key: 'items', main: 'https://example.com/list.php?type=rss&item{id}&items' },
+])
+
+const checkedFlags = defineTable(
+  [
+    {
+      key: 'feed',
+      main: 'https://example.com/feed.php?{format}',
+      aliases: ['https://example.com/feeds/{format}'],
+    },
+  ],
+  { checks: { format: formatRegex } },
+)
 
 const passedQueries = defineTable([
   {
@@ -3163,6 +3182,8 @@ describe('defineTable', () => {
         unmarkedSemicolons,
         nameFlags,
         uncheckedNameFlags,
+        fixedFlagNames,
+        checkedFlags,
         passedQueries,
         casedPassedQueries,
         slashed,
@@ -4019,6 +4040,35 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should read a pair the check of a flag refuses into the passed query', () => {
+      const table = defineTable(
+        [{ key: 'article', main: 'https://example.com/spip.php?article{id}{&query*}' }],
+        { checks: { id: digitsRegex } },
+      )
+      const value = 'https://example.com/spip.php?article12&articles'
+      const expected = {
+        id: '12',
+        query: {
+          articles: '',
+        },
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should build a pair with a value whose name the pattern of a flag takes', () => {
+      const value = {
+        id: '5',
+        query: {
+          article12: 'x',
+        },
+      }
+      const expected = 'https://example.com/spip.php?article5&article12=x'
+
+      expect(passedQueries.buildUrl('article', value)).toBe(expected)
+    })
+
     it('should read a passed query under the case mark in lowercase', () => {
       const value = 'https://example.com/search?sort=New&tag=A&tag=B'
       const expected = {
@@ -4337,11 +4387,149 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a flag given twice as not exact', () => {
+    it('should return undefined for a flag given twice under another value', () => {
       const value = 'https://example.com/spip.php?article12&article13'
+
+      expect(nameFlags.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a flag given twice under another value in another case', () => {
+      const value = 'https://example.com/spip.php?ARTICLE13&article12'
+
+      expect(nameFlags.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a flag given twice under one value as not exact', () => {
+      const value = 'https://example.com/spip.php?article12&%61rticle12'
       const match = nameFlags.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should build a flag beside a fixed flag its pattern takes', () => {
+      const value = {
+        id: '12',
+      }
+      const expected = 'https://example.com/index.php?p12&print'
+
+      expect(fixedFlagNames.buildUrl('print', value)).toBe(expected)
+    })
+
+    it('should read a flag beside a fixed flag its pattern takes as exact', () => {
+      const value = 'https://example.com/index.php?p12&print'
+      const match = fixedFlagNames.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should write the main URL of a flag beside a fixed flag its pattern takes', () => {
+      const value = 'http://example.com/index.php?print&p12'
+      const expected = 'https://example.com/index.php?p12&print'
+
+      expect(fixedFlagNames.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return undefined for a URL whose only pair the pattern takes is a fixed flag', () => {
+      const value = 'https://example.com/list.php?type=rss&items'
+
+      expect(fixedFlagNames.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a flag from the first pair whose value passes its check', () => {
+      const value = 'https://example.com/feed.php?utm&rss'
+      const expected = {
+        format: 'rss',
+      }
+      const match = checkedFlags.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a flag from the first pair whose value passes the check of its row', () => {
+      const table = defineTable([
+        {
+          key: 'feed',
+          main: 'https://example.com/feed.php?{format}',
+          checks: { format: formatRegex },
+        },
+      ])
+      const value = 'https://example.com/feed.php?utm&rss'
+      const expected = {
+        format: 'rss',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should write the flag where the template writes it when its check reads another value', () => {
+      const table = defineTable([
+        {
+          key: 'feed',
+          main: 'https://example.com/feed.php?type={type}&{format}',
+          checks: { format: (format, values) => format === values.type },
+        },
+      ])
+      const value = 'http://example.com/feed.php?atom&rss&type=rss'
+      const expected = 'https://example.com/feed.php?type=rss&rss&atom'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read a pair the check refuses beside a flag as exact', () => {
+      const value = 'https://example.com/feed.php?rss&utm'
+      const match = checkedFlags.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should keep a pair the check refuses beside the flag in the main URL of an alias', () => {
+      const value = 'https://example.com/feeds/rss?utm'
+      const expected = 'https://example.com/feed.php?rss&utm'
+
+      expect(checkedFlags.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a pair the check refuses beside the flag in a strict main URL', () => {
+      const value = 'http://example.com/feed.php?rss&utm'
+      const expected = 'https://example.com/feed.php?rss&utm'
+
+      expect(checkedFlags.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should read no row of another shape for a flag whose check refuses its pair', () => {
+      const table = defineTable(
+        [
+          { key: 'article', main: 'https://example.com/p?a{id}' },
+          { key: 'page', main: 'https://example.com/p?{slug}' },
+        ],
+        { checks: { id: digitsRegex } },
+      )
+      const value = 'https://example.com/p?ax'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a flag given twice whose first value passes its check in lowercase', () => {
+      const table = defineTable([{ key: 'tag', main: 'https://example.com/t.php?tag{name}' }], {
+        checks: { name: lettersRegex },
+        lenient: { case: ['name'] },
+      })
+      const value = 'https://example.com/t.php?tagNEWS&tagsport'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should refuse long pairs behind a flag of two checked values within 100 ms', () => {
+      const table = defineTable([{ key: 'a', main: 'https://example.com/p?article{a}-{b}' }], {
+        checks: { a: wordRegex, b: wordRegex },
+      })
+      const value = `https://example.com/p?article1-2${`&article${'-'.repeat(8990)}!`.repeat(20)}`
+      const startedAt = performance.now()
+
+      table.readUrl(value)
+
+      expect(performance.now() - startedAt).toBeLessThan(100)
     })
 
     it('should read two flags of one fixed text each from its own pair', () => {
@@ -4398,6 +4586,14 @@ describe('defineTable', () => {
     it('should return undefined for a value with a slash in the name of a flag', () => {
       const value = {
         id: 'news/12',
+      }
+
+      expect(uncheckedNameFlags.buildUrl('article', value)).toBeUndefined()
+    })
+
+    it('should return undefined for a value with an escaped slash in the name of a flag', () => {
+      const value = {
+        id: 'news%2F12',
       }
 
       expect(uncheckedNameFlags.buildUrl('article', value)).toBeUndefined()

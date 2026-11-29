@@ -30,6 +30,7 @@ import {
   readAmpersandEntities,
   readSemicolons,
   readUrlQuery,
+  toFlagNames,
   toPair,
   toUrlQuery,
   type UrlQuery,
@@ -56,6 +57,7 @@ import {
   dotSegmentRegex,
   encodeLiteral,
   encodeReservedSlot,
+  type FlagValueCheck,
   isTypedValue,
   type ListSplit,
   type MapText,
@@ -116,7 +118,10 @@ type RowTemplate = {
   valueNames: Array<string>
   // The values the template reads from a pair it sets itself or a flag of it, or undefined where
   // the pair holds another value than the template takes.
-  readOwnPair: (pair: QueryPair) => Array<[name: string, value: string]> | undefined
+  readOwnPair: (
+    pair: QueryPair,
+    values: Record<string, UrlValue>,
+  ) => Array<[name: string, value: string]> | undefined
   // The host and path a URL the template takes matches, as given and with an optional `www`.
   asGivenRegex: RegExp
   optionalWwwRegex: RegExp
@@ -170,9 +175,9 @@ type RowTemplate = {
   hasFragment: boolean
   // The flags whose name holds a value, as `?article{id}`, and whether a pair is one of them.
   nameFlagCount: number
-  isFlagPair: (pair: QueryPair) => boolean
+  isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
   // The pairs in the order the template writes them, and every other pair behind them as given.
-  orderPairs: (pairs: Array<QueryPair>) => Array<QueryPair>
+  orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
   // The value that takes every pair no other part names, as `query` of `{?query*}`.
   passedName?: string
   // Every value the template writes, the names a check or a case mark may give.
@@ -712,14 +717,30 @@ const compileRowTemplate = (
     }
   }
 
+  // A flag takes a pair only where the checks pass the value its name holds, or that value in
+  // lowercase where the case mark covers it, as the read writes it.
+  const isFlagValueChecked: FlagValueCheck = (name, value, values) => {
+    const isChecked = (text: string): boolean => {
+      const params = { ...toCheckParams(values), [name]: text }
+
+      return (checks[name]?.(text) ?? true) && (rowChecks[name]?.(text, params) ?? true)
+    }
+
+    if (isChecked(value)) {
+      return true
+    }
+
+    return lenient?.case?.includes(name) === true && isChecked(toAsciiLowerCaseText(value))
+  }
   const compiled: CompiledTemplate = compileTemplate(
     parsed,
     pathPatterns,
     writtenPathPatterns,
     lenient,
+    isFlagValueChecked,
   )
   const builtCompiled = hasBase
-    ? compileTemplate(built, pathPatterns, writtenPathPatterns, lenient)
+    ? compileTemplate(built, pathPatterns, writtenPathPatterns, lenient, isFlagValueChecked)
     : compiled
   const ownParams = compiled.params
   const { getCaptured } = compiled
@@ -1295,19 +1316,14 @@ const compileRowTemplate = (
       }
     }
 
-    const flagRegexes = compiled.nameFlags.map((flag) => toRawRegex(flag.rawRegex))
-    const isFlagShaped = (pair: QueryPair): boolean => {
-      return !pair.rawValue && flagRegexes.some((flagRegex) => flagRegex.test(pair.rawName))
-    }
-    const flagIndexes = new Set<number>()
+    const flagNames = toFlagNames(pairs)
+    // The decoded read decides which pair each flag takes, and the pair has to be written as the
+    // template writes the flag.
+    const flagIndexes = compiled.claimFlags(flagNames, params)
 
-    // A flag whose name holds a value is the first pair with no value its name pattern takes that
-    // no earlier flag took.
-    for (const flagRegex of flagRegexes) {
-      const index = pairs.findIndex((pair, pairIndex) => {
-        return !flagIndexes.has(pairIndex) && !pair.rawValue && flagRegex.test(pair.rawName)
-      })
-      const flagMatch = index === -1 ? null : flagRegex.exec(pairs[index].rawName)
+    for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
+      const index = flagIndexes[flagIndex]
+      const flagMatch = index === -1 ? null : toRawRegex(flag.rawRegex).exec(pairs[index].rawName)
 
       if (!flagMatch) {
         return
@@ -1321,18 +1337,28 @@ const compileRowTemplate = (
 
       // A flag written with an equals sign and no value, as `?article12=`, is the flag.
       respelledPairs[index] = toPair(respelledName.text)
-      flagIndexes.add(index)
     }
 
-    // A flag given twice, as `?article12&article13`, is read differently from server to server.
-    if (pairs.some((pair, index) => !flagIndexes.has(index) && isFlagShaped(pair))) {
+    // A flag given twice, as `?article12&%61rticle12`, is read differently from server to server.
+    const hasFlagCopy = flagNames.some((name, index) => {
+      return (
+        name !== undefined &&
+        !flagIndexes.includes(index) &&
+        compiled.readFlagName(name, params) !== undefined
+      )
+    })
+
+    if (hasFlagCopy) {
       return
     }
 
     // A passed query takes every pair no other part of the template names.
     if (parsed.passedName !== undefined && lowercaseNames.includes(parsed.passedName)) {
       for (const [index, pair] of pairs.entries()) {
-        if (!flagIndexes.has(index) && !isNamed(pair, [...ownNames, ...parsed.optionalNames])) {
+        if (
+          !flagIndexes.includes(index) &&
+          !isNamed(pair, [...ownNames, ...parsed.optionalNames])
+        ) {
           lowercasePair(index)
         }
       }
@@ -1454,7 +1480,7 @@ const compileRowTemplate = (
       return
     }
 
-    const writtenPairs = compiled.orderPairs([...pairs, ...keptPairs])
+    const writtenPairs = compiled.orderPairs([...pairs, ...keptPairs], rawRead.values)
 
     return {
       base: writeBase(`${origin}${filledPath}`, writtenPairs),
@@ -1574,14 +1600,10 @@ const compileRowTemplate = (
     return { url }
   }
 
-  const readOwnPair: RowTemplate['readOwnPair'] = (pair) => {
+  const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
     const param = ownParams.find((own) => isNamed(pair, own.name))
-    const flag = compiled.nameFlags.find((nameFlag) => {
-      return !pair.rawValue && nameFlag.regex.test(pair.name)
-    })
-    const match = param
-      ? param.regex.exec(decodeQueryValue(pair.rawValue ?? ''))
-      : flag?.regex.exec(pair.name)
+    const flagMatch = pair.rawValue ? undefined : compiled.readFlagName(pair.name, known)
+    const match = param ? param.regex.exec(decodeQueryValue(pair.rawValue ?? '')) : flagMatch
 
     if (!match) {
       return
@@ -1629,8 +1651,8 @@ const compileRowTemplate = (
     nameFlagCount: parsed.nameFlags.length,
     passedName: parsed.passedName,
     checkNames,
-    isFlagPair: (pair) => {
-      return !pair.rawValue && compiled.nameFlags.some((flag) => flag.regex.test(pair.name))
+    isFlagPair: (pair, values) => {
+      return !pair.rawValue && compiled.readFlagName(pair.name, values) !== undefined
     },
     orderPairs: compiled.orderPairs,
     getUrl,
@@ -2335,8 +2357,11 @@ const createTable = <const Row extends UrlRow>(
 
       const stayingPairs = main.orderPairs(
         pairs.filter((pair) => {
-          return isNamed(pair, main.ownNames) || main.isFlagPair(pair) || isKept(pair)
+          return (
+            isNamed(pair, main.ownNames) || main.isFlagPair(pair, rawRead.values) || isKept(pair)
+          )
         }),
+        rawRead.values,
       )
       // A query that needs no change stays as written, an empty one, an empty pair and a bare `#`
       // included.
@@ -2352,7 +2377,7 @@ const createTable = <const Row extends UrlRow>(
     const movedNames = template.optionalNames.filter((name) => main.checkNames.includes(name))
     const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
     const isOwnFlag = (pair: QueryPair): boolean =>
-      template.isFlagPair(pair) || main.isFlagPair(pair)
+      template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)
     const keptPairs = pairs.filter((pair) => {
       return !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair)
     })
@@ -2376,13 +2401,14 @@ const createTable = <const Row extends UrlRow>(
 
     const hasOtherValue = pairs.some((pair) => {
       const isMainPair = isNamed(pair, main.ownNames) && !isNamed(pair, template.ownNames)
-      const isMainFlag = main.isFlagPair(pair) && !template.isFlagPair(pair)
+      const isMainFlag =
+        main.isFlagPair(pair, rawRead.values) && !template.isFlagPair(pair, rawRead.values)
 
       if (!isMainPair && !isMainFlag) {
         return false
       }
 
-      const values = main.readOwnPair(pair)
+      const values = main.readOwnPair(pair, rawRead.values)
 
       return !values?.every(([name, value]) => isSameRead(main, name, value, rawRead.values[name]))
     })
@@ -2441,7 +2467,7 @@ const createTable = <const Row extends UrlRow>(
         return (
           pair.text &&
           !isNamed(pair, [...main.ownNames, ...main.optionalNames]) &&
-          !main.isFlagPair(pair) &&
+          !main.isFlagPair(pair, values) &&
           main.passedName === undefined
         )
       })
