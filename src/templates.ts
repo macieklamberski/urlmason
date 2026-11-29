@@ -206,7 +206,8 @@ export type CompiledTemplate = {
   // elsewhere in the URL: decoded, and as a match of the fragment as written for a URL read in its
   // own spelling.
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
-  readRawFragment: (hash: string) => RegExpExecArray | undefined
+  // The match of a fragment as written, its fixed text in any case where `isCaseFree` is set.
+  readRawFragment: (hash: string, isCaseFree: boolean) => RegExpExecArray | undefined
   // The match of the first flag that takes a pair with no value under the name: its pattern takes
   // the name, no other part of the template names it, and the checks pass the values it holds.
   readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
@@ -1489,6 +1490,13 @@ export const compileTemplate = ({
     maxLength: writtenPartMaxLength,
     flags: 'd',
   })
+  const caseFreeRawFragmentRegex = toFragmentRegex({
+    capture: writtenPathCapture,
+    mapLiteral: (literal) => encodeLiteral(literal, 'fragment'),
+    patterns: writtenSplitPatterns,
+    maxLength: writtenPartMaxLength,
+    flags: 'di',
+  })
 
   const readFragment: CompiledTemplate['readFragment'] = (hash, known) => {
     const match = fragmentRegex?.exec(decodePath(hash))
@@ -1537,8 +1545,9 @@ export const compileTemplate = ({
     return { values, isCaseBlind: copyRead.isCaseBlind }
   }
 
-  const readRawFragment: CompiledTemplate['readRawFragment'] = (hash) => {
-    const match = rawFragmentRegex?.exec(hash)
+  const readRawFragment: CompiledTemplate['readRawFragment'] = (hash, isCaseFree) => {
+    const regex = isCaseFree ? caseFreeRawFragmentRegex : rawFragmentRegex
+    const match = regex?.exec(hash)
 
     if (!match) {
       return

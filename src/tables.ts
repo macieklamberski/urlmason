@@ -1575,7 +1575,7 @@ const compileRowTemplate = ({
     let hash: string | undefined
 
     if (parsed.fragment !== undefined) {
-      const fragmentMatch = compiled.readRawFragment(url.hash.slice(1))
+      const fragmentMatch = compiled.readRawFragment(url.hash.slice(1), isCaseFree)
 
       if (!fragmentMatch) {
         return

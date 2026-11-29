@@ -564,6 +564,7 @@ describe('defineTable', () => {
         aliases: ['https://old.example.com/{id}/rss.xml'],
       },
       { key: 'search', main: 'https://example.com/search?q={query}&format=rss' },
+      { key: 'app', main: 'https://example.com/app#!/feed' },
     ],
     { lenient: { fixedCase: true } },
   )
@@ -4922,6 +4923,20 @@ describe('defineTable', () => {
     it('should write a query name in the case of its template', () => {
       const value = 'https://example.com/search?Q=cats&format=rss'
       const expected = 'https://example.com/search?q=cats&format=rss'
+
+      expect(fixedCased.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read fixed fragment text in another case as lenient', () => {
+      const value = 'https://example.com/app#!/Feed'
+      const match = fixedCased.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should write fixed fragment text in the case of its template', () => {
+      const value = 'https://example.com/app#!/Feed'
+      const expected = 'https://example.com/app#!/feed'
 
       expect(fixedCased.getMainUrl(value)).toBe(expected)
     })
