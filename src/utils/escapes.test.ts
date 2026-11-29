@@ -62,6 +62,20 @@ describe('toDecodedText', () => {
     expect(toDecodedText(value)).toBe(value)
   })
 
+  it('should decode a lone surrogate to U+FFFD', () => {
+    const value = `news${String.fromCharCode(0xd800)}`
+    const expected = 'news�'
+
+    expect(toDecodedText(value)).toBe(expected)
+  })
+
+  it('should drop a leading U+FEFF', () => {
+    const value = `${String.fromCharCode(0xfeff)}news`
+    const expected = 'news'
+
+    expect(toDecodedText(value)).toBe(expected)
+  })
+
   it('should handle empty strings', () => {
     const value = ''
 

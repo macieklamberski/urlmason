@@ -8,6 +8,9 @@ export const singleEscapeRegex = /(%[0-9a-f]{2})/i
 const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
 // The characters `encodeURIComponent` leaves that RFC 6570 encodes outside the unreserved set.
 const subDelimiterRegex = /[!'()*]/g
+// What a text decodes as other than written: an escape, a surrogate, which encodes as U+FFFD when
+// lone, and a leading U+FEFF, which the decoder drops as a byte order mark.
+const undecodedRegex = /[%\uD800-\uDFFF]|^\uFEFF/
 
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
@@ -25,6 +28,10 @@ const toTextBytes = (text: string): Uint8Array => {
 // Text decoded to the bytes it writes and read as UTF-8, so a byte no character holds reads as
 // U+FFFD, as `URLSearchParams` decodes it, and `%E9` and `%EF%BF%BD` read the same.
 export const toDecodedText = (text: string): string => {
+  if (!undecodedRegex.test(text)) {
+    return text
+  }
+
   return textDecoder.decode(toTextBytes(text))
 }
 

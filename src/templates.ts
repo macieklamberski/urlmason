@@ -821,6 +821,10 @@ export const toAsciiHost = (host: string): string => {
     return asciiLabel.includes('.') ? label : asciiLabel
   }
 
+  if (!host.includes('{') && !nonAsciiLabelRegex.test(host)) {
+    return host.toLowerCase()
+  }
+
   return host.split('.').map(toAsciiLabel).join('.')
 }
 
