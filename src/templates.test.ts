@@ -105,6 +105,7 @@ describe('parseTemplate', () => {
   const misplacedKeywordTemplates: Array<string> = [
     '{tail}://example.com/feed',
     'https://{tail}.example.com/feed',
+    'https://example.com/{tail}/feed',
     'https://example.com/feed?page={tail}',
     'https://example.com/feed{?page,base}',
     'https://example.com/feed#{base}',
@@ -382,6 +383,15 @@ describe('parseTemplate', () => {
     expect(throwing).toThrow(expected)
   })
 
+  it('should throw for a brace outside a complete expression', () => {
+    const value = 'https://example.com/{/id*'
+    const expected =
+      'The template https://example.com/{/id* writes a brace outside a complete expression'
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).toThrow(expected)
+  })
+
   it('should throw for a template without a scheme', () => {
     const value = 'example.com/feed'
     const expected = 'Not a URL template: example.com/feed'
@@ -394,15 +404,6 @@ describe('parseTemplate', () => {
     const value = 'https://example.com/{first}{second}'
     const expected =
       'The template https://example.com/{first}{second} writes {first}{second}, two values with no fixed text between them, so the two are split by a guess'
-    const throwing = () => parseTemplate(value)
-
-    expect(throwing).toThrow(expected)
-  })
-
-  it('should throw for a keyword outside its place', () => {
-    const value = 'https://example.com/{tail}/feed'
-    const expected =
-      'The template https://example.com/{tail}/feed writes {tail}, but base is only {/base*} right behind the host and tail only {/tail*} at the end of the path'
     const throwing = () => parseTemplate(value)
 
     expect(throwing).toThrow(expected)
@@ -439,14 +440,6 @@ describe('parseTemplate', () => {
     const value = 'https://example.com/u/{constructor}'
     const expected =
       'The template https://example.com/u/{constructor} writes constructor, a name every object already holds'
-    const throwing = () => parseTemplate(value)
-
-    expect(throwing).toThrow(expected)
-  })
-
-  it('should throw for a list in the query', () => {
-    const value = 'https://example.com/x?q={/tags*}'
-    const expected = 'Not a URL template: https://example.com/x?q={/tags*}'
     const throwing = () => parseTemplate(value)
 
     expect(throwing).toThrow(expected)

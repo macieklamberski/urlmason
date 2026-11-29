@@ -50,7 +50,6 @@ type FragmentCase = {
 
 const wholeTextRegex = /^(.+)$/
 const anchoredRegex = /^\d+$/i
-const backreferenceRegex = /^(\w)\1$/
 
 const statefulChecks: Array<RegExp> = [/^\d+$/g, /^\d+$/y]
 const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/]
@@ -294,7 +293,6 @@ describe('validateAdjacentValues', () => {
 
 describe('validateKeywords', () => {
   const misplacedKeywords: Array<string> = [
-    'https://example.com/{tail}/feed',
     'https://example.com/feed?page={base}',
     'https://example.com/{/tail*}/feed',
     'https://example.com/{/base*}',
@@ -857,14 +855,6 @@ describe('validateCheckRegexAnchors', () => {
 })
 
 describe('validatePatternGroups', () => {
-  it('should throw for an anchored pattern with a backreference', () => {
-    const throwing = () => validatePatternGroups('id', backreferenceRegex)
-
-    expect(throwing).toThrow(
-      'The check of id is a pattern with a backreference or a named group, which points at another group once joined with other patterns',
-    )
-  })
-
   it.each(groupPatterns)('should throw for %p', (value) => {
     const throwing = () => validatePatternGroups('id', value)
 

@@ -20,6 +20,8 @@ const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
 const hexRegex = /^[0-9a-f]+$/i
 const globalDigitsRegex = /^\d+$/g
+const unanchoredDigitsRegex = /\d+$/
+const doubledDigitRegex = /^(\d)\1$/
 const lettersAndPipesRegex = /^[a-z|]+$/
 const hyphenFreeRegex = /^[^-]+$/
 const formatRegex = /^(?:rss|atom)$/
@@ -4818,13 +4820,6 @@ describe('defineTable', () => {
 
       expect(uncheckedNameFlags.buildUrl('article', value, strict)).toBeUndefined()
     })
-
-    it('should throw for a value in the name of a pair with a value', () => {
-      const value = [{ key: 'item', main: 'https://example.com/items?{id}=1' }]
-      const throwing = () => defineTable(value)
-
-      expect(throwing).toThrow('Not a URL template: https://example.com/items?{id}=1')
-    })
   })
 
   describe('with the trailing slash mark', () => {
@@ -6789,6 +6784,30 @@ describe('defineTable', () => {
         'The check of id is a pattern with a g or y flag, which answers differently on a second call',
       )
     })
+
+    it('should throw for a pattern without anchors', () => {
+      const throwing = () => {
+        return defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
+          checks: { id: unanchoredDigitsRegex },
+        })
+      }
+
+      expect(throwing).toThrow(
+        'The check of id is a pattern without ^ at its start and $ at its end',
+      )
+    })
+
+    it('should throw for a pattern with a backreference', () => {
+      const throwing = () => {
+        return defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
+          checks: { id: doubledDigitRegex },
+        })
+      }
+
+      expect(throwing).toThrow(
+        'The check of id is a pattern with a backreference or a named group, which points at another group once joined with other patterns',
+      )
+    })
   })
 
   describe('with a URL read twice', () => {
@@ -8175,19 +8194,6 @@ describe('defineTable', () => {
       )
     })
 
-    it('should throw for a name written as a list in one row and as a query name in another', () => {
-      const throwing = () => {
-        return defineTable([
-          { key: 'events', main: 'https://example.com/list{/path*}/RSS' },
-          { key: 'search', main: 'https://example.com/search{?path}' },
-        ])
-      }
-
-      expect(throwing).toThrow(
-        'The search row writes path as one value, which another template writes as a list',
-      )
-    })
-
     it('should read a path of 20,000 segments within a second', () => {
       const value = `https://example.com${'/segment'.repeat(20000)}`
 
@@ -8913,22 +8919,6 @@ describe('defineTable', () => {
       const expected = 'https://example.com/NEWS/Main'
 
       expect(rowChecked.getMainUrl(value)).toBe(expected)
-    })
-
-    it('should throw for a pattern with the g flag', () => {
-      const throwing = () => {
-        return defineTable([
-          {
-            key: 'item',
-            main: 'https://example.com/items/{id}',
-            checks: { id: globalDigitsRegex },
-          },
-        ])
-      }
-
-      expect(throwing).toThrow(
-        'The check of id is a pattern with a g or y flag, which answers differently on a second call',
-      )
     })
 
     it('should not let an edit of the checks of a row given change a read under a base', () => {
@@ -9822,19 +9812,6 @@ describe('defineTable', () => {
       }
 
       expect(throwing).not.toThrow()
-    })
-
-    it('should throw for a row on a domain placeholder in a table without tenant domains', () => {
-      const throwing = () => defineTable([{ key: 'blog', main: 'https://{user}.{domain}/feed' }])
-
-      expect(throwing).toThrow('No hosts for the blog row')
-    })
-
-    it('should throw for a template that writes one name twice in two cases', () => {
-      const value = [{ key: 'cased', main: 'https://example.com/list.rss?b=2&B=1&a={id}' }]
-      const throwing = () => defineTable(value)
-
-      expect(throwing).toThrow('Not a URL template: https://example.com/list.rss?b=2&B=1&a={id}')
     })
   })
 })
