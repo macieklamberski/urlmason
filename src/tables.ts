@@ -578,11 +578,7 @@ const toReadTableUrl = (url: string): ReadTableUrl => {
   }
 
   // Node 22 keeps a `^` in a path, which newer parsers and a pretty build write as `%5E`.
-  const pathname = encodeParserText(parsedUrl.pathname, 'path')
-
-  if (pathname !== parsedUrl.pathname) {
-    parsedUrl.pathname = pathname
-  }
+  parsedUrl.pathname = encodeParserText(parsedUrl.pathname, 'path')
 
   return { url, tableUrl: toTableUrl(parsedUrl) }
 }
