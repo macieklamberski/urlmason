@@ -14,8 +14,7 @@ export type UrlLenient = {
   ampersandEntity?: boolean | undefined
   // `;` between query pairs read as `&`. A row under it that writes `;` in its own query throws.
   semicolon?: boolean | undefined
-  // `%7C` and `%7c` read as `|` in a `{+x}` value of the path or a `{#x}` fragment, as a strict
-  // main URL writes `|`.
+  // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
   escapedPipe?: boolean | undefined
 }
 
@@ -24,10 +23,11 @@ export type UrlRow<Key extends string = string> = {
   // The row's URL. `{name}` is one host label, path segment or query value, and of any name the
   // scheme, a host of one placeholder, or the last label of a host of several, a tenant domain.
   // `{/name*}` is one or more path segments, `{/base*}` right behind the host the folder the site
-  // sits in, and `{/tail*}` at the end of the path any segments, both possibly empty and both
-  // names written nowhere else. `{+name}` is path text as written up to the next fixed text, and
-  // at the end of a template with no query or fragment the rest of the URL. A fragment is written
-  // behind a `#`, as `#!/video/{id}`, or whole as `{#name}`, and a URL then has to carry it.
+  // sits in, read only empty on the table's own hosts, and `{/tail*}` at the end of the path any
+  // segments, both possibly empty and both names written nowhere else. `{+name}` is path or
+  // fragment text as written up to the next fixed text, and at the end of a template with no query
+  // or fragment the rest of the URL. A fragment is written behind a `#`, as `#!/video/{id}`, or
+  // whole as `{#name}`, and a URL then has to carry it.
   main: string
   // Other URLs that serve the same thing, such as a legacy host, written as `main` is.
   aliases?: Array<string> | undefined
@@ -53,7 +53,7 @@ export type UrlRow<Key extends string = string> = {
 // twice holds a list, as `{ tag: ['a', 'b'] }`, written once per item.
 export type UrlMap = Record<string, string | Array<string>>
 
-// A value of one path segment, host label or query value is a string. A `{name*}` value spans
+// A value of one path segment, host label or query value is a string. A `{/name*}` value spans
 // several path segments, so it is a list of segments, as `['a/b', 'c']`.
 export type UrlValue = string | Array<string> | UrlMap
 
@@ -98,7 +98,8 @@ export type UrlTableOptions = {
   // neither built nor read.
   checks?: Record<string, UrlCheck> | undefined
   // Whether a rewrite to the main URL keeps the query parameters a row's main URL does not name.
-  // A row that writes `{?a,b}` keeps only those names. With `false`, a row without one keeps none.
+  // A row that writes `{?a,b}` keeps only those names, and one with a passed query every pair.
+  // With `false`, a row without either keeps none.
   isQueryKept?: boolean | undefined
   // The marks of every row.
   lenient?: UrlLenient | undefined
@@ -166,9 +167,9 @@ type NameValue<Name> = Name extends `?${string}*`
     ? Array<string>
     : string
 
-// The values the templates of a key read: a `{/name*}` value a list, every other name a string,
-// and the open tail none. A query name, and a name only some templates hold, may be absent. A
-// template the type does not spell out reads any value.
+// The values the templates of a key read: a `{/name*}` value a list, a passed query a map, every
+// other name a string, and the open tail none. A query name, and a name only some templates hold,
+// may be absent. A template the type does not spell out reads any value.
 type TemplateValues<Template extends string> = string extends Template
   ? Record<string, UrlValue | undefined>
   : {
@@ -201,18 +202,18 @@ export type UrlMatch<Key extends string, Row> = Key extends Key
 
 export type UrlKeyMatch<Key extends string, Row> = {
   key: Key
-  // The values read, decoded, each under the name its template gives it. The segments a row's
-  // `{/tail*}` took are no value: only the checks see them, as `tail`. A URL with a tail is not
-  // exact and has no main URL.
+  // The values read, decoded but for a `{+name}` or `{#name}` value and an escape that decodes to
+  // no character. The segments a row's `{/tail*}` took are no value, and only the checks see them,
+  // as `tail`. A URL with a tail is not exact and has no main URL.
   values: KeyValues<Key, Row>
   row: ReadRows<Key, Row>
   isAliasMatch: boolean
   // Whether the URL is written as the row writes it: the same case, the same trailing slash, each
   // own parameter once and no mark needed. A platform can answer any other spelling with another
-  // feed.
+  // feed. A read under any host or a base never is.
   isExactMatch: boolean
   // Whether a mark was needed for the URL to read as it did: a value the case mark lowercased, the
-  // other trailing slash, fixed text in another case, or `;` or `&amp;` read as `&`.
+  // other trailing slash, fixed text in another case, `;` or `&amp;` read as `&`, or `%7C` as `|`.
   isLenientMatch: boolean
 }
 

@@ -228,7 +228,7 @@ type RawRead = {
   isRespelled: boolean
 }
 
-// A URL a template writes from raw values, before its query: the pairs are written sorted.
+// A URL a template writes from raw values, before its query, with its pairs in the template order.
 type RawUrl = {
   base: string
   pairs: Array<QueryPair>
@@ -1839,9 +1839,9 @@ const createTable = <const Row extends UrlRow>(
     caseNames: lenient.case ?? [],
   }
 
-  // A template without an open tail is read before one with it, and of two with one the deeper
-  // first. Then the one with more query parameters, then the one with more fixed text, then the
-  // earlier row, so a `{name*}` row goes after the rows its paths overlap.
+  // A template without an open end is read before one with it, and of two with one the deeper
+  // first. Then the one that writes more query parameters and flags, then one with a fragment,
+  // then the one with more fixed text, then the earlier row.
   const claimed = compiled.filter((candidate) => !rows[candidate.rowIndex].isBuildOnly)
   const bySpecificity = [...claimed].sort((a, b) => {
     if (a.openDepth !== b.openDepth) {
