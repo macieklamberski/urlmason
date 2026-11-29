@@ -1897,6 +1897,42 @@ describe('defineTable', () => {
       expect(page?.buildUrl('feed')).toBe(expected)
     })
 
+    describe('on a page whose host a check refuses', () => {
+      const showFeeds = defineTable(
+        [
+          {
+            key: 'podcast',
+            main: 'https://feeds.example.com/{showId}/rss',
+            aliases: ['{scheme}://{host}/rss'],
+          },
+        ],
+        {
+          hosts: { tenant: ['example.com'] },
+          checks: { host: (host) => !isAnyOf(host, 'sites.example.com') },
+        },
+      )
+
+      it('should build a template that writes no host', () => {
+        const value = 'https://sites.example.com/12345/episode'
+        const params = { showId: '12345' }
+        const expected = 'https://feeds.example.com/12345/rss'
+        const page = showFeeds.forSite(value)
+
+        expect(page?.buildUrl('podcast', params)).toBe(expected)
+      })
+
+      it('should return undefined for the host the caller gives', () => {
+        const value = 'https://sites.example.com/12345/episode'
+        const params = {
+          showId: '12345',
+          host: 'sites.example.com',
+        }
+        const page = showFeeds.forSite(value)
+
+        expect(page?.buildUrl('podcast', params)).toBeUndefined()
+      })
+    })
+
     it('should leave a path value named after a host slot to the caller', () => {
       const value = 'https://example.org/about'
       const table = defineTable([{ key: 'feed', main: '{scheme}://{site}/domain/{domain}/feed' }])
