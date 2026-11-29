@@ -946,6 +946,8 @@ const atomFiles = defineTable([{ key: 'file', main: 'https://example.com/files{/
 
 const labeledHosts = defineTable([{ key: 'feed', main: 'https://{a}-{b}-{c}.example.com/feed' }])
 
+const suffixedHosts = defineTable([{ key: 'blog', main: 'https://{user}-blog.example.com/feed' }])
+
 const movedSharedPages = defineTable([
   {
     key: 'page',
@@ -5887,6 +5889,16 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a value and fixed text in one host label', () => {
+    it('should read the value in front of the fixed text', () => {
+      const value = 'https://alice-blog.example.com/feed'
+      const expected = { user: 'alice' }
+      const match = suffixedHosts.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+  })
+
   describe('with non-ASCII text in a segment of several values', () => {
     it('should read the URL as written up to its decoded length', () => {
       const value = `https://example.com/old/${'ж'.repeat(400)}-b`
@@ -6093,6 +6105,16 @@ describe('defineTable', () => {
     it('should build no URL from a scheme value that holds another URL', () => {
       const value = {
         scheme: 'https://evil.example/x?',
+        host: 'example.com',
+        id: '5',
+      }
+
+      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+    })
+
+    it('should build no URL from a scheme value with a leading space', () => {
+      const value = {
+        scheme: ' https',
         host: 'example.com',
         id: '5',
       }
