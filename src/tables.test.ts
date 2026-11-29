@@ -2668,6 +2668,14 @@ describe('defineTable', () => {
 
       expect(notes.buildUrl('note', values)).toBe(value)
     })
+
+    it('should read a caret in fixed text of the path as exact, as the build escapes it', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/^rss/{name}' }])
+      const value = 'https://example.com/^rss/alice'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
   })
 
   describe('with non-ASCII fixed text in the path', () => {
