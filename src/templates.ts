@@ -899,10 +899,41 @@ export const toRegexSource = (
     return countValues(pieces.slice(index, end === -1 ? undefined : end))
   }
 
-  return pieces
+  // A segment of several values is read once, in a lookahead, so a part behind it that fails retries
+  // none of its splits. A pattern can take a slash, so the count of slashes in front of its end
+  // keeps it in the segment. Behind a list or a reserved value that count is unknown, and a segment
+  // holding one is left open too.
+  let isSegmentOpen = false
+  let isCountKnown = true
+  let slashCount = 0
+  let openCount = 0
+  const closeSegment = (): string => {
+    isSegmentOpen = false
+
+    return `(?=/|$)(?<=^[^/]*(?:/[^/]*){${openCount}}))[^/]*`
+  }
+  const hasCapture = (index: number): boolean => {
+    const end = pieces.findIndex((piece, later) => {
+      return later > index && later % 2 === 0 && piece.includes('/')
+    })
+
+    return pieces.slice(index, end === -1 ? undefined : end).some((piece, offset) => {
+      return offset % 2 === 1 && captures[piece] !== undefined
+    })
+  }
+
+  const source = pieces
     .map((piece, index) => {
       if (index % 2 === 0) {
-        const slash = piece.lastIndexOf('/')
+        const firstSlash = piece.indexOf('/')
+        const isClosing = isSegmentOpen && firstSlash !== -1
+        const closing = isClosing
+          ? `${toLiteralSource(piece.slice(0, firstSlash))}${closeSegment()}`
+          : ''
+        const rest = isClosing ? piece.slice(firstSlash) : piece
+        const slash = rest.lastIndexOf('/')
+
+        slashCount += piece.split('/').length - 1
 
         // A text that opens on its values opens a segment too, as a fragment of `#{a}{b}` does.
         if (
@@ -910,13 +941,21 @@ export const toRegexSource = (
           (slash === -1 && index > 0) ||
           countSegmentValues(index) < 2
         ) {
-          return toLiteralSource(piece)
+          return `${closing}${toLiteralSource(rest)}`
         }
 
-        const head = toLiteralSource(piece.slice(0, slash + 1))
-        const tail = toLiteralSource(piece.slice(slash + 1))
+        const head = toLiteralSource(rest.slice(0, slash + 1))
+        const tail = toLiteralSource(rest.slice(slash + 1))
+        const guard = toLengthGuard(capture.segmentMaxLength, '/')
 
-        return `${head}${toLengthGuard(capture.segmentMaxLength, '/')}${tail}`
+        isSegmentOpen = isCountKnown && !hasCapture(index)
+        openCount = slashCount
+
+        return `${closing}${head}${guard}${isSegmentOpen ? '(?=' : ''}${tail}`
+      }
+
+      if (captures[piece] !== undefined) {
+        isCountKnown = false
       }
 
       const frontPattern = index > 1 ? patterns[pieces[index - 2]] : undefined
@@ -930,7 +969,7 @@ export const toRegexSource = (
           : undefined
 
       const pattern = captures[piece] === undefined ? patterns[piece] : undefined
-      const source = wrapCapture(
+      const captureSource = wrapCapture(
         piece,
         captures[piece] ?? pattern ?? laterSource ?? capture.source,
         pattern === undefined ? undefined : capture.unit,
@@ -938,12 +977,14 @@ export const toRegexSource = (
 
       // A list holds the slash in front of it, so a list that may be empty leaves out both.
       if (!isMultiSegment(piece)) {
-        return source
+        return captureSource
       }
 
-      return isEmptyList(piece) ? `(?:/${source})?` : `/${source}`
+      return isEmptyList(piece) ? `(?:/${captureSource})?` : `/${captureSource}`
     })
     .join('')
+
+  return isSegmentOpen ? `${source}${closeSegment()}` : source
 }
 
 // A template without its fragment, and the fragment: the text behind a `#`, or `{#name}` at the

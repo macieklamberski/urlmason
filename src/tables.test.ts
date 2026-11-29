@@ -5594,6 +5594,20 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should refuse segments a pattern splits at every separator within 100 ms', () => {
+      const table = defineTable(
+        [{ key: 'page', main: 'https://example.com/{a}-{b}/{c}-{d}/{e}-{f}/{g}-{h}.html' }],
+        { checks: { b: wordRegex, d: wordRegex, f: wordRegex, h: wordRegex } },
+      )
+      const segment = `${'-'.repeat(75)}x`
+      const value = `https://example.com/${segment}/${segment}/${segment}/${'-'.repeat(75)}!.html`
+      const startedAt = performance.now()
+
+      table.readUrl(value)
+
+      expect(performance.now() - startedAt).toBeLessThan(100)
+    })
+
     it('should read 100 kB of values with a pattern in a segment within a second', () => {
       const value = `https://example.com/pages/${'-c1-s1'.repeat(16000)}-cx-sx.xml`
       const startedAt = performance.now()
@@ -6348,6 +6362,23 @@ describe('defineTable', () => {
   })
 
   describe('with a pattern as a check', () => {
+    it('should read a pattern in a shared segment up to the slash behind it', () => {
+      const table = defineTable(
+        [{ key: 'page', main: 'https://example.com/{board}-{user}/feed' }],
+        {
+          checks: { user: hyphenFreeRegex },
+        },
+      )
+      const value = 'https://example.com/art-alice/feed'
+      const expected = {
+        board: 'art',
+        user: 'alice',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should return undefined for a pattern in a shared segment that reads across a slash', () => {
       const table = defineTable([{ key: 'page', main: 'https://example.com/{board}-{user}' }], {
         checks: { board: hyphenFreeRegex },
