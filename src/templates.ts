@@ -58,16 +58,16 @@ export type TextPart = Exclude<TemplatePart, 'host'>
 export type MapText = (text: string) => string
 
 // The pattern of a value, and of one character of it where a value can sit behind fixed text.
-export type Capture = {
+type Capture = {
   source: string
-  unit?: string
+  unit: string
   // The length a path segment holding two values or more is read up to.
   segmentMaxLength?: number
 }
 
 // A placeholder a pattern captures, with the part of the URL it sits in, and whether its value
 // spans several path segments, as a list and the open tail do.
-export type Captured = {
+type Captured = {
   name: string
   part: TemplatePart
   isList: boolean
@@ -77,7 +77,7 @@ export type Captured = {
 }
 
 // A parameter a template sets itself, as `alt=rss`, `id={id}` or the flag `rss`.
-export type TemplateParam = {
+type TemplateParam = {
   name: string
   value: string
   isFlag: boolean
@@ -153,7 +153,7 @@ export type ParsedTemplate = {
   passedName?: string
 }
 
-export type CompiledNameFlag = {
+type CompiledNameFlag = {
   text: string
   // The names of URL pairs it takes, decoded, and as written for a URL read in its own spelling.
   regex: RegExp
@@ -171,7 +171,7 @@ export type ListSplit = {
   reserved: string
 }
 
-export type CompiledParam = TemplateParam & {
+type CompiledParam = TemplateParam & {
   // The name as the template writes it, which a URL written as the template is spells the same way.
   writtenName: string
   // The pair as the template writes it: whole for a flag and a fixed value, `name=` where a value
@@ -182,7 +182,7 @@ export type CompiledParam = TemplateParam & {
   rawRegex: RegExp
 }
 
-export type CaptureIn = (
+type CaptureIn = (
   part: TemplatePart,
 ) => (name: string, source: string, patternUnit?: string) => string
 
@@ -195,7 +195,7 @@ export type TemplateRead = {
 
 type CopyRead = Pick<TemplateRead, 'isCaseBlind'>
 
-export type CompiledTemplate = Omit<ParsedTemplate, 'params' | 'nameFlags'> & {
+export type CompiledTemplate = {
   params: Array<CompiledParam>
   nameFlags: Array<CompiledNameFlag>
   // The path matched on the decoded path without its trailing slash, with the open tail behind it
@@ -254,7 +254,7 @@ const listSplitRegex = /\{\/(\w+)\*\}\/\{\+(\w+)\}/
 const fragmentSuffixRegex = /\{#(\w+)\}$/
 const tripletRegex = /^%[0-9a-f]{2}$/i
 // An escape, kept by `split`.
-const singleEscapeRegex = /(%[0-9a-f]{2})/i
+export const singleEscapeRegex = /(%[0-9a-f]{2})/i
 // The ASCII characters outside RFC 6570's unreserved and reserved sets, but the control ones.
 const unreservedOtherRegex = /[^\w\-.~:/?#[\]@!$&'()*+,;=\P{ASCII}\p{Cc}]/gu
 // The printable ASCII characters a URL parser escapes in each part, by the URL standard's path,
@@ -553,20 +553,12 @@ const encodeEscapeRun = (run: string, encode: MapText): string => {
   let index = 0
 
   while (index < run.length) {
-    const length = toSequenceLength(Number.parseInt(run.slice(index + 1, index + 3), 16)) * 3
-    const sequence = run.slice(index, index + length)
-    // A sequence that decodes is one character. decodePercent keeps one that doesn't as written.
-    const decoded = decodePercent(sequence)
+    const unit = toDecodedUnit(run, index)
+    // decodePercent keeps an escape that opens no character as written.
+    const decoded = decodePercent(unit)
 
-    if (length === 0 || decoded === sequence || [...decoded].length > 1) {
-      written += run.slice(index, index + 3)
-      index += 3
-
-      continue
-    }
-
-    written += encode(decoded)
-    index += length
+    written += decoded === unit ? unit : encode(decoded)
+    index += unit.length
   }
 
   return written
@@ -843,7 +835,7 @@ export const mapTemplate = (
 // text once, where one that does not tries every split of it.
 const toLaterSource = ({ unit }: Capture, separator: string): string | undefined => {
   // The value in front can only take fixed text it can hold, as text without a slash in a path.
-  if (!unit || !new RegExp(`^(?:${unit})+$`).test(separator)) {
+  if (!new RegExp(`^(?:${unit})+$`).test(separator)) {
     return
   }
 
@@ -1084,9 +1076,8 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   validateQueryPlaceholders(template, nameFlags, valueEntries, search)
 
   // A name with no value, such as `?rss`, is a flag, built with no value.
-  const flagNames = valueEntries.filter(([, value]) => !value).map(([name]) => name)
   const params = valueEntries.map(([name, value]): TemplateParam => {
-    const isFlag = flagNames.includes(name)
+    const isFlag = !value
     const isFilled = !isFlag && value.includes('{')
     const param: TemplateParam = {
       name,
@@ -1905,7 +1896,6 @@ export const compileTemplate = (
   }
 
   return {
-    ...parsed,
     params,
     nameFlags,
     readPathSource,

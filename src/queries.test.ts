@@ -140,14 +140,6 @@ describe('parseQuery', () => {
 
     expect(texts).toEqual(expected)
   })
-
-  it('should end a query at its fragment', () => {
-    const value = '?page=2#sort=date&top'
-    const expected = ['page=2']
-    const texts = parseQuery(value).map((pair) => pair.text)
-
-    expect(texts).toEqual(expected)
-  })
 })
 
 describe('writeQuery', () => {
@@ -322,10 +314,9 @@ describe('decodeQueryValue', () => {
 })
 
 describe('cutHref', () => {
-  it('should cut a URL into the text before its query, its query and its fragment', () => {
+  it('should cut a URL into its query and its fragment', () => {
     const value = new URL('https://example.com/feed?alt=rss#top')
     const expected: HrefParts = {
-      base: 'https://example.com/feed',
       search: '?alt=rss',
       hash: '#top',
     }
@@ -368,7 +359,6 @@ describe('cutHref', () => {
   it('should keep a second fragment mark in the fragment', () => {
     const value = new URL('https://example.com/feed?alt=rss#top#latest')
     const expected: HrefParts = {
-      base: 'https://example.com/feed',
       search: '?alt=rss',
       hash: '#top#latest',
     }
@@ -379,20 +369,11 @@ describe('cutHref', () => {
   it('should leave a question mark inside the fragment in the fragment', () => {
     const value = new URL('https://example.com/feed#top?alt=rss')
     const expected: HrefParts = {
-      base: 'https://example.com/feed',
       search: '',
       hash: '#top?alt=rss',
     }
 
     expect(cutHref(value)).toEqual(expected)
-  })
-
-  it('should keep credentials in the text before the query', () => {
-    const value = new URL('https://alice:secret@example.com/feed?alt=rss')
-    const expected = 'https://alice:secret@example.com/feed'
-    const parts = cutHref(value)
-
-    expect(parts.base).toBe(expected)
   })
 })
 

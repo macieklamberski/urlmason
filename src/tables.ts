@@ -68,6 +68,7 @@ import {
   parseTemplate,
   placeholderRegex,
   sharedPartMaxLength,
+  singleEscapeRegex,
   splitPath,
   type TemplateJobs,
   type TemplatePart,
@@ -257,7 +258,6 @@ const anchorsRegex = /^\^|\$$/g
 // A value every part of a URL reads the same way, so it can move from one part to another.
 const plainValueRegex = /^[\w.~-]+$/
 const captureRegex = /\(\?<p\d+>/g
-const escapeSplitRegex = /(%[0-9a-f]{2})/i
 const escapedPipeRegex = /%7c/gi
 const percentEscapeRegex = /%[0-9a-f]{2}/gi
 const fixedPathTextRegex = /[^/]/
@@ -282,7 +282,7 @@ const toShapePlaceholder = (_: string, name: string): string => {
 
 // The bytes a text writes, each escape as its byte.
 const toTextBytes = (text: string): Uint8Array => {
-  const bytes = text.split(escapeSplitRegex).flatMap((piece, index) => {
+  const bytes = text.split(singleEscapeRegex).flatMap((piece, index) => {
     return index % 2 === 1 ? [Number.parseInt(piece.slice(1), 16)] : [...textEncoder.encode(piece)]
   })
 
@@ -309,7 +309,7 @@ const isUtf8Text = (text: string): boolean => {
 // A value in lowercase, with its percent escapes as written.
 const toLowerCaseValue = (value: string): string => {
   return value
-    .split(escapeSplitRegex)
+    .split(singleEscapeRegex)
     .map((piece, index) => (index % 2 === 1 ? piece : piece.toLowerCase()))
     .join('')
 }
@@ -870,7 +870,6 @@ const compileRowTemplate = (
     const normalize = (value: string): string => (isWwwOptional ? stripWww(value) : value)
     // In a page table `www` is read in front of an apex host, and in front of a subdomain host
     // only where `hosts` lists it, since a subdomain serves no `www` of its own.
-    const listedHosts = options.isFallThrough ? hosts.filter(isString) : []
     const toPageHostSource = (value: string): string => {
       const bare = stripWww(value)
 
@@ -893,8 +892,7 @@ const compileRowTemplate = (
     ]
     const isFixedHost = !host.startsWith('{')
     const bareHost = stripWww(host)
-    const listedForms = [bareHost, `www.${bareHost}`].filter((form) => listedHosts.includes(form))
-    const isPageFixedHost = Boolean(options.isFallThrough) && isFixedHost && !host.includes('{')
+    const isPageFixedHost = Boolean(options.isFallThrough) && !host.includes('{')
     const fixedPrefixSource = isFixedHost && !isPageFixedHost ? wwwSource : ''
     const isTenantHost = !isFixedHost && jobs.hostName === undefined
     const tenantPrefixSource = isTenantHost ? tenantWwwSource : ''
@@ -924,6 +922,7 @@ const compileRowTemplate = (
     const prefixSource = `${hostGuard}${fixedPrefixSource}${tenantPrefixSource}`
 
     if (isPageFixedHost && !isAnyHost) {
+      const listedForms = [bareHost, `www.${bareHost}`].filter((form) => hosts.includes(form))
       const forms = [...new Set([host, ...listedForms])]
       const sources = isApexHost(bareHost) ? [toPageHostSource(bareHost)] : forms.map(escapeRegex)
 
@@ -1394,11 +1393,8 @@ const compileRowTemplate = (
       const index = pairs.findIndex((pair) => isNamed(pair, param.name))
       const { rawName, rawValue } = pairs[index]
 
+      // The read took the URL, so a flag's pair holds no value.
       if (param.isFlag) {
-        if (rawValue) {
-          return
-        }
-
         // A flag written with an equals sign and no value, as `?xml=`, is the flag.
         if (rawValue !== undefined) {
           respelledPairs[index] = toPair(rawName)

@@ -1483,7 +1483,7 @@ const selectedRows: Array<UrlRow> = [
 
 const sameShapeSelected = defineTable(selectedRows)
 
-const fallThroughSites = defineTable(selectedRows.slice(0, 3), { isFallThrough: true })
+const fallThroughSites = defineTable(selectedRows, { isFallThrough: true })
 
 const rootProfileRows: Array<UrlRow> = [
   {
