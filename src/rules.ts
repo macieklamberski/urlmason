@@ -315,9 +315,9 @@ export const validateQueryPlaceholders = (
 
 // A name read from the query and a placeholder of the same name would give one value two sources.
 export const validateQueryValueNames = (names: TemplateNames): void => {
-  const otherNames = [...names.placeholderNames, ...names.reservedNames]
+  const otherNames = new Set([...names.placeholderNames, ...names.reservedNames])
 
-  if (names.queryValueNames.some((name) => otherNames.includes(name))) {
+  if (names.queryValueNames.some((name) => otherNames.has(name))) {
     throwInvalidTemplate(names.template)
   }
 }
@@ -327,7 +327,7 @@ export const validateParamNames = (template: string, paramNames: Array<string>):
   // Query names match in any case, so `a` and `A` name one parameter.
   const names = paramNames.map((name) => name.toLowerCase())
 
-  if (names.some((name, index) => names.indexOf(name) !== index)) {
+  if (new Set(names).size !== names.length) {
     throwInvalidTemplate(template)
   }
 }
@@ -346,9 +346,10 @@ export const validatePrototypeNames = (names: TemplateNames): void => {
 
 // A name read as written and decoded, or as written twice, would give one value two sources.
 export const validateReservedNames = (names: TemplateNames): void => {
-  const isRepeated = names.reservedNames.some((name, index) => {
-    return names.placeholderNames.includes(name) || names.reservedNames.indexOf(name) !== index
-  })
+  const placeholderNames = new Set(names.placeholderNames)
+  const isRepeated =
+    new Set(names.reservedNames).size !== names.reservedNames.length ||
+    names.reservedNames.some((name) => placeholderNames.has(name))
 
   if (isRepeated) {
     throwInvalidTemplate(names.template)
@@ -380,15 +381,17 @@ export const validatePatternGroups = (name: string, pattern: RegExp): void => {
 // A case mark or a check of a row for a name no template writes would never run. A check of the
 // table may name more, so one set of checks serves several tables.
 export const validateCheckNames = (names: CheckNames): void => {
-  const tableNames = names.templates.flatMap((template) => template.names)
-  const caseName = names.caseNames.find((name) => !tableNames.includes(name))
+  const tableNames = new Set(names.templates.flatMap((template) => template.names))
+  const caseName = names.caseNames.find((name) => !tableNames.has(name))
 
   if (caseName !== undefined) {
     throw new Error(t(locales.errors.unknownCaseName, { name: caseName }))
   }
 
+  const templatesByRow = Map.groupBy(names.templates, (template) => template.rowIndex)
+
   for (const [rowIndex, rowCheckNames] of names.rowCheckNames.entries()) {
-    const rowTemplates = names.templates.filter((template) => template.rowIndex === rowIndex)
+    const rowTemplates = templatesByRow.get(rowIndex) ?? []
     const rowNames = rowTemplates.flatMap((template) => template.names)
     const rowName = rowCheckNames.find((name) => !rowNames.includes(name))
 
