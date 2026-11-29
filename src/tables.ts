@@ -975,7 +975,11 @@ const compileRowTemplate = ({
   // templates that take one URL take it on one host.
   const readPath = path.replace(trailingSlashRegex, '')
   const shapePath = readPath.replace(placeholderRegex, toShapePlaceholder)
-  const readText = `${scheme}${host}${readPath}${parsed.search ?? ''}`
+  // A read takes a URL under either scheme and a parameter by its name, so neither is text that
+  // stands where another template takes a value.
+  const fixedText = [host, readPath, ...parsed.nameFlags, ...ownParams.map((param) => param.value)]
+    .join('')
+    .replace(placeholderRegex, '')
   // A `#` is in no template, so an open template shares its shape with no template that is not.
   const shape = `${shapePath}${isOpenEnded ? '#' : ''}?${shapeQuery}`
 
@@ -1770,7 +1774,7 @@ const compileRowTemplate = ({
     getHttpsOrigin,
     toRefusal,
     shape,
-    fixedTextLength: readText.replace(placeholderRegex, '').length,
+    fixedTextLength: fixedText.length,
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
     restName,
     hasFragment: parsed.fragment !== undefined,

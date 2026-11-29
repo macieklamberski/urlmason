@@ -702,6 +702,19 @@ describe('defineTable', () => {
     { checks: { id: digitsRegex } },
   )
 
+  const schemeTwins = defineTable(
+    [
+      { key: 'insecure', main: 'http://{host}/index.rdf' },
+      { key: 'secure', main: 'https://{host}/index.rdf' },
+    ],
+    { hosts: { tenant: ['example.org'] } },
+  )
+
+  const nameTwins = defineTable([
+    { key: 'channel', main: 'https://example.com/feed?channel_id={channelId}' },
+    { key: 'playlist', main: 'https://example.com/feed?playlist_id={playlistId}' },
+  ])
+
   const tailFeeds = defineTable([
     { key: 'post', main: 'https://example.com/{user}/{slug}' },
     { key: 'feed', main: 'https://example.com/{user}/{slug}{/tail*}?alt=rss' },
@@ -6537,6 +6550,24 @@ describe('defineTable', () => {
       const value = 'https://example.org/posts'
       const expected = 'posts'
       const match = rootFixedBehindValue.readUrl(value, anyHostOptions)
+
+      expect(match?.key).toBe(expected)
+    })
+  })
+
+  describe('with rows that take one URL', () => {
+    it('should read a URL by the earlier row whose scheme is a letter shorter', () => {
+      const value = 'http://alice.example.org/index.rdf'
+      const expected = 'insecure'
+      const match = schemeTwins.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    })
+
+    it('should read a URL by the earlier row whose parameter name is a letter shorter', () => {
+      const value = 'https://example.com/feed?channel_id=UC1&playlist_id=PL1'
+      const expected = 'channel'
+      const match = nameTwins.readUrl(value)
 
       expect(match?.key).toBe(expected)
     })
