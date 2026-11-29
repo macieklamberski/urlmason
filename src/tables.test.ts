@@ -8723,6 +8723,22 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should type a value the URL can leave out as missing in a check of the row', () => {
+      const table = defineTable([
+        {
+          key: 'feed',
+          main: 'https://example.com/feeds/{id}{?page}',
+          // @ts-expect-error: A value the URL leaves out is undefined.
+          checks: { id: (_id, values) => values.page.length > 0 },
+        },
+      ])
+      const value = 'https://example.com/feeds/1?page=2'
+      const expected: ReadValues<typeof table> = { id: '1', page: '2' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a value the check of the row takes', () => {
       const value = 'https://example.com/items/123'
       const expected = 'item'

@@ -199,7 +199,7 @@ type HostHint = {
 // A check of the table gets the value alone, and one of a row the values read beside it.
 type CheckFunction<Rest extends Array<unknown> = []> = (value: string, ...rest: Rest) => boolean
 
-type RowCheckFunction = CheckFunction<[params: Record<string, string>]>
+type RowCheckFunction = CheckFunction<[params: Record<string, string | undefined>]>
 
 // A value as the URL spells it, with the part of the URL it was read from.
 type RawParams = Record<string, { value: string; part: TemplatePart }>

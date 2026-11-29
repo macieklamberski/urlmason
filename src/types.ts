@@ -76,7 +76,9 @@ export type UrlHosts = {
 // A check sees a list value as its segments joined by `/`, as `a/b/c` for `['a/b', 'c']`.
 export type UrlCheck = ((value: string) => boolean) | RegExp
 
-export type UrlRowCheck = ((value: string, values: Record<string, string>) => boolean) | RegExp
+export type UrlRowCheck =
+  | ((value: string, values: Record<string, string | undefined>) => boolean)
+  | RegExp
 
 export type UrlTableOptions = {
   hosts?: UrlHosts | undefined
