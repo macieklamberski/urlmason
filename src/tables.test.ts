@@ -1542,9 +1542,26 @@ describe('defineTable', () => {
       expect(players.readUrl(value)).toBeUndefined()
     })
 
-    it('should mark a URL under another scheme and without www as exact', () => {
-      const value = 'http://example.com/embed/x8abc'
+    it('should mark a URL without www as exact', () => {
+      const value = 'https://example.com/embed/x8abc'
       const match = players.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should mark a URL under http on a row that writes https as not exact', () => {
+      const value = 'http://www.example.com/embed/x8abc'
+      const expected: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
+        isExactMatch: false,
+        isLenientMatch: false,
+      }
+
+      expect(players.readUrl(value)).toMatchObject(expected)
+    })
+
+    it('should mark a URL under https on a row that writes http as exact', () => {
+      const value = 'https://example.com/alice/rss.xml'
+      const match = spellings.readUrl(value)
 
       expect(match?.isExactMatch).toBe(true)
     })
