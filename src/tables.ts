@@ -43,6 +43,7 @@ import {
   encodeParserText,
   encodeReservedSlot,
   type FlagValueCheck,
+  isMultiSegment,
   isTypedValue,
   type ListSplit,
   mapTemplate,
@@ -66,6 +67,7 @@ import {
 import type {
   UrlBuildOptions,
   UrlEncoding,
+  UrlHiddenRow,
   UrlHostCheck,
   UrlHosts,
   UrlKeyMatch,
@@ -182,6 +184,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     checkNames: Array<string>
     // A page's origin fills the slots that hold the scheme, the host and the tenant domain.
     getUrl: (params?: UrlValues, encoding?: UrlEncoding, site?: SiteOrigin) => BuiltUrl
+    // The template's URL for the values, neither checked nor read back.
+    fillUrl: (params: UrlValues) => string | undefined
   }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
@@ -269,6 +273,14 @@ type TableParts<Key extends string, Row> = {
   // The names the row checks and the value case mark give, checked on the table given, not a
   // stand-in.
   checkNames: CheckNames
+  findHiddenRows: () => Array<UrlHiddenRow<Row>>
+}
+
+// A URL one template's check refuses and another template reads, by a template of each.
+type HiddenRead = {
+  refusing: RowTemplate
+  hidden: RowTemplate
+  url: string
 }
 
 type ReadTableUrl = { url: string; tableUrl: TableUrl | undefined }
@@ -340,6 +352,11 @@ const standInOrigin = 'https://root.invalid'
 const maxBasePathSegments = 8
 const anyDomainSource = '[^./]+(?:\\.[^./]+)+'
 const anyHostSource = '[^/]+'
+// The values a template builds a URL from to find the rows a check refusal hides, of each kind the
+// first one the checks pass: a value, a reserved value with slashes and a scheme, and a list.
+const sampleValues = ['1', 'a', 'en']
+const sampleReservedValues = ['https://example.com/a/b', 'a/b']
+const sampleLists = [['a', 'b'], ['1']]
 
 // A placeholder in a template's shape: its name left out, its reach over several segments kept.
 const toShapePlaceholder = (_: string, name: string): string => {
@@ -1792,6 +1809,11 @@ const compileRowTemplate = ({
     },
     orderPairs: compiled.orderPairs,
     getUrl,
+    fillUrl: (params) => {
+      const values = builtCompiled.getValues(params)
+
+      return values && builtCompiled.fill(values)
+    },
   }
 }
 
@@ -2098,8 +2120,10 @@ const createTable = <const Row extends UrlRow>({
     // Whether a mark was needed for the URL to read: the other trailing slash, `;` or `&amp;`
     // read as `&`, `%7C` read as `|`, or copies of a case-marked name in two cases.
     isMarkNeeded: boolean
+    // The template whose check refused the URL, which passes it on only to its own shape.
+    checkRefused?: RowTemplate
   }
-  type FoundTemplate = Required<TakenTemplate>
+  type FoundTemplate = Required<Omit<TakenTemplate, 'checkRefused'>>
 
   // The first template that takes the URL decides. A value a check refuses passes the URL on only
   // to a template of the same shape, as a row for another value of `format`, and a parameter that
@@ -2110,13 +2134,14 @@ const createTable = <const Row extends UrlRow>({
     tableUrl: TableUrl,
     isWwwOptional: boolean,
     origin?: ReadOrigin,
+    isPassedOn = options.isFallThrough === true,
   ): TakenTemplate | undefined => {
     let refused: TakenTemplate | undefined
     let slashRead: TakenTemplate | undefined
-    let checkRefusedShape: string | undefined
+    let checkRefused: RowTemplate | undefined
 
     for (const template of inReadOrder) {
-      if (checkRefusedShape && checkRefusedShape !== template.shape) {
+      if (checkRefused && checkRefused.shape !== template.shape) {
         continue
       }
 
@@ -2190,8 +2215,8 @@ const createTable = <const Row extends UrlRow>({
         continue
       }
 
-      if (isCheckRefused && !options.isFallThrough && !checkRefusedShape) {
-        checkRefusedShape = template.shape
+      if (isCheckRefused && !isPassedOn && !checkRefused) {
+        checkRefused = template
       }
 
       if (!refused) {
@@ -2205,7 +2230,7 @@ const createTable = <const Row extends UrlRow>({
       }
     }
 
-    return slashRead ?? refused
+    return slashRead ?? (refused && { ...refused, checkRefused })
   }
 
   const readRawParams = ({
@@ -2251,11 +2276,12 @@ const createTable = <const Row extends UrlRow>({
   const readTableTemplate = (
     tableUrl: TableUrl,
     origin?: ReadOrigin,
+    isPassedOn?: boolean,
   ): TakenTemplate | undefined => {
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
       options.isWwwTenant && isHostPathTaken(asGivenRegex, tableUrl)
-        ? findTemplate(tableUrl, false, origin)
+        ? findTemplate(tableUrl, false, origin, isPassedOn)
         : undefined
 
     if (asGiven) {
@@ -2263,7 +2289,7 @@ const createTable = <const Row extends UrlRow>({
     }
 
     if (isHostPathTaken(optionalWwwRegex, tableUrl)) {
-      return findTemplate(tableUrl, true, origin)
+      return findTemplate(tableUrl, true, origin, isPassedOn)
     }
   }
 
@@ -2307,6 +2333,117 @@ const createTable = <const Row extends UrlRow>({
     const isMarkNeeded = found.isMarkNeeded || isRewriteRead
 
     return { ...found, params: found.params, isMarkNeeded }
+  }
+
+  // The template's URL built from the sample values, the first of each kind its checks pass, with
+  // the base empty and every query name it may leave out left out.
+  const buildSampleUrl = (template: RowTemplate): string | undefined => {
+    const parsed = parsedRows[template.rowIndex][compiledRows[template.rowIndex].indexOf(template)]
+    const toSamples = (placeholder: string): Array<UrlValue> => {
+      const name = toBareName(placeholder)
+
+      if (name === parsed.jobs.schemeName) {
+        return ['https']
+      }
+
+      if (name === parsed.jobs.hostName) {
+        return template.hostHint?.names ?? []
+      }
+
+      if (name === parsed.jobs.parentName) {
+        return (options.hosts?.tenant ?? []).filter(isString)
+      }
+
+      if (isMultiSegment(placeholder)) {
+        return sampleLists
+      }
+
+      return parsed.reservedNames.includes(name) ? sampleReservedValues : sampleValues
+    }
+    const values: Record<string, UrlValue> = {}
+
+    for (const placeholder of template.names) {
+      if (placeholder === 'base*') {
+        continue
+      }
+
+      const name = toBareName(placeholder)
+      const sample = toSamples(placeholder).find((candidate) => {
+        return template.toRefusal({ ...values, [name]: candidate }) === undefined
+      })
+
+      if (sample === undefined) {
+        return
+      }
+
+      values[name] = sample
+    }
+
+    return template.fillUrl(values)
+  }
+
+  // The template whose check refuses the sample URL of another, and the template of another shape
+  // that reads it once a URL a check refuses passes on.
+  const findHiddenRead = (template: RowTemplate): HiddenRead | undefined => {
+    const url = buildSampleUrl(template)
+    const tableUrl = url === undefined ? undefined : readTableUrl(url)
+    const refusing = tableUrl && readTableTemplate(tableUrl)?.checkRefused
+    const hidden = tableUrl && refusing && readTableTemplate(tableUrl, undefined, true)
+
+    if (!url || !refusing || !hidden?.params) {
+      return
+    }
+
+    return { refusing, hidden: hidden.template, url }
+  }
+
+  // Each pair of rows where a check refusal hides the second, once, with the first URL found.
+  const findHiddenRows = (): Array<UrlHiddenRow<Row>> => {
+    const hiddenReads: Array<HiddenRead> = []
+    const hasCheck = [checks, ...rowChecks].some((functions) => Object.keys(functions).length > 0)
+    const shapes = new Set(claimed.map((template) => template.shape))
+
+    // A table without a check refuses no URL, and one of one shape passes a refused URL on to all.
+    if (options.isFallThrough || !hasCheck || shapes.size < 2) {
+      return []
+    }
+
+    for (const template of claimed) {
+      let hiddenRead: HiddenRead | undefined
+
+      // A check may throw on a sample value no URL it reads holds, as a value left out.
+      try {
+        hiddenRead = findHiddenRead(template)
+      } catch {}
+
+      const isListed = hiddenReads.some((listed) => {
+        return (
+          listed.refusing.rowIndex === hiddenRead?.refusing.rowIndex &&
+          listed.hidden.rowIndex === hiddenRead.hidden.rowIndex
+        )
+      })
+
+      if (hiddenRead && !isListed) {
+        hiddenReads.push(hiddenRead)
+      }
+    }
+
+    const toText = (template: RowTemplate): string => {
+      const { main, aliases = [] } = rows[template.rowIndex]
+
+      return [main, ...aliases][compiledRows[template.rowIndex].indexOf(template)]
+    }
+
+    return hiddenReads.map(({ refusing, hidden, url }) => {
+      return {
+        key: rows[refusing.rowIndex].key,
+        row: copyRow(rows[refusing.rowIndex]),
+        template: toText(refusing),
+        hiddenRow: copyRow(rows[hidden.rowIndex]),
+        hiddenTemplate: toText(hidden),
+        url,
+      }
+    })
   }
 
   // The values of a read are typed from the key it read, which a read here holds as any key.
@@ -2825,8 +2962,12 @@ const createTable = <const Row extends UrlRow>({
     },
     checkNames,
     readStandIn: readOwn,
+    findHiddenRows,
   }
 }
+
+// The finder of each table's hidden rows, run only when asked, since it reads a URL per template.
+const hiddenRowFinders = new WeakMap<object, () => Array<UrlHiddenRow<unknown>>>()
 
 // One table of URLs, keyed by what each row is. `buildUrl` writes a row's URL from the values a
 // page gave, `buildUrls` lists every spelling of it, `readUrl` takes a URL back to its row and
@@ -2839,5 +2980,19 @@ export const defineTable = <const Row extends UrlRow>(
 
   validateCheckNames(parts.checkNames)
 
+  hiddenRowFinders.set(parts.table, parts.findHiddenRows)
+
   return parts.table
+}
+
+// The rows of a table a check refusal hides, each with a URL that shows it: a row of another
+// shape takes the URL first and its check refuses it, so a table without `isFallThrough` never
+// tries the row. A test asserts there are none.
+export const findHiddenRows = <Key extends string, Row>(
+  table: UrlTable<Key, Row>,
+): Array<UrlHiddenRow<Row>> => {
+  // A table is keyed to the finder of its own rows.
+  const hiddenRows = hiddenRowFinders.get(table)?.() as Array<UrlHiddenRow<Row>> | undefined
+
+  return hiddenRows ?? []
 }

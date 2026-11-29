@@ -389,6 +389,10 @@ Rewrites a URL to its row's main URL, and returns a main URL as itself, written 
 
 Returns `buildUrl` and `buildUrls` with the scheme, a host of one placeholder and the last label of a host of several filled from a page's URL, whatever their names. The last label is the page's host or the nearest parent domain `hosts.tenant` lists, so a page on `example.com` itself fills it too. A placeholder elsewhere is left to the values given, whatever its name. A template whose check refuses a value the page filled in, and the values given leave alone, builds nothing, and the key's other templates still build, as a feed on a fixed host for a page on a host the check refuses.
 
+### `findHiddenRows(table)`
+
+Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
+
 ## Thanks
 
 - [uritemplate-test](https://github.com/uri-templates/uritemplate-test) suite checks every build urlmason shares with RFC 6570,

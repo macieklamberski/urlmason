@@ -8,10 +8,11 @@ import {
   isString,
   parseUrl,
 } from 'trousse'
-import { defineTable } from './tables.js'
+import { defineTable, findHiddenRows } from './tables.js'
 import type {
   UrlBuildOptions,
   UrlEncoding,
+  UrlHiddenRow,
   UrlMatch,
   UrlReadOptions,
   UrlRow,
@@ -27,6 +28,7 @@ type PlayerRow = UrlRow & { ratio?: string }
 const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
 const hexRegex = /^[0-9a-f]+$/i
+const currencyCodeRegex = /^[A-Z]{3}$/
 const globalDigitsRegex = /^\d+$/g
 const unanchoredDigitsRegex = /\d+$/
 const doubledDigitRegex = /^(\d)\1$/
@@ -10031,5 +10033,138 @@ describe('defineTable', () => {
 
       expect(throwing).not.toThrow()
     })
+  })
+})
+
+describe('findHiddenRows', () => {
+  const trackRow: UrlRow = { key: 'track', main: 'https://example.com/track/{id}/{+target}' }
+  const directRow: UrlRow = {
+    key: 'direct',
+    main: 'https://example.com/track/{+target}',
+    checks: { target: sourceRegex },
+  }
+  const trackOptions: UrlTableOptions = { checks: { id: digitsRegex } }
+
+  it('should return a row a check refusal hides with both rows and a URL that shows it', () => {
+    const value = defineTable([trackRow, directRow], trackOptions)
+    const expected: Array<UrlHiddenRow<UrlRow>> = [
+      {
+        key: 'track',
+        row: trackRow,
+        template: 'https://example.com/track/{id}/{+target}',
+        hiddenRow: directRow,
+        hiddenTemplate: 'https://example.com/track/{+target}',
+        url: 'https://example.com/track/https://example.com/a/b',
+      },
+    ]
+
+    expect(findHiddenRows(value)).toEqual(expected)
+  })
+
+  it('should return a pair of rows once where they meet on several hosts', () => {
+    const value = defineTable(
+      [
+        { ...trackRow, aliases: ['https://example.org/track/{id}/{+target}'] },
+        { ...directRow, aliases: ['https://example.org/track/{+target}'] },
+      ],
+      trackOptions,
+    )
+    const expected = 1
+
+    expect(findHiddenRows(value).length).toBe(expected)
+  })
+
+  it('should return a row hidden behind a base on the hosts of the table', () => {
+    const value = defineTable(
+      [
+        { key: 'track', main: '{scheme}://{host}{/base*}/track/{id}/{+target}' },
+        {
+          key: 'direct',
+          main: '{scheme}://{host}{/base*}/track/{+target}',
+          checks: { target: sourceRegex },
+        },
+      ],
+      { ...trackOptions, hosts: { exact: ['example.com'] } },
+    )
+    const expected = 'https://example.com/track/https://example.com/a/b'
+    const hiddenRows = findHiddenRows(value)
+
+    expect(hiddenRows[0]?.url).toBe(expected)
+  })
+
+  it('should return a row hidden on a tenant domain', () => {
+    const value = defineTable(
+      [
+        { key: 'track', main: 'https://{user}.{domain}/track/{id}/{+target}' },
+        {
+          key: 'direct',
+          main: 'https://{user}.{domain}/track/{+target}',
+          checks: { target: sourceRegex },
+        },
+      ],
+      { ...trackOptions, hosts: { tenant: ['example.com'] } },
+    )
+    const expected = 'https://1.example.com/track/https://example.com/a/b'
+    const hiddenRows = findHiddenRows(value)
+
+    expect(hiddenRows[0]?.url).toBe(expected)
+  })
+
+  it('should return a row with a list a check refusal hides', () => {
+    const value = defineTable(
+      [
+        { key: 'item', main: 'https://example.com/tag/{id}/{name}' },
+        { key: 'tags', main: 'https://example.com/tag{/tags*}' },
+      ],
+      trackOptions,
+    )
+    const expected = 'https://example.com/tag/a/b'
+    const hiddenRows = findHiddenRows(value)
+
+    expect(hiddenRows[0]?.url).toBe(expected)
+  })
+
+  it('should return no row for a value no sample value passes the check of', () => {
+    const value = defineTable(
+      [
+        { key: 'item', main: 'https://example.com/{code}' },
+        { key: 'feed', main: 'https://example.com/{code}/feed' },
+      ],
+      { checks: { code: currencyCodeRegex } },
+    )
+
+    expect(findHiddenRows(value)).toEqual([])
+  })
+
+  it('should return no row under isFallThrough', () => {
+    const value = defineTable([trackRow, directRow], { ...trackOptions, isFallThrough: true })
+
+    expect(findHiddenRows(value)).toEqual([])
+  })
+
+  it('should return no row where no row of another shape reads a URL a check refuses', () => {
+    const value = defineTable(
+      [
+        { key: 'item', main: 'https://example.com/{id}' },
+        { key: 'feed', main: 'https://example.com/{id}/feed' },
+      ],
+      trackOptions,
+    )
+
+    expect(findHiddenRows(value)).toEqual([])
+  })
+
+  it('should return no row where a check throws on a sample value', () => {
+    const value = defineTable([
+      {
+        key: 'feed',
+        main: 'https://example.com/feeds/{id}{?page}',
+        // @ts-expect-error: A value the URL leaves out is undefined.
+        checks: { id: (_id, values) => values.page.length > 0 },
+      },
+      { key: 'feeds', main: 'https://example.com/feeds' },
+    ])
+
+    expect(findHiddenRows(value)).toEqual([])
   })
 })

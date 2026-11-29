@@ -1,8 +1,9 @@
-export { defineTable } from './tables.js'
+export { defineTable, findHiddenRows } from './tables.js'
 export type {
   UrlBuildOptions,
   UrlCheck,
   UrlEncoding,
+  UrlHiddenRow,
   UrlHostCheck,
   UrlHosts,
   UrlKeyMatch,
