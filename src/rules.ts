@@ -496,6 +496,10 @@ export const validateCaseMark = (
   parsed: ParsedTemplate,
   lenient: UrlLenient | undefined,
 ): void => {
+  if (!lenient?.valueCase?.length) {
+    return
+  }
+
   const hasTwoMultiSegment = parsed.names.filter(isMultiSegment).length > 1
   const sharedPieces = hasTwoMultiSegment ? [parsed.text] : toValueParts(parsed)
   const name = sharedPieces
