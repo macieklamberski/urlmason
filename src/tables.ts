@@ -625,11 +625,22 @@ const isListedIn = (value: string, entries: Array<HostEntry> = []): boolean => {
   })
 }
 
-// A host and every domain above it, as `a.b.example.com`, `b.example.com`, `example.com`, `com`.
-const toParentDomains = (host: string): Array<string> => {
-  const labels = host.split('.')
+// The host or its nearest parent domain an entry lists, tried as `a.b.example.com`, then
+// `b.example.com`, `example.com` and `com`.
+const getListedDomain = (host: string, entries?: Array<HostEntry>): string | undefined => {
+  let start = 0
 
-  return labels.map((_label, index) => labels.slice(index).join('.'))
+  while (start !== -1) {
+    const domain = host.slice(start)
+
+    if (isListedIn(domain, entries)) {
+      return domain
+    }
+
+    const dot = host.indexOf('.', start)
+
+    start = dot === -1 ? -1 : dot + 1
+  }
 }
 
 // A host that is its own registrable domain, as `example.com` and not `blog.example.com`.
@@ -651,14 +662,8 @@ const isListedHost = (host: string, options: UrlTableOptions): boolean => {
     isListedIn(host, options.hosts?.exact) ||
     (isWwwDropped && isListedIn(bareHost, options.hosts?.exact)) ||
     parentDomains.some((domain) => isListedIn(domain, options.hosts?.tenant)) ||
-    toParentDomains(host).some((domain) => isListedIn(domain, options.hosts?.subdomain))
+    getListedDomain(host, options.hosts?.subdomain) !== undefined
   )
-}
-
-// The host or its nearest parent domain that `tenant` lists, so a page on the tenant domain itself
-// fills the domain too.
-const getTenantDomain = (host: string, tenants?: Array<HostEntry>): string | undefined => {
-  return toParentDomains(host).find((domain) => isListedIn(domain, tenants))
 }
 
 // A template as two functions: the values of a URL it takes, and its URL for a page's values.
@@ -809,8 +814,11 @@ const compileRowTemplate = (
         return `${wwwSource}${toEntrySource(isString(value) ? normalize(value) : value)}`
       }),
       ...(tenantDomains.length > 0 ? [`${tenantWwwSource}${tenantSource}\\.${domainSource}`] : []),
-      // A subdomain entry is itself and any host under it, at any depth.
-      ...subdomains.map((value) => `(?:[^./]+\\.)*${toEntrySource(value)}`),
+      // A subdomain entry is itself and any host under it, at any depth. A tested entry already
+      // takes any labels, which a second label loop would split every way.
+      ...subdomains.map((value) => {
+        return isTestedEntry(value) ? toEntrySource(value) : `(?:[^./]+\\.)*${toEntrySource(value)}`
+      }),
     ]
     const isFixedHost = !host.startsWith('{') || host.startsWith('{domain}')
     const bareHost = stripWww(host)
@@ -842,8 +850,9 @@ const compileRowTemplate = (
       return new RegExp(`^(?:${sources.join('|')})${pathPattern}$`, flags)
     }
 
-    // A host entry pattern can take a slash, and a host ends at the first one.
-    return new RegExp(`^${prefixSource}${hostSource}(?<=^[^/]*)${pathPattern}$`, flags)
+    // A host entry pattern can take a slash, and a host ends at the first one. The host ends at one
+    // place, so a lookahead the path starts with runs once.
+    return new RegExp(`^${prefixSource}${hostSource}(?![^/])(?<=^[^/]*)${pathPattern}$`, flags)
   }
   // A URL that lacks the fixed text ending a template with a segment of several values is refused
   // before any split of that segment is tried.
@@ -2609,7 +2618,7 @@ const createTable = <const Row extends UrlRow>(
     const urlParams: UrlValues = {
       scheme: parsedUrl.protocol.slice(0, -1),
       host: parsedUrl.host,
-      domain: getTenantDomain(parsedUrl.hostname, options.hosts?.tenant),
+      domain: getListedDomain(parsedUrl.hostname, options.hosts?.tenant),
     }
     // An undefined value the caller passes leaves the one of the page in place.
     const withUrlParams = (params: UrlValues = {}): UrlValues => {

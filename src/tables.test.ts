@@ -9129,6 +9129,39 @@ describe('defineTable', () => {
 
       expect(checkedExact.readUrl(value)).toBeUndefined()
     })
+
+    it('should read a host of 100,000 characters within a second', () => {
+      const value = `https://${'a.'.repeat(50000)}example.de/jobs/feed`
+      const startedAt = performance.now()
+
+      checkedExact.readUrl(value)
+
+      expect(performance.now() - startedAt).toBeLessThan(1000)
+    })
+
+    it('should refuse a host of 100,000 characters in front of a segment of two values within a second', () => {
+      const value = `https://${'a.'.repeat(50000)}example.de/x.html`
+      const table = defineTable([{ key: 'post', main: '{scheme}://{host}/{slug}-{id}.html' }], {
+        hosts: { exact: [isCheckedDomain] },
+      })
+      const startedAt = performance.now()
+
+      table.readUrl(value)
+
+      expect(performance.now() - startedAt).toBeLessThan(1000)
+    })
+
+    it('should refuse a host of 100,000 characters under a subdomain function within a second', () => {
+      const value = `https://${'a.'.repeat(50000)}example.de/feex`
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed' }], {
+        hosts: { subdomain: [isCheckedDomain] },
+      })
+      const startedAt = performance.now()
+
+      table.readUrl(value)
+
+      expect(performance.now() - startedAt).toBeLessThan(1000)
+    })
   })
 
   describe('with a host pattern the joined host pattern cannot hold', () => {
