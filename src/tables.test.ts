@@ -6147,6 +6147,61 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a path that opens on two slashes', () => {
+    it('should read a list behind the first slash as built', () => {
+      const table = defineTable([{ key: 'tags', main: 'https://example.com/{/tags*}' }])
+      const value = 'https://example.com//news'
+      const expected = { tags: ['news'] }
+
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a fixed doubled slash as built', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com//{id}' }])
+      const value = 'https://example.com//12'
+      const expected = { id: '12' }
+
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a reserved value with the slash it opens on', () => {
+      const table = defineTable([{ key: 'docs', main: 'https://example.com/{+path}' }])
+      const value = 'https://example.com//docs'
+      const expected = { path: '/docs' }
+
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a list behind the first slash under any host', () => {
+      const table = defineTable([{ key: 'tags', main: 'https://{host}/{/tags*}' }])
+      const value = 'https://example.com//news'
+      const expected = {
+        host: 'example.com',
+        tags: ['news'],
+      }
+
+      const match = table.readUrl(value, { isAnyHost: true })
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a doubled slash in front of a path that writes one slash', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/{id}' }])
+      const value = 'https://example.com//12'
+      const expected = { id: '12' }
+
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+  })
+
   describe('with rows that differ by a checked value', () => {
     it('should read the main URL of a row behind another row with a checked value', () => {
       const value = 'https://example.com/feed?format=rss_200'

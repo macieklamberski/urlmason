@@ -58,6 +58,7 @@ import {
   encodeLiteral,
   encodeReservedSlot,
   type FlagValueCheck,
+  isMultiSegment,
   isTypedValue,
   type ListSplit,
   type MapText,
@@ -152,6 +153,8 @@ type RowTemplate = {
   hasNonUtf8Value: (rawRead: RawRead) => boolean
   // Whether the trailing slash mark covers the template.
   isSlashFree: boolean
+  // Whether the template's path opens on `//`, which a read keeps as the URL writes it.
+  isSlashWritten: boolean
   // The reserved values of the path and the fragment the escaped pipe mark covers.
   pipeNames: Array<string>
   // The template's URL with values written as they were read, and the pairs no row names kept.
@@ -241,6 +244,8 @@ type TableUrl = {
   // The path as the templates read it, and joined to the host, decoded without its trailing slash.
   path: string
   hostPath: string
+  // The path as the URL writes it, where it opens on more than one slash.
+  written?: Pick<TableUrl, 'path' | 'hostPath'>
   // Whether the path ends in a slash, which `hostPath` leaves out.
   isSlashed: boolean
   query?: UrlQuery
@@ -483,15 +488,39 @@ const copyRow = <Row extends UrlRow>(row: Row): Row => {
 // A doubled slash after the host names the same feed: pages link `host//feed` for `host/feed`. A
 // URL a template built keeps its path as written, as a template may write `//`.
 const toTableUrl = (url: URL, path = url.pathname.replace(leadingSlashesRegex, '/')): TableUrl => {
-  const hostPath = url.hostname + decodePath(path)
-
-  return {
+  const toHostPath = (text: string): string => {
+    return (url.hostname + decodePath(text)).replace(trailingSlashRegex, '')
+  }
+  const tableUrl: TableUrl = {
     url,
     hostname: url.hostname,
     path,
-    hostPath: hostPath.replace(trailingSlashRegex, ''),
-    isSlashed: hostPath.endsWith('/'),
+    hostPath: toHostPath(path),
+    isSlashed: path.endsWith('/'),
   }
+
+  if (path !== url.pathname) {
+    tableUrl.written = { path: url.pathname, hostPath: toHostPath(url.pathname) }
+  }
+
+  return tableUrl
+}
+
+// A URL as a template reads it: with the path as the URL writes it, where the template opens on
+// `//`.
+const toTemplateUrl = (template: RowTemplate, tableUrl: TableUrl): TableUrl => {
+  if (!template.isSlashWritten || !tableUrl.written) {
+    return tableUrl
+  }
+
+  return { ...tableUrl, ...tableUrl.written }
+}
+
+// Whether a pattern takes the host and path of a URL as some template reads them.
+const isHostPathTaken = (regex: RegExp, tableUrl: TableUrl): boolean => {
+  return [tableUrl, tableUrl.written].some(
+    (form) => form !== undefined && regex.test(form.hostPath),
+  )
 }
 
 // The scheme and host of a page, and the tenant domain its host lives under.
@@ -728,6 +757,11 @@ const compileRowTemplate = (
       }
     : built
   const { scheme, host, path, isOpen, jobs, reservedNames, restName, listSplit } = parsed
+  // A list or a reserved value right behind the first slash writes a slash of its own in front.
+  const [lead, firstName] = path.split(placeholderRegex)
+  const isSlashOwned =
+    firstName !== undefined && (isMultiSegment(firstName) || reservedNames.includes(firstName))
+  const isSlashWritten = lead.startsWith('//') || (lead === '/' && isSlashOwned)
 
   validateListSplit(key, listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
 
@@ -1735,6 +1769,7 @@ const compileRowTemplate = (
     readRawParams,
     hasNonUtf8Value,
     isSlashFree,
+    isSlashWritten,
     pipeNames,
     getRawUrl,
     getHttpsOrigin,
@@ -2046,7 +2081,8 @@ const createTable = <const Row extends UrlRow>(
         continue
       }
 
-      const read = template.readParams(tableUrl, isWwwOptional, isSlashLoose, origin)
+      const templateUrl = toTemplateUrl(template, tableUrl)
+      const read = template.readParams(templateUrl, isWwwOptional, isSlashLoose, origin)
 
       if (!read) {
         continue
@@ -2078,12 +2114,12 @@ const createTable = <const Row extends UrlRow>(
       })
       const isCheckRefused = !template.passesChecks(params)
 
-      if (!isCheckRefused && !hasUnlistedSelector(template, tableUrl, isWwwOptional)) {
+      if (!isCheckRefused && !hasUnlistedSelector(template, templateUrl, isWwwOptional)) {
         return {
           template,
           params,
           lowercaseNames,
-          tableUrl,
+          tableUrl: templateUrl,
           isWwwOptional,
           isMarkNeeded: isPipeRead || read.isCaseBlind,
         }
@@ -2094,7 +2130,13 @@ const createTable = <const Row extends UrlRow>(
       }
 
       if (!refused) {
-        refused = { template, lowercaseNames: [], tableUrl, isWwwOptional, isMarkNeeded: false }
+        refused = {
+          template,
+          lowercaseNames: [],
+          tableUrl: templateUrl,
+          isWwwOptional,
+          isMarkNeeded: false,
+        }
       }
     }
 
@@ -2157,7 +2199,7 @@ const createTable = <const Row extends UrlRow>(
 
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
-      options.isWwwTenant && asGivenRegex.test(tableUrl.hostPath)
+      options.isWwwTenant && isHostPathTaken(asGivenRegex, tableUrl)
         ? findSpelledTemplate(tableUrl, false, origin)
         : undefined
 
@@ -2165,7 +2207,7 @@ const createTable = <const Row extends UrlRow>(
       return asGiven
     }
 
-    if (optionalWwwRegex.test(tableUrl.hostPath)) {
+    if (isHostPathTaken(optionalWwwRegex, tableUrl)) {
       return findSpelledTemplate(tableUrl, true, origin)
     }
   }
@@ -2180,7 +2222,7 @@ const createTable = <const Row extends UrlRow>(
     }
 
     const takesHostPath = (): boolean => {
-      return [asGivenRegex, optionalWwwRegex].some((regex) => regex.test(tableUrl.hostPath))
+      return [asGivenRegex, optionalWwwRegex].some((regex) => isHostPathTaken(regex, tableUrl))
     }
     let readableUrl = tableUrl
 
@@ -2303,7 +2345,14 @@ const createTable = <const Row extends UrlRow>(
     const segments = parsedUrl.pathname.replace(leadingSlashesRegex, '/').split('/')
     // A base is the first segments of the path, with the empty one in front of its first slash.
     const readBehind = (isFixed: boolean, baseLength: number) => {
-      const rest = segments.slice(baseLength).map((segment) => `/${segment}`)
+      // With no base, the path is read as the URL writes it, as a template may open on `//`.
+      const rest =
+        baseLength > 1
+          ? segments
+              .slice(baseLength)
+              .map((segment) => `/${segment}`)
+              .join('')
+          : parsedUrl.pathname
       const base = segments.slice(1, baseLength).map(decodePercent)
       const table =
         baseLength > 1
@@ -2319,7 +2368,7 @@ const createTable = <const Row extends UrlRow>(
       // The values read hold the scheme and host under the names the row gives them, and the
       // base, a marked base in lowercase.
       return table.readStandIn(
-        `${standInOrigin}${rest.join('')}${parsedUrl.search}${parsedUrl.hash}`,
+        `${standInOrigin}${rest}${parsedUrl.search}${parsedUrl.hash}`,
         origin,
       )
     }
