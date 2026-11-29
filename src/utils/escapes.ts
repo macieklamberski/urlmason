@@ -1,4 +1,4 @@
-import { decodePercent } from 'trousse'
+import { decodePercent, getSequenceLength, toPercentEscape } from 'trousse'
 import type { MapText } from './texts.js'
 
 const tripletRegex = /^%[0-9a-f]{2}$/i
@@ -47,23 +47,6 @@ export const toLowerCaseValue = (value: string): string => {
     .join('')
 }
 
-// The bytes of the UTF-8 sequence a first byte opens, and 0 for a byte that opens none.
-const toSequenceLength = (byte: number): number => {
-  if (byte < 0x80) {
-    return 1
-  }
-
-  if (byte >= 0xc2 && byte < 0xe0) {
-    return 2
-  }
-
-  if (byte >= 0xe0 && byte < 0xf0) {
-    return 3
-  }
-
-  return byte >= 0xf0 && byte < 0xf5 ? 4 : 0
-}
-
 // The text at an index of a segment that decodes on its own: a character, or the escapes of one.
 export const toDecodedUnit = (segment: string, index: number): string => {
   const triplet = segment.slice(index, index + 3)
@@ -72,7 +55,7 @@ export const toDecodedUnit = (segment: string, index: number): string => {
     return segment[index]
   }
 
-  const length = toSequenceLength(Number.parseInt(triplet.slice(1), 16)) * 3
+  const length = getSequenceLength(Number.parseInt(triplet.slice(1), 16)) * 3
   const sequence = segment.slice(index, index + length)
   const decoded = decodePercent(sequence)
 
@@ -105,10 +88,6 @@ export const encodeDecoded = (value: string, encode: MapText): string => {
     .split(escapeRunRegex)
     .map((piece, index) => (index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode)))
     .join('')
-}
-
-export const toPercentEscape = (character: string): string => {
-  return `%${character.charCodeAt(0).toString(16).toUpperCase()}`
 }
 
 // A value as RFC 6570 writes it: every character outside the unreserved set encoded, `%` too.

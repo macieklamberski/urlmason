@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { decodePath, dotSegmentRegex, toSegments, toWrittenOffset } from './paths.js'
+import { dotSegmentRegex, toSegments, toWrittenOffset } from './paths.js'
 
 describe('dotSegmentRegex', () => {
   it('should match a dot segment', () => {
@@ -100,61 +100,6 @@ describe('toSegments', () => {
     const expected: Array<string> = []
 
     expect(toSegments(value)).toEqual(expected)
-  })
-})
-
-describe('decodePath', () => {
-  it('should decode the escapes of a character', () => {
-    const value = '/caf%C3%A9/feed'
-    const expected = '/café/feed'
-
-    expect(decodePath(value)).toBe(expected)
-  })
-
-  it('should decode an escaped at sign', () => {
-    const value = '/%40alice'
-    const expected = '/@alice'
-
-    expect(decodePath(value)).toBe(expected)
-  })
-
-  it('should keep an escaped slash as an escape in uppercase', () => {
-    const value = '/a%2fb'
-    const expected = '/a%2Fb'
-
-    expect(decodePath(value)).toBe(expected)
-  })
-
-  it('should keep an escaped percent sign apart from the escape it spells', () => {
-    const value = '/%252F'
-
-    expect(decodePath(value)).toBe(value)
-  })
-
-  it('should write a byte no character holds with its percent sign escaped', () => {
-    const value = '/caf%E9'
-    const expected = '/caf%25E9'
-
-    expect(decodePath(value)).toBe(expected)
-  })
-
-  it('should write a percent sign that opens no escape as an escape', () => {
-    const value = '/50%25/50%'
-    const expected = '/50%25/50%25'
-
-    expect(decodePath(value)).toBe(expected)
-  })
-
-  it('should keep a path without escapes as written', () => {
-    const value = '/news'
-
-    expect(decodePath(value)).toBe(value)
-  })
-
-  it('should handle empty strings', () => {
-    const value = ''
-
-    expect(decodePath(value)).toBe(value)
   })
 })
 

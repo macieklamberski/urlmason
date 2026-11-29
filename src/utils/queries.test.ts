@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
 import {
   appendValue,
   cutHref,
-  decodeQueryValue,
   encodeText,
   type HrefParts,
   isNamed,
@@ -298,50 +297,6 @@ describe('toSearchParams', () => {
     const entries = [...toSearchParams(value)]
 
     expect(entries).toEqual(expected)
-  })
-})
-
-describe('decodeQueryValue', () => {
-  it('should read + as a space', () => {
-    const value = 'a+b'
-    const expected = 'a b'
-
-    expect(decodeQueryValue(value)).toBe(expected)
-  })
-
-  it('should keep an equals sign in a value', () => {
-    const value = 'a=b'
-    const expected = 'a=b'
-
-    expect(decodeQueryValue(value)).toBe(expected)
-  })
-
-  it('should keep the spaces around a value', () => {
-    const value = '%20a%20'
-    const expected = ' a '
-
-    expect(decodeQueryValue(value)).toBe(expected)
-  })
-
-  it('should return an empty string for an empty value', () => {
-    const value = ''
-    const expected = ''
-
-    expect(decodeQueryValue(value)).toBe(expected)
-  })
-
-  it('should keep an escape that is no UTF-8 as written', () => {
-    const value = 'x%E0%A4'
-    const expected = 'x%E0%A4'
-
-    expect(decodeQueryValue(value)).toBe(expected)
-  })
-
-  it('should read %2B as a plus sign', () => {
-    const value = 'a%2Bb'
-    const expected = 'a+b'
-
-    expect(decodeQueryValue(value)).toBe(expected)
   })
 })
 

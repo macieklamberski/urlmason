@@ -1,4 +1,4 @@
-import { composeQuery, decodePercent, isAnyOf } from 'trousse'
+import { composeQuery, decodeFormPart, isAnyOf } from 'trousse'
 import { encodeDecoded, encodeStrictValue } from './escapes.js'
 
 // One pair of a query: the text between two `&`, written back as it is.
@@ -7,7 +7,7 @@ export type QueryPair = {
   // The text before the first `=` and the text behind it, undefined for a bare name such as `rss`.
   rawName: string
   rawValue?: string
-  // The name as `decodeQueryValue` reads it. Two pairs under one name are one parameter given
+  // The name as `decodeFormPart` reads it. Two pairs under one name are one parameter given
   // twice.
   name: string
 }
@@ -57,12 +57,6 @@ export const encodeText = (text: string): string => {
   return pair.slice(pair.indexOf('=') + 1).replace(nonAsciiRegex, encodeURIComponent)
 }
 
-// The only decoder of a query name or value: a `+` is a space, and an escape that is no UTF-8
-// stays as written, as a path keeps it.
-export const decodeQueryValue = (value: string): string => {
-  return decodePercent(value.replaceAll('+', ' '))
-}
-
 export const isNamed = (pair: QueryPair, names: string | Array<string>): boolean => {
   return isAnyOf(pair.name, names)
 }
@@ -70,7 +64,7 @@ export const isNamed = (pair: QueryPair, names: string | Array<string>): boolean
 export const toPair = (text: string): QueryPair => {
   const [rawName, rawValue] = text.split(pairSeparatorRegex)
 
-  return { text, rawName, rawValue, name: decodeQueryValue(rawName) }
+  return { text, rawName, rawValue, name: decodeFormPart(rawName) }
 }
 
 // A pair written behind `&amp;`: it sits behind another pair and starts with `amp;`.
@@ -133,7 +127,7 @@ export const toSearchParams = (pairs: Array<QueryPair>): URLSearchParams => {
 
   for (const pair of pairs) {
     if (pair.text) {
-      searchParams.append(pair.name, decodeQueryValue(pair.rawValue ?? ''))
+      searchParams.append(pair.name, decodeFormPart(pair.rawValue ?? ''))
     }
   }
 

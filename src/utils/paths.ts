@@ -1,4 +1,4 @@
-import { decodePercent, isString } from 'trousse'
+import { decodePath, isString } from 'trousse'
 import { toDecodedUnit } from './escapes.js'
 
 export const trailingSlashRegex = /\/$/
@@ -8,20 +8,6 @@ export const dotSegmentRegex = /^(?:\.|%2e){1,2}$/i
 // A path a list or a string of segments names, as `['forum']` or `/forum/`, without empty ones.
 export const toSegments = (value: string | Array<string> | undefined): Array<string> => {
   return (isString(value) ? value.split('/') : (value ?? [])).filter((segment) => segment)
-}
-
-// A path decoded segment by segment, so `%40` and `@` compare equal. A decoded `%` and `/` are
-// written back as `%25` and `%2F`, so `%252F` stays apart from `%2F` and no segment splits.
-const decodeComparableSegment = (segment: string): string => {
-  return decodePercent(segment).replaceAll('%', '%25').replaceAll('/', '%2F')
-}
-
-export const decodePath = (path: string): string => {
-  if (!path.includes('%')) {
-    return path
-  }
-
-  return path.split('/').map(decodeComparableSegment).join('/')
 }
 
 // The length as written of the first characters of a decoded segment, or undefined where they
@@ -37,7 +23,7 @@ const toWrittenLength = (segment: string, length: number): number | undefined =>
   while (decoded < length && written < segment.length) {
     const unit = toDecodedUnit(segment, written)
 
-    decoded += decodeComparableSegment(unit).length
+    decoded += decodePath(unit).length
     written += unit.length
   }
 
@@ -59,7 +45,7 @@ export const toWrittenOffset = (path: string, offset: number): number | undefine
   let decoded = 0
 
   for (const segment of path.split('/')) {
-    const decodedLength = decodeComparableSegment(segment).length
+    const decodedLength = decodePath(segment).length
 
     if (offset <= decoded + decodedLength) {
       const length = toWrittenLength(segment, offset - decoded)
