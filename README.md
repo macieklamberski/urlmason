@@ -240,7 +240,7 @@ const pages = defineTable(
 )
 ```
 
-Rows are read most specific first. A template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count. Then one that writes a fragment, then the one with more fixed text, so `/posts` before `/{id}`, then the earlier row. A table with `isFallThrough` reads its rows in the order written, and each row reads the other trailing slash in its turn, so under `trailingSlash` an earlier `/newest` reads `/newest/` before a later `{/tail*}` does. Two rows can share a key, such as the Atom and the RSS feed of one blog. A build goes through them in order and writes the first URL the values fill: a row's main URL, then its aliases, then the next row.
+Rows are read most specific first. A template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count. Then one that writes a fragment, then the one with more fixed text, so `/posts` before `/{id}`, then the earlier row. A table with `isFallThrough` reads its rows in the order written. Two rows can share a key, such as the Atom and the RSS feed of one blog. A build goes through them in order and writes the first URL the values fill: a row's main URL, then its aliases, then the next row.
 
 ### Checks
 
@@ -351,7 +351,7 @@ A row holds its `key`, its `main` URL and its `aliases`. `isBuildOnly` marks a r
 
 Each lenient mark reads another spelling of a URL as its template's. A read that needed a mark is a lenient match and never an exact one, and `getMainUrl` writes the template's spelling, or for `valueCase` the value in lowercase:
 
-- `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text or one value. Without it, `/feed/` reads only where a template or an alias writes `/feed/`.
+- `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text or one value. Without it, `/feed/` reads only where a template or an alias writes `/feed/`. A row reads the other slash in its turn, so `/feed/rss/` reads `/feed/rss` before a later `/feed{/path*}` does. Only a template of its shape that writes the URL's slash goes ahead of it, as `/p{id}/` does for `/p1/` behind `/p{id}`.
 - `fixedCase` reads the fixed text of the templates, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, such a URL still reads, but isn't exact and gets no main URL, since a server can treat path letters as case-sensitive.
 - `valueCase` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`.
 - `semicolonSeparator` reads `;` between query pairs as `&`.

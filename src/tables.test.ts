@@ -4869,6 +4869,36 @@ describe('defineTable', () => {
 
       expect(rowSlashed.getMainUrl(value)).toBe(expected)
     })
+
+    describe('on a row read before a row that takes the slash as written', () => {
+      const feedPaths = defineTable(
+        [
+          {
+            key: 'posts',
+            main: '{scheme}://{host}{/base*}/feed/rss/',
+            lenient: { trailingSlash: true },
+          },
+          { key: 'page', main: '{scheme}://{host}{/base*}/feed{/path*}' },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+
+      it('should read the URL by the row read first', () => {
+        const value = 'https://example.com/feed/rss'
+        const expected = 'posts'
+        const match = feedPaths.readUrl(value)
+
+        expect(match?.key).toBe(expected)
+      })
+
+      it('should read the URL by the row read first on any host', () => {
+        const value = 'https://example.org/feed/rss'
+        const expected = 'posts'
+        const match = feedPaths.readUrl(value, anyHostOptions)
+
+        expect(match?.key).toBe(expected)
+      })
+    })
   })
 
   describe('with the fixed case mark', () => {
