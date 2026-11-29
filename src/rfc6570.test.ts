@@ -4,7 +4,6 @@ import negativeTests from 'uritemplate-test/negative-tests.json' with { type: 'j
 import specExamples from 'uritemplate-test/spec-examples.json' with { type: 'json' }
 import { parseTemplate as parseOracleTemplate } from 'url-template'
 import { defineTable } from './tables.js'
-import type { UrlValues } from './types.js'
 
 type SuiteGroup = {
   variables: Record<string, unknown>
@@ -13,7 +12,7 @@ type SuiteGroup = {
 
 type SuiteCase = {
   template: string
-  variables: UrlValues
+  variables: Record<string, unknown>
   expected: Array<string>
 }
 
@@ -28,7 +27,7 @@ const toCases = (suite: Record<string, SuiteGroup>): Record<string, SuiteCase> =
     for (const [template, expected] of testcases) {
       cases[`${group}: ${template}`] = {
         template: `${origin}${template}`,
-        variables: variables as UrlValues,
+        variables,
         expected: [expected].flat().map((url) => `${origin}${url}`),
       }
     }
@@ -44,6 +43,7 @@ const cases = {
 const failures = toCases(negativeTests)
 
 const buildCase = ({ template, variables }: SuiteCase): string | undefined => {
+  // @ts-expect-error: The suite holds numbers, which a table writes as their text.
   return defineTable([{ key: 'case', main: template }]).buildUrl('case', variables, strict)
 }
 
@@ -153,7 +153,7 @@ describe('RFC 6570 test suite', () => {
   })
 })
 
-const oracleCases: Array<[string, UrlValues]> = [
+const oracleCases: Array<[string, Record<string, string | Array<string>>]> = [
   ['https://example.com/notes/{title}', { title: "Hello World! (it's *new*)" }],
   ['https://example.com/notes/{title}', { title: 'café 50% x/y' }],
   ['https://example.com/docs{/path*}', { path: ['guide', 'first steps;now'] }],
@@ -164,7 +164,7 @@ const oracleCases: Array<[string, UrlValues]> = [
 describe('url-template', () => {
   it.each(oracleCases)('should build %s as url-template expands it', (template, values) => {
     const table = defineTable([{ key: 'case', main: template }])
-    const expected = parseOracleTemplate(template).expand(values as Record<string, string>)
+    const expected = parseOracleTemplate(template).expand(values)
 
     expect(table.buildUrl('case', values, strict)).toBe(expected)
   })
