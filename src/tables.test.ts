@@ -6519,13 +6519,34 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a doubled slash in front of a path that writes one slash', () => {
-      const table = defineTable([{ key: 'item', main: 'https://example.com/{id}' }])
-      const value = 'https://example.com//12'
+    it('should read a doubled slash in front of fixed text that writes one slash', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }])
+      const value = 'https://example.com//feed/12'
       const expected: ReadValues<typeof table> = { id: '12' }
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a doubled slash in front of a value', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/{id}' }])
+      const value = 'https://example.com//12'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a doubled slash in front of a value and a reserved value', () => {
+      const table = defineTable([{ key: 'play', main: 'https://example.com/{show}/{+target}' }])
+      const value = 'https://example.com//example.org/rss/a.mp3'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a doubled slash in front of a value under any host', () => {
+      const table = defineTable([{ key: 'item', main: 'https://{host}/{id}' }])
+      const value = 'https://example.com//12'
+
+      expect(table.readUrl(value, anyHostOptions)).toBeUndefined()
     })
   })
 
@@ -7506,6 +7527,23 @@ describe('defineTable', () => {
       expect(checkedImages.readUrl(value)).toBeUndefined()
     })
 
+    it('should keep an empty segment behind a checked list in the value behind it', () => {
+      const value = 'https://cdn.example.com/w=100//q=80'
+      const expected: ReadValues<typeof sizedImages> = {
+        options: ['w=100'],
+        source: '/q=80',
+      }
+      const match = sizedImages.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined where only a list holding an empty segment lets the value pass', () => {
+      const value = 'https://cdn.example.com/w=1//https://example.org/a.jpg'
+
+      expect(images.readUrl(value)).toBeUndefined()
+    })
+
     it('should read the split behind a base on any host', () => {
       const value = 'https://example.org/tools/cdn/w=1/q=2/https://example.net/a'
       const expected: ReadValues<typeof images> = {
@@ -8339,6 +8377,18 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should return undefined for a base behind a doubled slash', () => {
+      const value = 'https://example.org//community/explore'
+
+      expect(boards.readUrl(value, communityBase)).toBeUndefined()
+    })
+
+    it('should return undefined for a doubled slash behind the base in front of a value', () => {
+      const value = 'https://example.org/community//alice/bob'
+
+      expect(boards.readUrl(value, communityBase)).toBeUndefined()
+    })
+
     it('should read a query value under a base', () => {
       const value = 'https://example.org/community/viewtopic.php?t=5'
       const expected: ReadValues<typeof boards> = {
@@ -8507,6 +8557,30 @@ describe('defineTable', () => {
       const value = 'ftp://example.org/viewtopic.php?t=5'
 
       expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should return undefined for a base behind a doubled slash', () => {
+      const value = 'https://example.org//community/explore'
+
+      expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should return undefined for a base that holds an empty segment', () => {
+      const value = 'https://example.org/community//forum/explore'
+
+      expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should read a doubled slash behind the base in front of fixed text', () => {
+      const value = 'https://example.org/community//explore'
+      const expected: ReadValues<typeof boards> = {
+        scheme: 'https',
+        host: 'example.org',
+        base: ['community'],
+      }
+      const match = boards.readUrl(value, anyHostOptions)
+
+      expect(match?.values).toEqual(expected)
     })
 
     it('should keep the scheme and host of a URL while a check reads another table', () => {
