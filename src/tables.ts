@@ -1660,7 +1660,9 @@ const compileRowTemplate = ({
   const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site) => {
     const ownParams = givenParams ?? {}
     // An undefined value the caller passes leaves the one of the page in place.
-    const params = site ? { ...toJobValues(jobs, site), ...trimObject(ownParams) } : ownParams
+    const callerParams = trimObject(ownParams) ?? {}
+    const siteParams = site ? omit(toJobValues(jobs, site), Object.keys(callerParams)) : {}
+    const params = site ? { ...siteParams, ...callerParams } : ownParams
 
     if (!checkNames.every((name) => isTypedValue(params[name]))) {
       return { refusal: 'table' }
@@ -1677,6 +1679,12 @@ const compileRowTemplate = ({
     )
     const lowercaseValues = lowercaseMarked(bareValues, lenient?.valueCase, checks, rowChecks)
     const refusal = toRefusal(lowercaseValues)
+
+    // A page value the caller never gave, refused by a check, is a page this template builds no
+    // URL on, so the other templates of the key still build.
+    if (refusal && !toRefusal(omit(lowercaseValues, Object.keys(siteParams)))) {
+      return {}
+    }
 
     if (refusal) {
       return { refusal }
