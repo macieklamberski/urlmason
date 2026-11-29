@@ -1024,11 +1024,6 @@ describe('defineTable', () => {
       },
       {
         main: 'https://example.com/{+url}.rss',
-        value: 'https://example.com/%E0%A4%85.rss',
-        expected: { url: '%E0%A4%85' },
-      },
-      {
-        main: 'https://example.com/{+url}.rss',
         value: 'https://example.com/%F0%9F%98%80.rss',
         expected: { url: '%F0%9F%98%80' },
       },

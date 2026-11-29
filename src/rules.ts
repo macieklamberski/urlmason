@@ -1,12 +1,9 @@
 import { t } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
-import { entityPrefix } from './queries.js'
 import {
   basePlaceholder,
-  dotSegmentRegex,
   isMultiSegment,
   type ListSplit,
-  nonAsciiLabelRegex,
   openTailName,
   openTailSuffix,
   type ParsedTemplate,
@@ -16,6 +13,10 @@ import {
   toValueParts,
 } from './templates.js'
 import type { UrlLenient } from './types.js'
+import { nonAsciiLabelRegex } from './utils/hosts.js'
+import { dotSegmentRegex } from './utils/paths.js'
+import { entityPrefix } from './utils/queries.js'
+import { groupReferenceRegex } from './utils/regexes.js'
 
 type ValidateTemplateMatch = (
   template: string,
@@ -85,8 +86,6 @@ const fragmentRefusedRegex = /\{[/?&#]/
 const adjacentExpressionRegex = /\{(?<body>[^{}]*)\}(?=\{(?<next>[^{}]*)\})/g
 // An expression a URL part ends at, the query and the fragment.
 const partExpressionRegex = /^[?&#]/
-// A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
-export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 // The operator in front of an expression's names, as `?` of `{?a,b}`.
 const operatorRegex = /^[/+#?&]/
 // A port or a user in a host.

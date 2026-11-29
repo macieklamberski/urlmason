@@ -1,4 +1,5 @@
 import { composeQuery, decodePercent, isAnyOf } from 'trousse'
+import { encodeDecoded, encodeStrictValue } from './escapes.js'
 
 // One pair of a query: the text between two `&`, written back as it is.
 export type QueryPair = {
@@ -34,6 +35,8 @@ const pairSeparatorRegex = /=(.*)/s
 // A lone surrogate has no UTF-8 form and stays as given. A control character is no URL character,
 // so it is encoded with the rest.
 export const nonAsciiRegex = /[^\p{ASCII}\p{Cs}]+|\p{Cc}+/gu
+// A scheme and host with no path, where a parser reads the path `/` before a query.
+const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
 
 export const cutHref = (url: URL): HrefParts => {
   const [beforeHash] = url.href.split('#', 1)
@@ -145,4 +148,31 @@ export const readUrlQuery = (url: URL): UrlQuery => {
   const { search, hash } = cutHref(url)
 
   return toUrlQuery(parseQuery(search), hash)
+}
+
+// A query name or value spelled strictly. A `+` stays, since a server may read it as a space.
+const encodeStrictQueryText = (text: string): string => {
+  return text
+    .split('+')
+    .map((piece) => encodeDecoded(piece, encodeStrictValue))
+    .join('+')
+}
+
+// A query pair spelled strictly, its name and value split at the first `=`, as a server reads it.
+export const toStrictPair = (pair: QueryPair): QueryPair => {
+  const separator = pair.text.indexOf('=')
+
+  if (separator === -1) {
+    return toPair(encodeStrictQueryText(pair.text))
+  }
+
+  const name = encodeStrictQueryText(pair.text.slice(0, separator))
+  const value = encodeStrictQueryText(pair.text.slice(separator + 1))
+
+  return toPair(`${name}=${value}`)
+}
+
+// A query on a host with no path sits behind the slash of its root, as `example.com/?rss`.
+export const writeBase = (base: string, pairs: Array<QueryPair>): string => {
+  return pairs.length > 0 && pathlessBaseRegex.test(base) ? `${base}/` : base
 }

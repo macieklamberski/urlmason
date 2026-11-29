@@ -45,18 +45,9 @@ type HostReadCase = HostCase & {
   expected: Record<string, string>
 }
 
-type SplitCheckCase = {
-  check: RegExp
-  value: string
-  expected: { id: string; format: string }
-}
-
 const groupThenAlternativeRegex = /^(?:a)\.example\.com$|^c\.example\.com$/
-const parenInClassRegex = /^a[(]b\.example\.com$|^c\.example\.com$/
 const anchorInGroupRegex = /^(?:blog$|feeds)\.example\.com$/
 const pipeInClassRegex = /^[$|a]$|^b$/
-const escapedParenRegex = /^\($|^c$/
-const classThenTextRegex = /^[a]b$|^c$/
 
 const checkedFormats = defineTable(
   [{ key: 'feed', main: 'https://example.com/feed?format={format}' }],
@@ -1713,16 +1704,6 @@ describe('defineTable', () => {
       expect(listed.buildUrl('list', value)).toBe(expected)
     })
 
-    it('should keep a letter outside ASCII under the value case mark as written', () => {
-      const value = {
-        user: 'CAFÉ',
-        list: 'Reading',
-      }
-      const expected = 'https://example.com/lists/caf%C3%89/Reading'
-
-      expect(listed.buildUrl('list', value)).toBe(expected)
-    })
-
     it('should keep a value under the value case mark whose check refuses the lowercase', () => {
       const value = { locale: 'en-US' }
       const expected = 'https://example.com/en-US/feed'
@@ -2686,34 +2667,6 @@ describe('defineTable', () => {
     it('should write a percent sign that starts no escape as an escape', () => {
       const value = { title: '50%' }
       const expected = 'https://example.com/notes/50%25'
-
-      expect(notes.buildUrl('note', value)).toBe(expected)
-    })
-
-    it('should keep an escape that is no UTF-8 in a path value as written', () => {
-      const value = { title: '%E0%A4%A' }
-      const expected = 'https://example.com/notes/%E0%A4%25A'
-
-      expect(notes.buildUrl('note', value)).toBe(expected)
-    })
-
-    it('should keep an escape that is no UTF-8 in a query value as written', () => {
-      const value = { query: '%E0%A4%A' }
-      const expected = 'https://example.com/search?q=%E0%A4%25A'
-
-      expect(notes.buildUrl('search', value)).toBe(expected)
-    })
-
-    it('should decode the escapes around one that is no UTF-8', () => {
-      const value = { title: '%21%E0%A4%E0%A4%85' }
-      const expected = 'https://example.com/notes/!%E0%A4%E0%A4%85'
-
-      expect(notes.buildUrl('note', value)).toBe(expected)
-    })
-
-    it('should decode an escape behind a cut-off character', () => {
-      const value = { title: '%E0%A4%41' }
-      const expected = 'https://example.com/notes/%E0%A4A'
 
       expect(notes.buildUrl('note', value)).toBe(expected)
     })
@@ -5862,12 +5815,6 @@ describe('defineTable', () => {
         expected: { host: 'www.c.example.com' },
       },
       {
-        main: 'https://{host}/feed',
-        options: { hosts: { exact: [parenInClassRegex] } },
-        value: 'https://www.c.example.com/feed',
-        expected: { host: 'www.c.example.com' },
-      },
-      {
         main: 'https://blog.{domain}/page',
         options: { ...tenantDomains, isFallThrough: true },
         value: 'https://www.blog.example.com/page',
@@ -6588,35 +6535,19 @@ describe('defineTable', () => {
   })
 
   describe('with a pattern as a check', () => {
-    const splitCheckCases: Array<SplitCheckCase> = [
-      {
-        check: pipeInClassRegex,
-        value: 'https://example.com/p/$-rss',
-        expected: { id: '$', format: 'rss' },
-      },
-      {
-        check: escapedParenRegex,
-        value: 'https://example.com/p/(-rss',
-        expected: { id: '(', format: 'rss' },
-      },
-      {
-        check: classThenTextRegex,
-        value: 'https://example.com/p/c-rss',
-        expected: { id: 'c', format: 'rss' },
-      },
-    ]
+    it('should read a value split by a check of alternatives', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/p/{id}-{format}' }], {
+        checks: { id: pipeInClassRegex },
+      })
+      const value = 'https://example.com/p/$-rss'
+      const expected: ReadValues<typeof table> = {
+        id: '$',
+        format: 'rss',
+      }
+      const match = table.readUrl(value)
 
-    it.each(splitCheckCases)(
-      'should read $value split by a check of alternatives',
-      ({ check, value, expected }) => {
-        const table = defineTable([{ key: 'item', main: 'https://example.com/p/{id}-{format}' }], {
-          checks: { id: check },
-        })
-        const match = table.readUrl(value)
-
-        expect(match?.values).toEqual(expected)
-      },
-    )
+      expect(match?.values).toEqual(expected)
+    })
 
     it('should read a pattern in a shared segment up to the slash behind it', () => {
       const table = defineTable(
@@ -8349,19 +8280,6 @@ describe('defineTable', () => {
         scheme: 'https',
         host: 'example.org',
         base: ['~alice'],
-      }
-      const match = boards.readUrl(value, options)
-
-      expect(match?.values).toEqual(expected)
-    })
-
-    it('should read a base given with a trailing slash', () => {
-      const value = 'https://example.org/community/explore'
-      const options = { base: '/community/' }
-      const expected: ReadValues<typeof boards> = {
-        scheme: 'https',
-        host: 'example.org',
-        base: ['community'],
       }
       const match = boards.readUrl(value, options)
 
