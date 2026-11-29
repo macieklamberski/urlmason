@@ -3,11 +3,13 @@ import {
   appendValue,
   cutHref,
   decodeQueryValue,
+  encodeText,
   type HrefParts,
   isNamed,
   parseQuery,
   type QueryPair,
   readAmpersandEntities,
+  readSemicolons,
   toPair,
   toSearchParams,
   writeQuery,
@@ -391,5 +393,24 @@ describe('cutHref', () => {
     const parts = cutHref(value)
 
     expect(parts.base).toBe(expected)
+  })
+})
+
+describe('readSemicolons', () => {
+  it('should split a pair at its semicolons as written, an escaped one kept', () => {
+    const value = [toPair('url=a%3Bb;title=c')]
+    const expected = ['url=a%3Bb', 'title=c']
+    const texts = readSemicolons(value).map((pair) => pair.text)
+
+    expect(texts).toEqual(expected)
+  })
+})
+
+describe('encodeText', () => {
+  it('should encode every run of text outside ASCII', () => {
+    const value = 'café thé'
+    const expected = 'caf%C3%A9%20th%C3%A9'
+
+    expect(encodeText(value)).toBe(expected)
   })
 })
