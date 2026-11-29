@@ -899,9 +899,9 @@ describe('defineTable', () => {
       expect(table.buildUrl('feed', value, { encoding: 'strict' })).toBe(expected)
     })
 
-    it('should escape every semicolon of a value under the semicolon mark', () => {
+    it('should escape every semicolon of a value under the semicolon separator mark', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search?q={term}' }], {
-        lenient: { semicolon: true },
+        lenient: { semicolonSeparator: true },
       })
       const value = { term: 'a;b;c' }
       const expected = 'https://example.com/search?q=a%3Bb%3Bc'

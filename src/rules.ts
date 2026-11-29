@@ -42,7 +42,8 @@ export type TemplateNameLists = {
   reservedNames: Array<string>
 }
 
-// The values each template of a table writes, and the names its row checks and case mark give.
+// The values each template of a table writes, and the names its row checks and value case mark
+// give.
 export type CheckNames = {
   templates: Array<NamedTemplate & { rowIndex: number }>
   rowCheckNames: Array<Array<string>>
@@ -389,8 +390,8 @@ export const validatePatternGroups = (name: string, pattern: RegExp): void => {
   }
 }
 
-// A case mark or a check of a row for a name no template writes would never run. A check of the
-// table may name more, so one set of checks serves several tables.
+// A value case mark or a check of a row for a name no template writes would never run. A check of
+// the table may name more, so one set of checks serves several tables.
 export const validateCheckNames = (names: CheckNames): void => {
   const tableNames = new Set(names.templates.flatMap((template) => template.names))
   const caseName = names.caseNames.find((name) => !tableNames.has(name))
@@ -455,7 +456,7 @@ export const validateSemicolons = (
   search: string | undefined,
   lenient: UrlLenient | undefined,
 ): void => {
-  if (lenient?.semicolon === true && search?.includes(';')) {
+  if (lenient?.semicolonSeparator === true && search?.includes(';')) {
     throw new Error(t(locales.errors.semicolonInQuery, { key }))
   }
 }
@@ -502,7 +503,7 @@ export const validateCaseMark = (
     .map((piece) => [...piece.matchAll(placeholderRegex)].map(([, name]) => toBareName(name)))
     .filter((pieceNames) => pieceNames.length > 1)
     .flat()
-    .find((name) => lenient?.case?.includes(name))
+    .find((name) => lenient?.valueCase?.includes(name))
 
   if (name !== undefined) {
     throw new Error(t(locales.errors.sharedCaseMark, { key, name }))

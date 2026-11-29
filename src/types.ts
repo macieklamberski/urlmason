@@ -3,7 +3,7 @@ export type UrlLenient = {
   // The placeholders whose value is read in any letter case. The main URL writes it in lowercase.
   // A table throws for one that shares a host label, path segment or query value with another.
   // Every marked value is lowercased, or none where a check refuses them in lowercase.
-  case?: Array<string> | undefined
+  valueCase?: Array<string> | undefined
   // The fixed text of the templates, path, query names and fixed values, read in any letter case.
   // The main URL writes it as the template does.
   fixedCase?: boolean | undefined
@@ -13,9 +13,9 @@ export type UrlLenient = {
   // `&amp;` between query pairs read as `&`.
   ampersandEntity?: boolean | undefined
   // `;` between query pairs read as `&`. A row under it that writes `;` in its own query throws.
-  semicolon?: boolean | undefined
+  semicolonSeparator?: boolean | undefined
   // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
-  escapedPipe?: boolean | undefined
+  pipeEscape?: boolean | undefined
 }
 
 export type UrlRow<Key extends string = string> = {
@@ -36,9 +36,9 @@ export type UrlRow<Key extends string = string> = {
   // also gets every value the row read or is built from, as `(date, { host }) => …`. A check left
   // undefined is no check.
   checks?: Record<string, UrlRowCheck | undefined> | undefined
-  // The row's trailing slash and escaped pipe marks over the table's, so
+  // The row's trailing slash and pipe escape marks over the table's, so
   // `{ trailingSlash: false }` turns it off.
-  lenient?: Pick<UrlLenient, 'trailingSlash' | 'escapedPipe'> | undefined
+  lenient?: Pick<UrlLenient, 'trailingSlash' | 'pipeEscape'> | undefined
 }
 
 // Names and their values, as `{ lang: 'en' }`. A slot of one value builds it as `lang,en`, a list
@@ -203,8 +203,9 @@ export type UrlKeyMatch<Key extends string, Row> = {
   // own parameter once and no mark needed. A platform can answer any other spelling with another
   // feed. A read under any host or a base never is.
   isExactMatch: boolean
-  // Whether a mark was needed for the URL to read as it did: a value the case mark lowercased, the
-  // other trailing slash, fixed text in another case, `;` or `&amp;` read as `&`, or `%7C` as `|`.
+  // Whether a mark was needed for the URL to read as it did: a value the value case mark
+  // lowercased, the other trailing slash, fixed text in another case, `;` or `&amp;` read as `&`,
+  // or `%7C` as `|`.
   isLenientMatch: boolean
 }
 

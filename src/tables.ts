@@ -155,7 +155,7 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     isSlashFree: boolean
     // Whether the template's path opens on `//`, which a read keeps as the URL writes it.
     isSlashWritten: boolean
-    // The reserved values of the path and the fragment the escaped pipe mark covers.
+    // The reserved values of the path and the fragment the pipe escape mark covers.
     pipeNames: Array<string>
     // The template's URL with values written as they were read, and the pairs no row names kept.
     getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
@@ -177,7 +177,7 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     // The flags whose name holds a value, as `?article{id}`, and whether a pair is one of them.
     nameFlagCount: number
     isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
-    // Every value the template writes, the names a check or a case mark may give.
+    // Every value the template writes, the names a check or a value case mark may give.
     checkNames: Array<string>
     // A page's origin fills the slots that hold the scheme, the host and the tenant domain.
     getUrl: (params?: UrlValues, encoding?: UrlEncoding, site?: SiteOrigin) => BuiltUrl
@@ -210,7 +210,7 @@ type RawParams = Record<string, { value: string; part: TemplatePart }>
 // A URL read in its own spelling: its values, and its path and pairs as the template writes them.
 type RawRead = {
   params: RawParams
-  // The values read, in lowercase where a case mark covers them.
+  // The values read, in lowercase where a value case mark covers them.
   values: Record<string, UrlValue>
   pathname: string
   pairs: Array<QueryPair>
@@ -270,7 +270,8 @@ type ReadStandIn<Key extends string, Row> = (
 type TableParts<Key extends string, Row> = {
   table: UrlTable<Key, Row>
   readStandIn: ReadStandIn<Key, Row>
-  // The names the row checks and the case mark give, checked on the table given, not a stand-in.
+  // The names the row checks and the value case mark give, checked on the table given, not a
+  // stand-in.
   checkNames: CheckNames
 }
 
@@ -407,9 +408,9 @@ const toCheckParams = (params: Record<string, UrlValue>): Record<string, string>
   )
 }
 
-// The values with every one the case mark covers in lowercase, as its main URL holds them. Where
-// a table check or any row check refuses that set, as `en-US` in lowercase, every value stays as
-// written.
+// The values with every one the value case mark covers in lowercase, as its main URL holds them.
+// Where a table check or any row check refuses that set, as `en-US` in lowercase, every value stays
+// as written.
 const lowercaseMarked = (
   params: Record<string, UrlValue>,
   caseNames: Array<string> | undefined,
@@ -913,7 +914,7 @@ const compileRowTemplate = ({
   }
 
   // A flag takes a pair only where the checks pass the value its name holds, or that value in
-  // lowercase where the case mark covers it, as the read writes it.
+  // lowercase where the value case mark covers it, as the read writes it.
   const isFlagValueChecked: FlagValueCheck = (name, value, values) => {
     const isChecked = (text: string): boolean => {
       const params = { ...toCheckParams(values), [name]: text }
@@ -925,7 +926,7 @@ const compileRowTemplate = ({
       return true
     }
 
-    return lenient?.case?.includes(name) === true && isChecked(toAsciiLowerCaseText(value))
+    return lenient?.valueCase?.includes(name) === true && isChecked(toAsciiLowerCaseText(value))
   }
   const compileOptions = { splitPatterns, writtenSplitPatterns, lenient, isFlagValueChecked }
   const compiled: CompiledTemplate = compileTemplate({ parsed, ...compileOptions })
@@ -1036,7 +1037,7 @@ const compileRowTemplate = ({
   const asGivenRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false })
   const optionalWwwRegex = toHostPathRegex({ ...readOptions, isWwwOptional: true })
   const builtRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true })
-  // Matched on the path as given, with the indices a case mark lowercases.
+  // Matched on the path as given, with the indices a value case mark lowercases.
   const rawOptions = { pathPattern: rawPathSource, flags: 'd' }
   const rawAsGivenRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: false })
   const rawOptionalWwwRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: true })
@@ -1046,7 +1047,7 @@ const compileRowTemplate = ({
   const isSlashFree =
     hasSlash !== undefined && (rowLenient?.trailingSlash ?? lenient?.trailingSlash) === true
   const isFixedCaseFree = lenient?.fixedCase === true
-  const isPipeFree = (rowLenient?.escapedPipe ?? lenient?.escapedPipe) === true
+  const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
@@ -1365,7 +1366,7 @@ const compileRowTemplate = ({
   }
 
   // The text a match ran on and its values, in lowercase where the read holds them in lowercase,
-  // and with `%7C` as `|` where the escaped pipe mark covers them.
+  // and with `%7C` as `|` where the pipe escape mark covers them.
   const respellValues = (match: RegExpExecArray, lowercaseNames: Array<string>) => {
     const groups = { ...match.groups }
     let text = match.input
@@ -1714,7 +1715,7 @@ const compileRowTemplate = ({
     ...(isOpen ? [openTailName] : []),
   ]
 
-  // A reserved value as text, with `%7C` as `|` where the escaped pipe mark covers it.
+  // A reserved value as text, with `%7C` as `|` where the pipe escape mark covers it.
   const toPipedText = (name: string, text: string): string => {
     return pipeNames.includes(name) ? text.replace(escapedPipeRegex, '|') : text
   }
@@ -1770,7 +1771,7 @@ const compileRowTemplate = ({
     const bareValues = Object.fromEntries(
       Object.entries(values).map(([name, value]) => [toBareName(name), value]),
     )
-    const lowercaseValues = lowercaseMarked(bareValues, lenient?.case, checks, rowChecks)
+    const lowercaseValues = lowercaseMarked(bareValues, lenient?.valueCase, checks, rowChecks)
     const refusal = toRefusal(lowercaseValues)
 
     if (refusal) {
@@ -1794,7 +1795,7 @@ const compileRowTemplate = ({
       return { refusal: 'table' }
     }
 
-    const readValues = lowercaseMarked(writtenParams, lenient?.case, checks, rowChecks)
+    const readValues = lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks)
     const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
       return isReadBack(placeholder, value, readValues[toBareName(placeholder)])
     })
@@ -1887,10 +1888,12 @@ const createTable = <const Row extends UrlRow>({
     hosts: toAsciiHosts(givenOptions.hosts),
   }
 
-  // A case mark in another form than a list, as `case: true` past the types, is no mark.
+  // A value case mark in another form than a list, as `valueCase: true` past the types, is no mark.
   const lenient: UrlLenient = {
     ...options.lenient,
-    case: Array.isArray(options.lenient?.case) ? [...options.lenient.case] : undefined,
+    valueCase: Array.isArray(options.lenient?.valueCase)
+      ? [...options.lenient.valueCase]
+      : undefined,
   }
   const hasAmpersandMark = lenient.ampersandEntity === true
   const hasFixedCaseMark = lenient.fixedCase === true
@@ -1942,7 +1945,7 @@ const createTable = <const Row extends UrlRow>({
 
       return Object.keys(givenChecks).filter((name) => givenChecks[name] !== undefined)
     }),
-    caseNames: lenient.case ?? [],
+    caseNames: lenient.valueCase ?? [],
   }
 
   // A template without an open end is read before one with it, and of two with one the deeper
@@ -2143,7 +2146,7 @@ const createTable = <const Row extends UrlRow>({
   type TakenTemplate = {
     template: RowTemplate
     params?: Record<string, UrlValue>
-    // The values the case mark lowercased, which the URL spells otherwise.
+    // The values the value case mark lowercased, which the URL spells otherwise.
     lowercaseNames: Array<string>
     tableUrl: TableUrl
     isWwwOptional: boolean
@@ -2194,7 +2197,7 @@ const createTable = <const Row extends UrlRow>({
       // The checks and everything that reads the values later see a marked value in lowercase.
       const params = lowercaseMarked(
         pipedParams,
-        lenient.case,
+        lenient.valueCase,
         checks,
         rowChecks[template.rowIndex],
       )
@@ -2322,7 +2325,7 @@ const createTable = <const Row extends UrlRow>({
       readableUrl = { ...tableUrl, query: toUrlQuery(readAmpersandEntities(pairs), hash) }
     }
 
-    const hasSemicolon = lenient.semicolon === true && readableUrl.url.search.includes(';')
+    const hasSemicolon = lenient.semicolonSeparator === true && readableUrl.url.search.includes(';')
 
     if (hasSemicolon && takesHostPath()) {
       const { pairs, hash } = readQuery(readableUrl)
@@ -2520,7 +2523,7 @@ const createTable = <const Row extends UrlRow>({
     // The tail is read for the checks alone: no feed is built from it.
     const values = omit(found.params, [openTailName])
     const rawRead = readRawParams(found)
-    // A value the case mark lowercased needed the mark, and one already in lowercase did not.
+    // A value the value case mark lowercased needed the mark, and one already in lowercase did not.
     const isLenientMatch =
       found.isMarkNeeded || found.lowercaseNames.length > 0 || rawRead?.isRespelled === true
 
@@ -2543,14 +2546,14 @@ const createTable = <const Row extends UrlRow>({
   }
 
   // Whether a value a template reads is a value the source URL read: in any case for a host value
-  // and one a case mark covers.
+  // and one a value case mark covers.
   const isSameRead = (
     template: RowTemplate,
     name: string,
     value: UrlValue | undefined,
     sourceValue: UrlValue | undefined,
   ): boolean => {
-    if ([...(lenient.case ?? []), ...template.hostNames].includes(name)) {
+    if ([...(lenient.valueCase ?? []), ...template.hostNames].includes(name)) {
       return isSameValue(value, sourceValue, isLooseMatch)
     }
 
@@ -2566,7 +2569,7 @@ const createTable = <const Row extends UrlRow>({
     const { url } = tableUrl
     const [main] = compiledRows[template.rowIndex]
     // The query and the fragment behind a reserved value are part of it, and stay as written but
-    // where the escaped pipe mark reads `%7C` as `|`.
+    // where the pipe escape mark reads `%7C` as `|`.
     const writtenRest = readWrittenRest(tableUrl)
     const { restName } = template
     const hasReserved = restName !== undefined

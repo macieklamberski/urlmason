@@ -243,7 +243,7 @@ export type CompileOptions = {
   writtenSplitPatterns?: Record<string, string>
   // The marks a table reads a query under, where a `;` or a leading `amp;` written in a name or a
   // value would split its pair, and the names whose copies read in any letter case.
-  lenient?: Pick<UrlLenient, 'semicolon' | 'ampersandEntity' | 'case'>
+  lenient?: Pick<UrlLenient, 'semicolonSeparator' | 'ampersandEntity' | 'valueCase'>
   // Whether the checks pass a value a flag's name holds, beside the values read so far.
   isFlagValueChecked?: FlagValueCheck
 }
@@ -386,7 +386,7 @@ export const toBareName = (placeholder: string): string => {
   return isMultiSegment(placeholder) ? placeholder.slice(0, -1) : placeholder
 }
 
-// A text with its ASCII letters in lowercase, as the case mark lowercases a value whose other
+// A text with its ASCII letters in lowercase, as the value case mark lowercases a value whose other
 // letters are percent escapes.
 export const toAsciiLowerCaseText = (text: string): string => {
   return text.replace(asciiUpperCaseRegex, (letters) => letters.toLowerCase())
@@ -1217,7 +1217,8 @@ export const compileTemplate = ({
 
     return captured[Number(group.slice(captureGroupPrefix.length))]
   }
-  // Two copies of a name hold one value: the same text, in any case where the case mark covers it.
+  // Two copies of a name hold one value: the same text, in any case where the value case mark
+  // covers it.
   const isSameCopy = (name: string, copy: UrlValue, other: UrlValue, read: CopyRead): boolean => {
     const copyText = JSON.stringify(copy)
     const otherText = JSON.stringify(other)
@@ -1226,7 +1227,7 @@ export const compileTemplate = ({
       return true
     }
 
-    if (!lenient.case?.includes(name)) {
+    if (!lenient.valueCase?.includes(name)) {
       return false
     }
 
@@ -1238,11 +1239,11 @@ export const compileTemplate = ({
 
     return true
   }
-  // A `;` would split a pair under the semicolon mark.
+  // A `;` would split a pair under the semicolon separator mark.
   const encodeQueryText = (text: string): string => {
     const written = encodeParserText(encodeText(text), 'query')
 
-    return lenient.semicolon === true ? written.replaceAll(';', '%3B') : written
+    return lenient.semicolonSeparator === true ? written.replaceAll(';', '%3B') : written
   }
   // A `=` in a name would end it there.
   const encodeQueryName = (name: string): string => {
