@@ -1211,11 +1211,9 @@ const compileRowTemplate = ({
 
     if (isListChecked && jobs.parentName !== undefined) {
       const parentValue = params[jobs.parentName]
-      const isListed = isString(parentValue)
-        ? isListedIn(parentValue, options.hosts?.tenant)
-        : isListedHost(url.hostname, options)
 
-      if (!isListed) {
+      // A parent label always reads as one value.
+      if (!isString(parentValue) || !isListedIn(parentValue, options.hosts?.tenant)) {
         return
       }
     }
