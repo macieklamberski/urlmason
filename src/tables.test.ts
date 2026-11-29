@@ -5466,7 +5466,7 @@ describe('defineTable', () => {
       expect(paged.getMainUrl(value)).toBe(expected)
     })
 
-    it('should sort the listed parameters of an alias by name', () => {
+    it('should write the listed parameters of an alias in the template order', () => {
       const value = 'https://example.com/posts.xml?start-index=10&max-results=5'
       const expected = 'https://feeds.example.com/posts.xml?max-results=5&start-index=10'
 

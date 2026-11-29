@@ -260,8 +260,9 @@ export const validateTemplateMatch: ValidateTemplateMatch = (template, base, mat
   }
 }
 
-// A reserved value sits in the path alone: a host takes no slash, and a query value reads whole.
-// A list or an open tail shares the path with one by a guess, so only the lists beside it may.
+// A reserved value sits in the path or the fragment: a host takes no slash, and a query value
+// reads whole. A list or an open tail shares the path with one by a guess, so only the lists
+// beside it may.
 export const validateReservedPlacement = (placement: ReservedPlacement): void => {
   const hasListBeside = [...placement.base.matchAll(placeholderRegex)].some(([, name]) => {
     return isMultiSegment(name) && !placement.besideNames.includes(name)

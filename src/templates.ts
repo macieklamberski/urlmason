@@ -470,7 +470,7 @@ const toTypedValue = (value: unknown): UrlValue | undefined => {
 
 // A list is one or more segments, and `base` and `tail` zero or more. An empty segment is dropped,
 // as a doubled slash names the same page, and any other list with no segment left is no value. A
-// string is read as segments joined by `/`, and a list is no value of a placeholder of one segment.
+// string is read as segments joined by `/`, and a list in a slot of one value is its items.
 const getPlaceholderValue = (params: UrlValues, placeholder: string): UrlValue | undefined => {
   const value = toTypedValue(params[toBareName(placeholder)])
 
