@@ -1175,6 +1175,16 @@ const compileRowTemplate = ({
       return
     }
 
+    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
+    // so the host read is checked by `isListedHost`, before the values where the host alone tells.
+    const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
+    const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
+    const isListChecked = isHostChecked && (hasHostCheck || isPageWww) && isHostRead
+
+    if (isListChecked && jobs.parentName === undefined && !isListedHost(url.hostname, options)) {
+      return
+    }
+
     const read = compiled.read(match.groups, () => readQuery(tableUrl).searchParams)
 
     if (!read) {
@@ -1199,14 +1209,8 @@ const compileRowTemplate = ({
       }
     }
 
-    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
-    // so the host read is checked by `isListedHost`.
-    const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
-
-    const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
-
-    if (isHostChecked && (hasHostCheck || isPageWww) && isHostRead) {
-      const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
+    if (isListChecked && jobs.parentName !== undefined) {
+      const parentValue = params[jobs.parentName]
       const isListed = isString(parentValue)
         ? isListedIn(parentValue, options.hosts?.tenant)
         : isListedHost(url.hostname, options)
