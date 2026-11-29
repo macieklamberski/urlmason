@@ -81,6 +81,7 @@ import {
   toSegments,
   toSlotText,
   toStrictPair,
+  toValueParts,
   toValueText,
   toWrittenOffset,
   trailingSlashRegex,
@@ -788,23 +789,23 @@ const compileRowTemplate = (
   validateOpenTail(key, parsed)
   validateCaseMark(key, parsed, lenient)
 
-  // Two values in one segment or flag name: one whose check is a pattern is read by that pattern.
-  // A URL read as written is matched case-sensitively, so a pattern of any case stays out of it.
-  const pathPatterns: Record<string, string> = {}
-  const writtenPathPatterns: Record<string, string> = {}
+  // Two values in one part of the URL: one whose check is a pattern is read by that pattern. A URL
+  // read as written is matched case-sensitively, so a pattern of any case stays out of it.
+  const splitPatterns: Record<string, string> = {}
+  const writtenSplitPatterns: Record<string, string> = {}
 
-  for (const segment of [...splitPath(path), ...parsed.nameFlags]) {
-    const segmentNames = [...segment.matchAll(placeholderRegex)].map(([, name]) => name)
+  for (const part of toValueParts(parsed)) {
+    const partNames = [...part.matchAll(placeholderRegex)].map(([, name]) => name)
 
-    for (const name of segmentNames.length > 1 ? segmentNames : []) {
+    for (const name of partNames.length > 1 ? partNames : []) {
       const check = givenRowChecks?.[name] ?? options.checks?.[name]
 
       if (check instanceof RegExp && isAnyOf(check.flags, ['', 'i'])) {
-        pathPatterns[name] = toEntrySource(check)
+        splitPatterns[name] = toEntrySource(check)
       }
 
       if (check instanceof RegExp && !check.flags) {
-        writtenPathPatterns[name] = toEntrySource(check)
+        writtenSplitPatterns[name] = toEntrySource(check)
       }
     }
   }
@@ -826,13 +827,13 @@ const compileRowTemplate = (
   }
   const compiled: CompiledTemplate = compileTemplate(
     parsed,
-    pathPatterns,
-    writtenPathPatterns,
+    splitPatterns,
+    writtenSplitPatterns,
     lenient,
     isFlagValueChecked,
   )
   const builtCompiled = hasBase
-    ? compileTemplate(built, pathPatterns, writtenPathPatterns, lenient, isFlagValueChecked)
+    ? compileTemplate(built, splitPatterns, writtenSplitPatterns, lenient, isFlagValueChecked)
     : compiled
   const ownParams = compiled.params
   const { getCaptured } = compiled
@@ -912,6 +913,8 @@ const compileRowTemplate = (
       compiled.captureIn('host'),
       { source: tenantSource, unit: '[^./]' },
       hostCaptures,
+      undefined,
+      flags.includes('i') ? splitPatterns : writtenSplitPatterns,
     )
     // A host label holding two values or more limits the host as a path segment does.
     const hasSharedLabel = host.split('.').some((label) => {
@@ -931,28 +934,7 @@ const compileRowTemplate = (
     // place, so a lookahead the path starts with runs once.
     return new RegExp(`^${prefixSource}${hostSource}(?![^/])(?<=^[^/]*)${pathPattern}$`, flags)
   }
-  // A URL that lacks the fixed text ending a template with a segment of several values is refused
-  // before any split of that segment is tried.
-  const hasSharedSegment = splitPath(path).some((segment) => {
-    return [...segment.matchAll(placeholderRegex)].length > 1
-  })
-  const toEndingGuard = (text: string, mapLiteral: MapText): string => {
-    if (!hasSharedSegment || isOpenEnded) {
-      return ''
-    }
-
-    const ending = mapLiteral(text.split(placeholderRegex).at(-1) ?? '')
-
-    if (!ending) {
-      return ''
-    }
-
-    return `(?=[^]*${escapeRegex(ending)}$)`
-  }
-  const readEndingGuard = toEndingGuard(path.replace(trailingSlashRegex, ''), decodePath)
-  const readPathSource = `${readEndingGuard}${compiled.readPathSource}`
-  const rawPathEndingGuard = toEndingGuard(path, (literal) => encodeLiteral(literal, 'path'))
-  const rawPathSource = `${rawPathEndingGuard}${compiled.rawPathSource}`
+  const { readPathSource, rawPathSource } = compiled
   // A reserved value is read from where its match sits in the URL.
   const readFlags = reservedNames.length > 0 ? 'di' : 'i'
   const asGivenRegex = toHostPathRegex(false, readPathSource, readFlags)
