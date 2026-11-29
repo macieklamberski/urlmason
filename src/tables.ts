@@ -79,7 +79,7 @@ import type {
   UrlValue,
   UrlValues,
 } from './types.js'
-import { isUtf8Text, toDecodedText, toLowerCaseValue } from './utils/escapes.js'
+import { isUtf8Text, singleEscapeRegex, toDecodedText, toLowerCaseValue } from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
@@ -117,7 +117,7 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     fixedQuery: Array<[name: string, value: string]>
     valueNames: Array<string>
     // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-    // the pair holds another value than the template takes.
+    // the pair holds another value than the template takes or escapes the name otherwise.
     readOwnPair: (
       pair: QueryPair,
       values: Record<string, UrlValue>,
@@ -357,6 +357,11 @@ const toAsciiLowerCase = (value: UrlValue): UrlValue => {
   return Array.isArray(value) ? value.map(toAsciiLowerCaseText) : toAsciiLowerCaseText(value)
 }
 
+// Text with the hex of its escapes in uppercase, as a template writes them.
+const toUpperCaseEscapes = (text: string): string => {
+  return text.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
+}
+
 const toCheckParams = (params: Record<string, UrlValue>): Record<string, string> => {
   return Object.fromEntries(
     Object.entries(params).map(([name, value]) => [name, toValueText(value)]),
@@ -586,7 +591,7 @@ const toReadTableUrl = (url: string): ReadTableUrl => {
 let lastTableUrl: ReadTableUrl | undefined
 
 const readTableUrl = (url: string): TableUrl | undefined => {
-  if (lastTableUrl?.url !== url) {
+  if (!lastTableUrl || lastTableUrl.url !== url) {
     lastTableUrl = toReadTableUrl(url)
   }
 
@@ -1348,8 +1353,7 @@ const compileRowTemplate = ({
       )
 
       const isSpelled = (pair: QueryPair): boolean => {
-        // The hex of the escapes in uppercase, as a template writes them.
-        const rawName = pair.rawName.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
+        const rawName = toUpperCaseEscapes(pair.rawName)
 
         return isCaseFree ? isAnyOf(rawName, spellings) : spellings.includes(rawName)
       }
@@ -1714,6 +1718,17 @@ const compileRowTemplate = ({
 
   const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
     const param = ownParams.find((own) => isNamed(pair, own.name))
+
+    // A name escaped where the template writes it otherwise, as `%74ype` for `type`, is read
+    // differently from server to server.
+    if (
+      param &&
+      singleEscapeRegex.test(pair.rawName) &&
+      !isAnyOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
+    ) {
+      return
+    }
+
     const flagMatch = pair.rawValue ? undefined : compiled.readFlagName(pair.name, known)
     const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
 
@@ -2090,8 +2105,14 @@ const createTable = <const Row extends UrlRow>({
         checks,
         rowChecks[template.rowIndex],
       )
+      // A marked value whose copies the URL writes in two cases, as `alice` and `Alice`, is
+      // lowercased in every copy, where no check refuses it in lowercase.
+      const isCopyLowercased = read.isCaseBlind && params !== pipedParams
       const lowercaseNames = Object.keys(params).filter((name) => {
-        return !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
+        return (
+          (isCopyLowercased && (lenient.valueCase ?? []).includes(name)) ||
+          !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
+        )
       })
       const isCheckRefused = template.toRefusal(params) !== undefined
 
