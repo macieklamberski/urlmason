@@ -6020,6 +6020,60 @@ describe('defineTable', () => {
       expect(domainFeeds.readUrl(value)).toBeUndefined()
     })
 
+    it('should ask a function entry about a host once across reads', () => {
+      const value = 'https://blog.example.com/feed'
+      const expected = ['blog.example.com']
+      const askedHosts: Array<string> = []
+      const table = defineTable([{ key: 'feed', main: 'https://{host}/feed' }], {
+        hosts: {
+          exact: [
+            (host) => {
+              askedHosts.push(host)
+
+              return host === 'blog.example.com'
+            },
+          ],
+        },
+      })
+
+      table.readUrl(value)
+      table.readUrl(value)
+
+      expect(askedHosts).toEqual(expected)
+    })
+
+    it('should ask a function entry about a host again after 10,000 other hosts', () => {
+      const value = 'https://blog.example.com/feed'
+      const otherValues = Array.from({ length: 10_000 }, (_, index) => {
+        return `https://blog${index}.example.com/feed`
+      })
+      const expected = 2
+      let askCount = 0
+      const table = defineTable([{ key: 'feed', main: 'https://{host}/feed' }], {
+        hosts: {
+          exact: [
+            (host) => {
+              if (host === 'blog.example.com') {
+                askCount += 1
+              }
+
+              return true
+            },
+          ],
+        },
+      })
+
+      table.readUrl(value)
+
+      for (const otherValue of otherValues) {
+        table.readUrl(otherValue)
+      }
+
+      table.readUrl(value)
+
+      expect(askCount).toBe(expected)
+    })
+
     it('should read a value named domain in front of fixed host labels as one label', () => {
       const value = 'https://blog.example.com/feed'
       const expected: ReadValues<typeof table> = { domain: 'blog' }

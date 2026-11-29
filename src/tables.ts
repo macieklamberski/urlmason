@@ -349,6 +349,7 @@ const portRegex = /:\d+$/
 const standInOrigin = 'https://root.invalid'
 // An install sits at most a few segments deep, and each base tried is one more pass over the URL.
 const maxBasePathSegments = 8
+const maxListedHostAnswers = 10_000
 const anyDomainSource = '[^./]+(?:\\.[^./]+)+'
 const anyHostSource = '[^/]+'
 // The values a template builds a URL from to find the rows a check refusal hides, of each kind the
@@ -730,10 +731,39 @@ const toAsciiHosts = (hosts: UrlHosts | undefined): UrlHosts | undefined => {
   }
 }
 
-const isListedIn = (value: string, entries: Array<HostEntry> = []): boolean => {
-  return entries.some((entry) => {
+// A host entry list's answers, kept per list since each table has lists of its own. A function
+// entry is a pure function of the host, so a host is answered the same way every time.
+const listedHostAnswers = new WeakMap<Array<HostEntry>, Map<string, boolean>>()
+
+const isListedIn = (value: string, entries?: Array<HostEntry>): boolean => {
+  if (!entries || entries.length === 0) {
+    return false
+  }
+
+  let answers = listedHostAnswers.get(entries)
+
+  if (!answers) {
+    answers = new Map()
+    listedHostAnswers.set(entries, answers)
+  }
+
+  const cachedAnswer = answers.get(value)
+
+  if (cachedAnswer !== undefined) {
+    return cachedAnswer
+  }
+
+  const isListed = entries.some((entry) => {
     return isFunction(entry) ? entry(value) : isHostOf(`https://${value}`, entry)
   })
+
+  if (answers.size >= maxListedHostAnswers) {
+    answers.clear()
+  }
+
+  answers.set(value, isListed)
+
+  return isListed
 }
 
 // The host or its nearest parent domain an entry lists, tried as `a.b.example.com`, then
