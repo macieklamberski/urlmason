@@ -1542,11 +1542,22 @@ describe('defineTable', () => {
       expect(match?.row.ratio).toBe(expected)
     })
 
-    it('should mark a URL with its fixed text in another case as not exact', () => {
+    it('should return undefined for a URL with its fixed text in another case', () => {
       const value = 'https://www.example.com/EMBED/x8abc'
-      const match = players.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
+      expect(players.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a URL with its fixed text in another case by the next row that takes it', () => {
+      const table = defineTable([
+        { key: 'blog', main: 'https://example.com/blog' },
+        { key: 'user', main: 'https://example.com/{user}' },
+      ])
+      const value = 'https://example.com/Blog'
+      const expected = 'user'
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe(expected)
     })
 
     it('should return undefined for a URL with a trailing slash the row does not write', () => {
@@ -2558,12 +2569,10 @@ describe('defineTable', () => {
       expect(tailFeeds.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a listed value in another case', () => {
-      const value = 'https://example.com/feed?ALT=RSS'
-      const expected = 'https://example.com/feed?alt=rss{&max-results}'
-      const main = formats.readUrl(value)?.row.main
+    it('should return undefined for a listed value in another case', () => {
+      const value = 'https://example.com/feed?alt=RSS'
 
-      expect(main).toBe(expected)
+      expect(formats.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a value no row lists under a name in another case', () => {
@@ -4073,17 +4082,10 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should leave out of the map a pair the template names in another case', () => {
+    it('should return undefined for a pair the template names in another case', () => {
       const value = 'https://example.com/search?Q=feeds&page=2'
-      const expected: UrlValues = {
-        q: 'feeds',
-        query: {
-          page: '2',
-        },
-      }
-      const match = passedQueries.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
+      expect(passedQueries.readUrl(value)).toBeUndefined()
     })
 
     it('should build nothing from a map name the template names in another case', () => {
@@ -4532,11 +4534,10 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read fixed text of the name in another case as not exact', () => {
+    it('should return undefined for fixed text of the name in another case', () => {
       const value = 'https://example.com/spip.php?ARTICLE12'
-      const match = nameFlags.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
+      expect(nameFlags.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a name that holds another value than the path', () => {
@@ -4892,14 +4893,10 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should read a URL with another trailing slash and fixed text in another case as lenient', () => {
+    it('should return undefined for a URL with another trailing slash and fixed text in another case', () => {
       const value = 'https://example.com/alice/FEED/'
-      const expected: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
-        isExactMatch: false,
-        isLenientMatch: true,
-      }
 
-      expect(slashed.readUrl(value)).toMatchObject(expected)
+      expect(slashed.readUrl(value)).toBeUndefined()
     })
 
     it('should write a main URL without the trailing slash its template leaves out', () => {
@@ -6300,11 +6297,10 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should read an optional name in another case as not exact', () => {
+    it('should return undefined for an optional name in another case', () => {
       const value = 'https://feeds.example.com/posts?Q=cats'
-      const match = optionalPosts.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
+      expect(optionalPosts.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for an optional name given two values', () => {
@@ -7810,11 +7806,12 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should read fixed text of a fragment in another case as not exact', () => {
+    it('should read fixed text of a fragment in another case by the row without the fragment', () => {
       const value = 'https://app.example.com/view#!/HOME/Sales/Sheet1'
+      const expected = 'home'
       const match = apps.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
+      expect(match?.key).toBe(expected)
     })
 
     it('should read a value the fragment repeats in another spelling as not exact', () => {
