@@ -569,20 +569,100 @@ const readWrittenRest = (tableUrl: TableUrl): string => {
   return `${search}${hash}`
 }
 
+type ReadTableUrl = { url: string; tableUrl: TableUrl | undefined }
+
+const toReadTableUrl = (url: string): ReadTableUrl => {
+  const parsedUrl = parseUrl(url)
+
+  return { url, tableUrl: parsedUrl && isHttpUrl(parsedUrl) ? toTableUrl(parsedUrl) : undefined }
+}
+
 // Every table is asked about the same URL in turn, so the last URL read is kept for the next one.
-let lastTableUrl: { url: string; tableUrl: TableUrl | undefined } | undefined
+let lastTableUrl: ReadTableUrl | undefined
 
 const readTableUrl = (url: string): TableUrl | undefined => {
-  if (lastTableUrl?.url === url) {
-    return lastTableUrl.tableUrl
+  if (lastTableUrl?.url !== url) {
+    lastTableUrl = toReadTableUrl(url)
   }
 
-  const parsedUrl = parseUrl(url)
-  const tableUrl = parsedUrl && isHttpUrl(parsedUrl) ? toTableUrl(parsedUrl) : undefined
+  return lastTableUrl.tableUrl
+}
 
-  lastTableUrl = { url, tableUrl }
+// A URL split as an any-host read takes it: its path segments, a base read off each, and the
+// stand-in URL behind each base, written and parsed on first use.
+type RootedUrl = {
+  url: string
+  parsedUrl: URL
+  segments: Array<string>
+  // The base lengths a read under the base the path shows tries, shortest first.
+  baseLengths: Array<number>
+  // Each segment decoded, as a base holds it.
+  bases: Array<string>
+  standInUrls: Array<ReadTableUrl | undefined>
+}
 
-  return tableUrl
+// Every table reads the same URL under any host in turn, so the last one split is kept.
+let lastRootedUrl: RootedUrl | undefined
+
+const readRootedUrl = (url: string): RootedUrl | undefined => {
+  if (lastRootedUrl?.url === url) {
+    return lastRootedUrl
+  }
+
+  const parsedUrl = readTableUrl(url)?.url
+
+  if (!parsedUrl) {
+    return
+  }
+
+  const segments = parsedUrl.pathname.replace(leadingSlashesRegex, '/').split('/')
+  const baseLengths: Array<number> = []
+  const maxBaseLength = Math.min(segments.length, maxBasePathSegments + 1)
+
+  for (let baseLength = 1; baseLength <= maxBaseLength; baseLength++) {
+    const basePath = segments.slice(0, baseLength).join('/')
+
+    // A base that ends in a slash is the base in front of that slash.
+    if (!basePath.endsWith('/')) {
+      baseLengths.push(baseLength)
+    }
+  }
+
+  lastRootedUrl = {
+    url,
+    parsedUrl,
+    segments,
+    baseLengths,
+    bases: segments.map(decodePercent),
+    standInUrls: [],
+  }
+
+  return lastRootedUrl
+}
+
+// The URL on the stand-in host that holds the path behind the base, with the query and fragment.
+// It is made the last URL read, so every table reads it parsed once.
+const toStandInUrl = (rootedUrl: RootedUrl, baseLength: number): string => {
+  const { parsedUrl, segments, standInUrls } = rootedUrl
+  let standInUrl = standInUrls[baseLength]
+
+  if (!standInUrl) {
+    // With no base, the path is read as the URL writes it, as a template may open on `//`.
+    const rest =
+      baseLength > 1
+        ? segments
+            .slice(baseLength)
+            .map((segment) => `/${segment}`)
+            .join('')
+        : parsedUrl.pathname
+
+    standInUrl = toReadTableUrl(`${standInOrigin}${rest}${parsedUrl.search}${parsedUrl.hash}`)
+    standInUrls[baseLength] = standInUrl
+  }
+
+  lastTableUrl = standInUrl
+
+  return standInUrl.url
 }
 
 // One pattern any of the patterns matches, so a table reads a URL on none of its rows at once.
@@ -2313,25 +2393,17 @@ const createTable = <const Row extends UrlRow>(
   // A URL read only by the rows whose host is one placeholder, whatever its host: under the base
   // given, or under the base its own path shows. A row without `{/base*}` reads only an empty base.
   const readRooted = (url: string, readOptions: UrlReadOptions): UrlMatch<Key, Row> | undefined => {
-    const parsedUrl = parseUrl(url)
+    const rootedUrl = readRootedUrl(url)
 
-    if (!parsedUrl || !isHttpUrl(parsedUrl)) {
+    if (!rootedUrl) {
       return
     }
 
+    const { parsedUrl, segments, baseLengths } = rootedUrl
     const tables = getRootTables()
-    const segments = parsedUrl.pathname.replace(leadingSlashesRegex, '/').split('/')
     // A base is the first segments of the path, with the empty one in front of its first slash.
     const readBehind = (isFixed: boolean, baseLength: number) => {
-      // With no base, the path is read as the URL writes it, as a template may open on `//`.
-      const rest =
-        baseLength > 1
-          ? segments
-              .slice(baseLength)
-              .map((segment) => `/${segment}`)
-              .join('')
-          : parsedUrl.pathname
-      const base = segments.slice(1, baseLength).map(decodePercent)
+      const base = rootedUrl.bases.slice(1, baseLength)
       const table =
         baseLength > 1
           ? tables[isFixed ? 'basedFixed' : 'based']
@@ -2345,10 +2417,7 @@ const createTable = <const Row extends UrlRow>(
 
       // The values read hold the scheme and host under the names the row gives them, and the
       // base, a marked base in lowercase.
-      return table.readStandIn(
-        `${standInOrigin}${rest}${parsedUrl.search}${parsedUrl.hash}`,
-        origin,
-      )
+      return table.readStandIn(toStandInUrl(rootedUrl, baseLength), origin)
     }
     const readUnder = (baseLength: number): UrlMatch<Key, Row> | undefined => {
       const match = readBehind(false, baseLength)
@@ -2385,18 +2454,6 @@ const createTable = <const Row extends UrlRow>(
       }
 
       return readUnder(baseLength)
-    }
-
-    const baseLengths: Array<number> = []
-    const maxBaseLength = Math.min(segments.length, maxBasePathSegments + 1)
-
-    for (let baseLength = 1; baseLength <= maxBaseLength; baseLength++) {
-      const basePath = segments.slice(0, baseLength).join('/')
-
-      // A base that ends in a slash is the base in front of that slash.
-      if (!basePath.endsWith('/')) {
-        baseLengths.push(baseLength)
-      }
     }
 
     // A row of values alone reads `/forum/viewtopic.php` with no base, as a user in a group, so
