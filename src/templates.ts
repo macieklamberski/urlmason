@@ -393,11 +393,7 @@ const isEmptyList = (placeholder: string): boolean => {
 }
 
 // A path a list or a string of segments names, as `['forum']` or `/forum/`, without empty ones.
-export const toSegments = (value: UrlValue | undefined): Array<string> => {
-  if (isPlainObject(value)) {
-    return []
-  }
-
+export const toSegments = (value: string | Array<string> | undefined): Array<string> => {
   return (isString(value) ? value.split('/') : (value ?? [])).filter((segment) => segment)
 }
 

@@ -3543,7 +3543,8 @@ describe('defineTable', () => {
         return isLooseMatch(decodePercent(read), given) || toHostname(given) === read
       }
       const toUrlMisreads = ({ table, row }: Build, values: UrlValues, url: string) => {
-        const anyHost = values.base === undefined ? { isAnyHost: true } : { base: values.base }
+        const { base } = values
+        const anyHost = isString(base) || Array.isArray(base) ? { base } : { isAnyHost: true }
         const read = table.readUrl(url) ?? table.readUrl(url, anyHost)
 
         if (read?.key !== row.key) {
