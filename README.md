@@ -240,7 +240,7 @@ const pages = defineTable(
 )
 ```
 
-Rows are read most specific first. A template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count. Then one that writes a fragment, then the one with more fixed text, so `/posts` before `/{id}`, then the earlier row. A table with `isFallThrough` reads its rows in the order written. Two rows can share a key, such as the Atom and the RSS feed of one blog. A build goes through them in order and writes the first URL the values fill: a row's main URL, then its aliases, then the next row.
+Rows are read most specific first. A template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count. Then one that writes a fragment, then the one with more fixed text, so `/posts` before `/{id}`, then the earlier row. A table with `isFallThrough` reads its rows in the order written, and each row reads the other trailing slash in its turn, so under `trailingSlash` an earlier `/newest` reads `/newest/` before a later `{/tail*}` does. Two rows can share a key, such as the Atom and the RSS feed of one blog. A build goes through them in order and writes the first URL the values fill: a row's main URL, then its aliases, then the next row.
 
 ### Checks
 

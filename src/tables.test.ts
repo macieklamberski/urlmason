@@ -9255,6 +9255,38 @@ describe('defineTable', () => {
       expect(fallThroughRowChecked.buildUrl('channel', value)).toBeUndefined()
     })
 
+    describe('with the trailing slash mark', () => {
+      const slashPages = defineTable(
+        [
+          { key: 'newest', main: 'https://example.com/newest' },
+          { key: 'home', main: 'https://example.com{/tail*}' },
+        ],
+        { isFallThrough: true, lenient: { trailingSlash: true } },
+      )
+
+      it('should read a URL with the other slash by an earlier row before a later exact row', () => {
+        const value = 'https://example.com/newest/'
+        const expected = 'newest'
+        const match = slashPages.readUrl(value)
+
+        expect(match?.key).toBe(expected)
+      })
+
+      it('should mark a URL an earlier row reads with the other slash as lenient', () => {
+        const value = 'https://example.com/newest/'
+        const match = slashPages.readUrl(value)
+
+        expect(match?.isLenientMatch).toBe(true)
+      })
+
+      it('should mark a URL an earlier row reads with its own slash as exact', () => {
+        const value = 'https://example.com/newest'
+        const match = slashPages.readUrl(value)
+
+        expect(match?.isExactMatch).toBe(true)
+      })
+    })
+
     it('should read 300 rows that all refuse a value within a second', () => {
       const rows = Array.from({ length: 300 }, (_, index) => {
         return { key: 'item', main: `https://example.com/{username}?id${index}={id}` }

@@ -2080,7 +2080,12 @@ const createTable = <const Row extends UrlRow>({
       }
 
       const templateUrl = toTemplateUrl(template, tableUrl)
-      const read = template.readParams(templateUrl, isWwwOptional, isSlashLoose, origin)
+      const spelledRead = template.readParams(templateUrl, isWwwOptional, false, origin)
+      let read = spelledRead
+
+      if (!read && isSlashLoose) {
+        read = template.readParams(templateUrl, isWwwOptional, true, origin)
+      }
 
       if (!read) {
         continue
@@ -2125,7 +2130,7 @@ const createTable = <const Row extends UrlRow>({
           lowercaseNames,
           tableUrl: templateUrl,
           isWwwOptional,
-          isMarkNeeded: isPipeRead || read.isCaseBlind,
+          isMarkNeeded: isPipeRead || read.isCaseBlind || !spelledRead,
         }
       }
 
@@ -2176,12 +2181,17 @@ const createTable = <const Row extends UrlRow>({
   const hasSlashMark = compiled.some((template) => template.isSlashFree)
 
   // A URL with the slash a template writes reads by that template, so the trailing slash mark
-  // reads one with the other slash only where no template takes it as written.
+  // reads one with the other slash only where no template takes it as written. Under
+  // `isFallThrough` the order written wins, so each template reads the other slash in its turn.
   const findSpelledTemplate = (
     tableUrl: TableUrl,
     isWwwOptional: boolean,
     origin?: ReadOrigin,
   ): TakenTemplate | undefined => {
+    if (options.isFallThrough) {
+      return findTemplate(tableUrl, isWwwOptional, hasSlashMark, origin)
+    }
+
     const found = findTemplate(tableUrl, isWwwOptional, false, origin)
 
     if (found?.params || !hasSlashMark) {
@@ -2190,7 +2200,7 @@ const createTable = <const Row extends UrlRow>({
 
     const loose = findTemplate(tableUrl, isWwwOptional, true, origin)
 
-    return loose?.params ? { ...loose, isMarkNeeded: true } : (found ?? loose)
+    return loose?.params ? loose : (found ?? loose)
   }
 
   const readTableTemplate = (
