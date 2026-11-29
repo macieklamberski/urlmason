@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import {
   decodePercent,
   endsWithAnyOf,
@@ -10028,6 +10028,129 @@ describe('defineTable', () => {
           },
         ])
       }
+
+      expect(throwing).not.toThrow()
+    })
+  })
+
+  describe('with a check that hides a row of another shape', () => {
+    const trackRows: Array<UrlRow> = [
+      { key: 'track', main: 'https://example.com/track/{id}/{+target}' },
+      {
+        key: 'direct',
+        main: 'https://example.com/track/{+target}',
+        checks: { target: sourceRegex },
+      },
+    ]
+    const trackOptions: UrlTableOptions = { checks: { id: digitsRegex } }
+
+    afterEach(() => {
+      mock.restore()
+    })
+
+    it('should warn with both rows and a URL the check refuses', () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      const expected = [
+        [
+          'The track row reads https://example.com/track/https://example.com/a/b as https://example.com/track/{id}/{+target} and its check refuses it, so the direct row, which reads it as https://example.com/track/{+target}, is never tried. isFallThrough passes a URL a check refuses on to rows of another shape',
+        ],
+      ]
+
+      defineTable(trackRows, trackOptions)
+
+      expect(warn.mock.calls).toEqual(expected)
+    })
+
+    it('should warn once for a pair of rows on several hosts', () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      const value: Array<UrlRow> = [
+        {
+          key: 'track',
+          main: 'https://example.com/track/{id}/{+target}',
+          aliases: ['https://example.org/track/{id}/{+target}'],
+        },
+        {
+          key: 'direct',
+          main: 'https://example.com/track/{+target}',
+          aliases: ['https://example.org/track/{+target}'],
+          checks: { target: sourceRegex },
+        },
+      ]
+      const expected = 1
+
+      defineTable(value, trackOptions)
+
+      expect(warn.mock.calls.length).toBe(expected)
+    })
+
+    it('should warn for rows with a base on the hosts of the table', () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      const value: Array<UrlRow> = [
+        { key: 'track', main: '{scheme}://{host}{/base*}/track/{id}/{+target}' },
+        {
+          key: 'direct',
+          main: '{scheme}://{host}{/base*}/track/{+target}',
+          checks: { target: sourceRegex },
+        },
+      ]
+      const options: UrlTableOptions = { ...trackOptions, hosts: { exact: ['example.com'] } }
+      const expected = 1
+
+      defineTable(value, options)
+
+      expect(warn.mock.calls.length).toBe(expected)
+    })
+
+    it('should warn for rows on a tenant domain', () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      const value: Array<UrlRow> = [
+        { key: 'track', main: 'https://{user}.{domain}/track/{id}/{+target}' },
+        {
+          key: 'direct',
+          main: 'https://{user}.{domain}/track/{+target}',
+          checks: { target: sourceRegex },
+        },
+      ]
+      const options: UrlTableOptions = { ...trackOptions, hosts: { tenant: ['example.com'] } }
+      const expected = 1
+
+      defineTable(value, options)
+
+      expect(warn.mock.calls.length).toBe(expected)
+    })
+
+    it('should not warn under isFallThrough', () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      const options: UrlTableOptions = { ...trackOptions, isFallThrough: true }
+
+      defineTable(trackRows, options)
+
+      expect(warn.mock.calls).toEqual([])
+    })
+
+    it('should not warn where no row of another shape reads a URL a check refuses', () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      const value: Array<UrlRow> = [
+        { key: 'item', main: 'https://example.com/{id}' },
+        { key: 'feed', main: 'https://example.com/{id}/feed' },
+      ]
+
+      defineTable(value, trackOptions)
+
+      expect(warn.mock.calls).toEqual([])
+    })
+
+    it('should define a table whose check throws on a sample value', () => {
+      const value: Array<UrlRow> = [
+        {
+          key: 'feed',
+          main: 'https://example.com/feeds/{id}{?page}',
+          // @ts-expect-error: A value the URL leaves out is undefined.
+          checks: { id: (_id, values) => values.page.length > 0 },
+        },
+        { key: 'feeds', main: 'https://example.com/feeds' },
+      ]
+      const throwing = () => defineTable(value)
 
       expect(throwing).not.toThrow()
     })

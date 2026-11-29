@@ -346,7 +346,7 @@ const table = defineTable(rows, {
 })
 ```
 
-`isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair. `isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. Without it, a URL a check refuses goes on only to rows of the same shape.
+`isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair. `isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. Without it, a URL a check refuses goes on only to rows of the same shape, and `defineTable` warns where that hides a row: it builds a URL from sample values for each template, and where a row's check refuses it and a row of another shape would read it, `console.warn` names both rows and the URL.
 
 A row holds its `key`, its `main` URL and its `aliases`. `isBuildOnly` marks a row the table builds and never reads, and a row's own `checks` sit beside the table's. `variant` tells a row from another of its key with the same placeholders, as the RSS and the Atom feed of one blog, and a build picks it through `select`, as `(row) => row.variant === 'rss'`. A row may carry fields of its own, such as a `format`, which `select` and a read's `row` see. `table.rows` holds a copy of each row, for code that walks a whole table.
 
