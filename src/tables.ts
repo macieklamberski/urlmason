@@ -125,7 +125,7 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     ) => Array<[name: string, value: string]> | undefined
     // The host and path a URL the template takes matches, as given and with an optional `www`.
     asGivenRegex: RegExp
-    optionalWwwRegex: RegExp
+    optionalWwwRegex: Lazy<RegExp>
     hostHint?: HostHint
     // The values of a URL the template takes, read as given or with an optional `www`, and with the
     // other trailing slash where its mark covers the template. A row read on the stand-in host gets
@@ -317,6 +317,12 @@ type HostPathRegexOptions = {
   pathPattern: string
   flags: string
   isAnyHost?: boolean
+}
+
+// A value built on its first use.
+type Lazy<Value> = {
+  build: () => Value
+  value: Value | undefined
 }
 
 type TableInput<Row> = {
@@ -565,8 +571,18 @@ const toTemplateUrl = (template: RowTemplate, tableUrl: TableUrl): TableUrl => {
   return { ...tableUrl, ...tableUrl.written }
 }
 
+const getLazy = <Value>(lazy: Lazy<Value>): Value => {
+  if (lazy.value === undefined) {
+    lazy.value = lazy.build()
+  }
+
+  return lazy.value
+}
+
 // Whether a pattern takes the host and path of a URL as some template reads them.
-const isHostPathTaken = (regex: RegExp, tableUrl: TableUrl): boolean => {
+const isHostPathTaken = (lazy: Lazy<RegExp>, tableUrl: TableUrl): boolean => {
+  const regex = getLazy(lazy)
+
   return [tableUrl, tableUrl.written].some(
     (form) => form !== undefined && regex.test(form.hostPath),
   )
@@ -894,7 +910,10 @@ const compileRowTemplate = ({
   }
   const compileOptions = { splitPatterns, writtenSplitPatterns, lenient, isFlagValueChecked }
   const compiled: CompiledTemplate = compileTemplate({ parsed, ...compileOptions })
-  const builtCompiled = hasBase ? compileTemplate({ parsed: built, ...compileOptions }) : compiled
+  const builtCompiled: Lazy<CompiledTemplate> = {
+    build: () => compileTemplate({ parsed: built, ...compileOptions }),
+    value: hasBase ? undefined : compiled,
+  }
   const ownParams = compiled.params
   const { getCaptured } = compiled
   const toRefusal = (listParams: Record<string, UrlValue>): BuiltUrl['refusal'] => {
@@ -991,13 +1010,26 @@ const compileRowTemplate = ({
   // A reserved value is read from where its match sits in the URL.
   const readFlags = reservedNames.length > 0 ? 'di' : 'i'
   const readOptions = { pathPattern: readPathSource, flags: readFlags }
+  // Compiled now, so a host entry or a check that breaks the pattern throws from `defineTable`.
   const asGivenRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false })
-  const optionalWwwRegex = toHostPathRegex({ ...readOptions, isWwwOptional: true })
-  const builtRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true })
+  const optionalWwwRegex: Lazy<RegExp> = {
+    build: () => toHostPathRegex({ ...readOptions, isWwwOptional: true }),
+    value: undefined,
+  }
+  const builtRegex: Lazy<RegExp> = {
+    build: () => toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true }),
+    value: undefined,
+  }
   // Matched on the path as given, with the indices a value case mark lowercases.
   const rawOptions = { pathPattern: rawPathSource, flags: 'd' }
-  const rawAsGivenRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: false })
-  const rawOptionalWwwRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: true })
+  const rawAsGivenRegex: Lazy<RegExp> = {
+    build: () => toHostPathRegex({ ...rawOptions, isWwwOptional: false }),
+    value: undefined,
+  }
+  const rawOptionalWwwRegex: Lazy<RegExp> = {
+    build: () => toHostPathRegex({ ...rawOptions, isWwwOptional: true }),
+    value: undefined,
+  }
   // A path that ends open takes any slash behind it, and an empty path is the root a URL always
   // has.
   const hasSlash = path && !isOpenEnded ? path.endsWith('/') : undefined
@@ -1302,7 +1334,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const regex = isWwwOptional ? optionalWwwRegex : asGivenRegex
+    const regex = isWwwOptional ? getLazy(optionalWwwRegex) : asGivenRegex
 
     return readMatch(tableUrl, regex, true, toOriginValues(origin))
   }
@@ -1376,7 +1408,7 @@ const compileRowTemplate = ({
     const toRawRegex = (rawRegex: RegExp): RegExp => {
       return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
     }
-    const regex = toRawRegex(isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex)
+    const regex = toRawRegex(getLazy(isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex))
     const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
     const match = regex.exec(`${url.hostname}${pathname}`)
     const rawParams: RawParams = {}
@@ -1715,7 +1747,7 @@ const compileRowTemplate = ({
       return { refusal: 'table' }
     }
 
-    const values = builtCompiled.getValues(params)
+    const values = getLazy(builtCompiled).getValues(params)
 
     if (!values) {
       return {}
@@ -1741,13 +1773,13 @@ const compileRowTemplate = ({
       values[name] = lowercaseValues[toBareName(name)]
     }
 
-    const url = builtCompiled.fill(values, encoding)
+    const url = getLazy(builtCompiled).fill(values, encoding)
     // A base is read apart from the rest of the URL, as a read under a base takes it.
     const ownUrl = hasBase ? compiled.fill(values, encoding) : url
     const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
     const tableUrl = parsedUrl && toTableUrl(parsedUrl, parsedUrl.pathname)
     const base = hasBase ? { base: values['base*'] } : undefined
-    const writtenParams = tableUrl && readMatch(tableUrl, builtRegex, false, base)?.values
+    const writtenParams = tableUrl && readMatch(tableUrl, getLazy(builtRegex), false, base)?.values
 
     // A value that moves or breaks the URL builds none, as one a check refuses.
     if (!url || !writtenParams) {
@@ -1843,9 +1875,9 @@ const compileRowTemplate = ({
     orderPairs: compiled.orderPairs,
     getUrl,
     fillUrl: (params) => {
-      const values = builtCompiled.getValues(params)
+      const values = getLazy(builtCompiled).getValues(params)
 
-      return values && builtCompiled.fill(values)
+      return values && getLazy(builtCompiled).fill(values)
     },
   }
 }
@@ -1965,8 +1997,14 @@ const createTable = <const Row extends UrlRow>({
     return hostSuffixes.some((suffix) => hostname.endsWith(suffix))
   }
   // A URL whose host and path no template takes is none of the rows, whatever its query.
-  const asGivenRegex = joinRegexes(claimed.map((candidate) => candidate.asGivenRegex))
-  const optionalWwwRegex = joinRegexes(claimed.map((candidate) => candidate.optionalWwwRegex))
+  const asGivenRegex: Lazy<RegExp> = {
+    build: () => joinRegexes(claimed.map((candidate) => candidate.asGivenRegex)),
+    value: undefined,
+  }
+  const optionalWwwRegex: Lazy<RegExp> = {
+    build: () => joinRegexes(claimed.map((candidate) => getLazy(candidate.optionalWwwRegex))),
+    value: undefined,
+  }
 
   // The templates of the key's rows in the order written, each row's main URL before its aliases.
   const getRowTemplates = (key: string, select?: Select): Array<Array<RowTemplate>> => {
@@ -2062,7 +2100,9 @@ const createTable = <const Row extends UrlRow>({
   ): Array<string> => {
     return fixedQueryTemplates
       .filter((candidate) => {
-        return (isWwwOptional ? candidate.optionalWwwRegex : candidate.asGivenRegex).test(hostPath)
+        const regex = isWwwOptional ? getLazy(candidate.optionalWwwRegex) : candidate.asGivenRegex
+
+        return regex.test(hostPath)
       })
       .flatMap((candidate) => candidate.fixedQuery)
       .filter(([name, value]) => {
