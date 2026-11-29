@@ -9,7 +9,7 @@ import {
   toAsciiHost,
   toSlotText,
 } from './templates.js'
-import type { UrlMap } from './types.js'
+import type { UrlMap, UrlValues } from './types.js'
 
 // Query continuation needs a query in front of it, and names no placeholder of the template.
 const misplacedQueryTemplates: Array<string> = [
@@ -33,6 +33,233 @@ const refusedFragmentTemplates: Array<string> = [
   'https://example.com/{#section}/feed',
   'https://example.com/{name}#{+name}',
 ]
+
+// Each part of a template outside the folder and the tail names neither keyword.
+const misplacedKeywordTemplates: Array<string> = [
+  '{tail}://example.com/feed',
+  'https://{tail}.example.com/feed',
+  'https://example.com/feed?page={tail}',
+  'https://example.com/feed{?page,base}',
+  'https://example.com/feed#{base}',
+]
+
+const prefixedSchemeTemplates: Array<string> = [
+  ' https://example.com/feed',
+  'xhttps://example.com/feed',
+]
+
+type ReadCase = {
+  main: string
+  value: string
+  expected: Record<string, string | Array<string>>
+}
+
+type UrlCase = {
+  main: string
+  value: string
+}
+
+// A value alone in its part is read past the length a part of several values is cut at.
+const longLoneValueCases: Array<UrlCase> = [
+  {
+    main: 'https://example.com/go/{+url}',
+    value: `https://example.com/go/https://example.org/${'a/'.repeat(600)}feed`,
+  },
+  {
+    main: 'https://example.com/search?url={url}',
+    value: `https://example.com/search?url=${'a'.repeat(1200)}`,
+  },
+  {
+    main: 'https://example.com/page{#rest}',
+    value: `https://example.com/page#${'a'.repeat(1200)}`,
+  },
+  {
+    main: 'https://example.com/x/{c}/{a}-{b}',
+    value: `https://example.com/x/${'c'.repeat(1200)}/1-2`,
+  },
+  {
+    main: 'https://example.com/x/{a}-{b}/{c}',
+    value: `https://example.com/x/1-2/${'c'.repeat(1200)}`,
+  },
+]
+
+// A part of several values is cut at its decoded length, so its escapes run past it as written.
+const longWrittenCases: Array<UrlCase> = [
+  {
+    main: 'https://example.com/search?q={a}-{b}',
+    value: `https://example.com/search?q=${'%C3%A9'.repeat(400)}-x`,
+  },
+  {
+    main: 'https://example.com/page?{a}-{b}',
+    value: `https://example.com/page?${'%C3%A9'.repeat(400)}-x`,
+  },
+  {
+    main: 'https://example.com/x/{+a}/y/{b}',
+    value: `https://example.com/x/${'%C3%A9'.repeat(400)}/y/b`,
+  },
+  {
+    main: 'https://example.com/page#!/{+a}/x/{b}',
+    value: `https://example.com/page#!/${'%C3%A9'.repeat(400)}/x/b`,
+  },
+]
+
+const splitReadCases: Array<ReadCase> = [
+  {
+    main: 'https://example.com/search?q=pre{term}',
+    value: 'https://example.com/search?q=preprefix',
+    expected: { term: 'prefix' },
+  },
+  {
+    main: 'https://example.com/v{major}.{minor}',
+    value: 'https://example.com/v1.2',
+    expected: { major: '1', minor: '2' },
+  },
+  {
+    main: 'https://example.com/proxy/{+url}',
+    value: 'https://example.com/PROXY/https://example.org/feed',
+    expected: { url: 'https://example.org/feed' },
+  },
+  {
+    main: 'https://example.com{/path*}/{year}-{month}.xml',
+    value: 'https://example.com/news/local/2024-05.xml',
+    expected: { path: ['news', 'local'], year: '2024', month: '05' },
+  },
+  {
+    main: 'https://example.com/go/{+url}/{year}-{month}.xml',
+    value: 'https://example.com/go/news/local/2024-05.xml',
+    expected: { url: 'news/local', year: '2024', month: '05' },
+  },
+  {
+    main: 'https://example.com/{year}-{month}+feed',
+    value: 'https://example.com/2024-05+feed',
+    expected: { year: '2024', month: '05' },
+  },
+]
+
+const unsplitReadCases: Array<UrlCase> = [
+  {
+    main: 'https://example.com/search?q=pre{term}',
+    value: 'https://example.com/search?q=pre',
+  },
+  {
+    main: 'https://example.com/v.{major}-{minor}',
+    value: 'https://example.com/vX1-2',
+  },
+  {
+    main: 'https://example.com/page#!/{+a}/x/{b}',
+    value: `https://example.com/page#!/${'a'.repeat(600)}/x/${'b'.repeat(600)}`,
+  },
+]
+
+type BuildCase = {
+  main: string
+  value: UrlValues
+  expected: string
+}
+
+// Each value and each piece of fixed text as a URL writes it.
+const encodedBuildCases: Array<BuildCase> = [
+  {
+    main: 'https://example.com/p/{id}',
+    value: { id: '😀' },
+    expected: 'https://example.com/p/%F0%9F%98%80',
+  },
+  {
+    main: 'https://example.com/p/{id}',
+    value: { id: 'caf%c3%a9' },
+    expected: 'https://example.com/p/caf%C3%A9',
+  },
+  {
+    main: 'https://{host}',
+    value: { host: 'example.com' },
+    expected: 'https://example.com',
+  },
+  {
+    main: 'https://example.com/page#!/vidéo/{id}',
+    value: { id: '5' },
+    expected: 'https://example.com/page#!/vid%C3%A9o/5',
+  },
+  {
+    main: 'https://example.com/page?café{id}',
+    value: { id: '5' },
+    expected: 'https://example.com/page?caf%C3%A95',
+  },
+  {
+    main: 'https://example.com/search?q=café-{term}',
+    value: { term: '1' },
+    expected: 'https://example.com/search?q=caf%C3%A9-1',
+  },
+  {
+    main: 'https://example.com/feed{?query*}',
+    value: { query: { 'a=b=c': '1' } },
+    expected: 'https://example.com/feed?a%3Db%3Dc=1',
+  },
+  {
+    main: 'https://example.com/go/{+url}',
+    value: { url: 'feed?next=/../x' },
+    expected: 'https://example.com/go/feed?next=/../x',
+  },
+]
+
+const strictBuildCases: Array<BuildCase> = [
+  {
+    main: 'https://example.com/feed{?query*}',
+    value: { query: { 'a!b': 'x' } },
+    expected: 'https://example.com/feed?a%21b=x',
+  },
+  {
+    main: 'https://example.com/page?article{id}',
+    value: { id: 'a!b' },
+    expected: 'https://example.com/page?articlea%21b',
+  },
+]
+
+// An escape is decoded once, and one that opens no character of its own stays as written.
+const decodedReadCases: Array<ReadCase> = [
+  {
+    main: 'https://example.com/search?q={term}',
+    value: 'https://example.com/search?q=%2541',
+    expected: { term: '%41' },
+  },
+  {
+    main: 'https://example.com/p/{id}',
+    value: 'https://example.com/p/a%252Fb',
+    expected: { id: 'a%2Fb' },
+  },
+  {
+    main: 'https://example.com/{+url}.rss',
+    value: 'https://example.com/%E0%A4%85.rss',
+    expected: { url: '%E0%A4%85' },
+  },
+  {
+    main: 'https://example.com/{+url}.rss',
+    value: 'https://example.com/%F0%9F%98%80.rss',
+    expected: { url: '%F0%9F%98%80' },
+  },
+  {
+    main: 'https://example.com/{+url}A.rss',
+    value: 'https://example.com/%EF%BF%BDA.rss',
+    expected: { url: '%EF%BF%BD' },
+  },
+  {
+    main: 'https://example.com/{+url}AB.rss',
+    value: 'https://example.com/%E0%41%42.rss',
+    expected: { url: '%E0' },
+  },
+  {
+    main: 'https://example.com/page#!/video/{id}',
+    value: 'https://example.com/page#!/video/100%25',
+    expected: { id: '100%' },
+  },
+]
+
+const exampleHostRegex = /^example\.com$/
+const wordRegex = /^[\w-]+$/
+
+const fiveValueSegments = defineTable(
+  [{ key: 'feed', main: 'https://example.com/x/{a}-{b}-{c}-{d}-{e}.xml' }],
+  { checks: { a: wordRegex, b: wordRegex, c: wordRegex, d: wordRegex, e: wordRegex } },
+)
 
 describe('parseTemplate', () => {
   it('should read a list behind its slash', () => {
@@ -332,6 +559,28 @@ describe('parseTemplate', () => {
     expect(throwing).toThrow(`Not a URL template: ${value}`)
   })
 
+  it.each(misplacedKeywordTemplates)('should throw for a keyword in %s', (value) => {
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).toThrow('but base is only {/base*} right behind the host and tail only')
+  })
+
+  it.each(prefixedSchemeTemplates)(
+    'should throw for text in front of the scheme of %p',
+    (value) => {
+      const throwing = () => parseTemplate(value)
+
+      expect(throwing).toThrow(`Not a URL template: ${value}`)
+    },
+  )
+
+  it('should read the fragment from the first hash', () => {
+    const value = 'https://example.com/a#b#c'
+    const expected = 'b#c'
+
+    expect(parseTemplate(value).fragment).toBe(expected)
+  })
+
   it('should throw for a base behind a fixed host', () => {
     const value = 'https://example.com{/base*}/feed.php'
     const throwing = () => parseTemplate(value)
@@ -479,6 +728,28 @@ describe('build with a URI Template', () => {
 
     // @ts-expect-error: This is for testing purposes.
     expect(table.buildUrl('items', value)).toBe(expected)
+  })
+
+  it.each(encodedBuildCases)('should build $expected', ({ main, value, expected }) => {
+    const table = defineTable([{ key: 'feed', main }])
+
+    expect(table.buildUrl('feed', value)).toBe(expected)
+  })
+
+  it.each(strictBuildCases)('should build $expected strictly', ({ main, value, expected }) => {
+    const table = defineTable([{ key: 'feed', main }])
+
+    expect(table.buildUrl('feed', value, { encoding: 'strict' })).toBe(expected)
+  })
+
+  it('should escape every semicolon of a value under the semicolon mark', () => {
+    const table = defineTable([{ key: 'search', main: 'https://example.com/search?q={term}' }], {
+      lenient: { semicolon: true },
+    })
+    const value = { term: 'a;b;c' }
+    const expected = 'https://example.com/search?q=a%3Bb%3Bc'
+
+    expect(table.buildUrl('search', value)).toBe(expected)
   })
 })
 
@@ -752,6 +1023,92 @@ describe('read with a URI Template', () => {
     const value = 'https://example.com/docs'
 
     expect(table.readUrl(value)).toBeUndefined()
+  })
+
+  it.each(longLoneValueCases)(
+    'should read a lone value past 1,000 characters of $main',
+    ({ main, value }) => {
+      const table = defineTable([{ key: 'feed', main }])
+      const expected = 'feed'
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    },
+  )
+
+  it.each(longWrittenCases)(
+    'should read escapes past 1,000 characters of $main as written',
+    ({ main, value }) => {
+      const table = defineTable([{ key: 'feed', main }])
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    },
+  )
+
+  it('should keep the query of a URL out of a reserved value in front of a fixed query', () => {
+    const table = defineTable([{ key: 'proxy', main: 'https://example.com/p/{+url}?x=1' }])
+    const value = 'https://example.com/p/a?x=1&y=2'
+    const expected = { url: 'a' }
+    const match = table.readUrl(value)
+
+    expect(match?.values).toEqual(expected)
+  })
+
+  it.each(decodedReadCases)('should read $value decoded once', ({ main, value, expected }) => {
+    const table = defineTable([{ key: 'feed', main }])
+    const match = table.readUrl(value)
+
+    expect(match?.values).toEqual(expected)
+  })
+
+  it.each(splitReadCases)('should read $value as $main splits it', ({ main, value, expected }) => {
+    const table = defineTable([{ key: 'feed', main }])
+    const match = table.readUrl(value)
+
+    expect(match?.values).toEqual(expected)
+  })
+
+  it.each(unsplitReadCases)('should read nothing from a URL $main refuses', ({ main, value }) => {
+    const table = defineTable([{ key: 'feed', main }])
+
+    expect(table.readUrl(value)).toBeUndefined()
+  })
+
+  it('should read a fixed escape behind two values as written', () => {
+    const table = defineTable([{ key: 'feed', main: 'https://example.com/{a}/{b}/café' }])
+    const value = 'https://example.com/1/2/caf%C3%A9'
+    const match = table.readUrl(value)
+
+    expect(match?.isExactMatch).toBe(true)
+  })
+
+  it('should read the root of a site with no path as written', () => {
+    const table = defineTable([{ key: 'site', main: 'https://{host}' }], {
+      hosts: { exact: [exampleHostRegex] },
+    })
+    const value = 'https://example.com/'
+    const match = table.readUrl(value)
+
+    expect(match?.isExactMatch).toBe(true)
+  })
+
+  it('should refuse a segment of five values that lacks its ending within a second', () => {
+    const value = `https://example.com/x/${'x-'.repeat(200)}x.xm`
+    const startedAt = performance.now()
+
+    fiveValueSegments.readUrl(value)
+
+    expect(performance.now() - startedAt).toBeLessThan(1000)
+  })
+
+  it('should read a segment of five values with its ending escaped within a second', () => {
+    const value = `https://example.com/x/${'x-'.repeat(200)}x.%78ml`
+    const startedAt = performance.now()
+
+    fiveValueSegments.readUrl(value)
+
+    expect(performance.now() - startedAt).toBeLessThan(1000)
   })
 })
 

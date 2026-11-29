@@ -41,7 +41,12 @@ const backreferenceRegex = /^(\w)\1$/
 const statefulChecks: Array<RegExp> = [/^\d+$/g, /^\d+$/y]
 const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/]
 const splitCheckNames: Array<string> = ['options', 'url']
-const groupPatterns: Array<RegExp> = [/^(\w)\1$/, /^(?<letter>\w)\k<letter>$/, /^(?<year>\d{4})$/]
+const groupPatterns: Array<RegExp> = [
+  /^(\w)\1$/,
+  /^(\w)(\w)\2$/,
+  /^(?<letter>\w)\k<letter>$/,
+  /^(?<year>\d{4})$/,
+]
 const plainGroupPatterns: Array<RegExp> = [/^(\d+)-(\w+)$/, /^(?=\d)\w+$/, /^(?<=a)\w+$/, /^\\1$/]
 const misplacedKeywords: Array<string> = [
   'https://example.com/{tail}/feed',
@@ -164,6 +169,46 @@ describe('validateExpressions', () => {
       expected:
         'The template https://example.com/search{?query*,page} writes {?query*,page}, an operator or modifier no template takes',
     },
+    {
+      value: 'https://example.com/feed{/*}',
+      expected:
+        'The template https://example.com/feed{/*} writes {/*}, an operator or modifier no template takes',
+    },
+    {
+      value: 'https://example.com/feed{?}',
+      expected:
+        'The template https://example.com/feed{?} writes {?}, an operator or modifier no template takes',
+    },
+    {
+      value: 'https://example.com/feed{&}',
+      expected:
+        'The template https://example.com/feed{&} writes {&}, an operator or modifier no template takes',
+    },
+    {
+      value: 'https://example.com/{a+b}',
+      expected:
+        'The template https://example.com/{a+b} writes {a+b}, an operator or modifier no template takes',
+    },
+    {
+      value: 'https://example.com/{+}',
+      expected:
+        'The template https://example.com/{+} writes {+}, an operator or modifier no template takes',
+    },
+    {
+      value: 'https://example.com/feed{#}',
+      expected:
+        'The template https://example.com/feed{#} writes {#}, an operator or modifier no template takes',
+    },
+    {
+      value: 'https://example.com/{a#b}',
+      expected:
+        'The template https://example.com/{a#b} writes {a#b}, an operator or modifier no template takes',
+    },
+    {
+      value: 'https://{labels*}.example.com/feed',
+      expected:
+        'The template https://{labels*}.example.com/feed writes {labels*}, an operator or modifier no template takes',
+    },
   ]
 
   it.each(refusedTemplates)('should throw for $value', ({ value, expected }) => {
@@ -205,6 +250,10 @@ describe('validateAdjacentValues', () => {
     {
       value: 'https://example.com/{+path}{format}/feed',
       expected: '{+path}{format}',
+    },
+    {
+      value: 'https://example.com/{+path}{/tags*}',
+      expected: '{+path}{/tags*}',
     },
     {
       value: 'https://example.com{/sections*}{/tags*}',
@@ -289,6 +338,13 @@ describe('validateHostText', () => {
 })
 
 describe('validateHostLabels', () => {
+  it('should take a fixed label outside ASCII', () => {
+    const value = 'https://bücher.example/feed'
+    const throwing = () => validateHostLabels(value, 'bücher.example')
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should throw for a label with a value and text outside ASCII', () => {
     const value = 'https://{blog}-bücher.example/feed'
     const throwing = () => validateHostLabels(value, '{blog}-bücher.example')
@@ -425,6 +481,14 @@ describe('validateFragment', () => {
 })
 
 describe('validateTemplateMatch', () => {
+  it('should throw for optional names behind a query in front of the end', () => {
+    const value = 'https://example.com/feed?alt=rss{&page}/more'
+    const match = wholeTextRegex.exec(value)
+    const throwing = () => validateTemplateMatch(value, value, match)
+
+    expect(throwing).toThrow(`Not a URL template: ${value}`)
+  })
+
   it('should throw for a template its pattern does not match', () => {
     const value = 'example.com/feed'
     const throwing = () => validateTemplateMatch(value, value, null)
@@ -450,6 +514,19 @@ describe('validateTemplateMatch', () => {
 })
 
 describe('validateReservedPlacement', () => {
+  it('should take a list in the path beside a reserved value in the fragment', () => {
+    const value: ReservedPlacement = {
+      template: 'https://example.com/x{/path*}#!/{+rest}',
+      base: 'https://example.com/x{/path*}',
+      ownText: 'httpsexample.com',
+      reservedNames: [],
+      besideNames: [],
+    }
+    const throwing = () => validateReservedPlacement(value)
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should throw for a reserved value in the host', () => {
     const value: ReservedPlacement = {
       template: 'https://{+host}/feed',
@@ -672,6 +749,20 @@ describe('validateReservedNames', () => {
 })
 
 describe('validatePrototypeNames', () => {
+  it('should throw for a reserved value named as a member of every object', () => {
+    const value: TemplateNames = {
+      template: 'https://example.com/go/{+constructor}',
+      queryValueNames: [],
+      placeholderNames: [],
+      reservedNames: ['constructor'],
+    }
+    const throwing = () => validatePrototypeNames(value)
+
+    expect(throwing).toThrow(
+      'The template https://example.com/go/{+constructor} writes constructor, a name every object already holds',
+    )
+  })
+
   it('should throw for a placeholder named as a member of every object', () => {
     const value: TemplateNames = {
       template: 'https://example.com/u/{constructor}',
@@ -837,6 +928,13 @@ describe('validateListSplit', () => {
 describe('validateEntityNames', () => {
   const parsed = parseTemplate('https://example.com/feed?alt=rss&amp;page=1')
 
+  it('should take names under the mark that start with no `amp;`', () => {
+    const value = parseTemplate('https://example.com/feed?alt=rss')
+    const throwing = () => validateEntityNames('feed', value, true)
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should throw for a name that starts with `amp;` under the mark', () => {
     const throwing = () => validateEntityNames('feed', parsed, true)
 
@@ -898,6 +996,13 @@ describe('validateTenantHost', () => {
 })
 
 describe('validateOpenTail', () => {
+  it('should take a list in a template with no open tail', () => {
+    const value = parseTemplate('https://example.com{/path*}/feed')
+    const throwing = () => validateOpenTail('feed', value)
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should throw for an open tail behind a list', () => {
     const value = parseTemplate('https://example.com{/path*}/feed{/tail*}')
     const throwing = () => validateOpenTail('feed', value)
@@ -916,6 +1021,13 @@ describe('validateOpenTail', () => {
 })
 
 describe('validateCaseMark', () => {
+  it('should take a marked value beside one list', () => {
+    const value = parseTemplate('https://example.com{/path*}/{id}')
+    const throwing = () => validateCaseMark('feed', value, { case: ['id'] })
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should throw for a marked value that shares a segment', () => {
     const value = parseTemplate('https://example.com/{user}-{lang}/feed')
     const throwing = () => validateCaseMark('feed', value, { case: ['lang'] })

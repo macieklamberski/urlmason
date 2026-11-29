@@ -130,11 +130,12 @@ describe('RFC 6570 test suite', () => {
     expect(throwing).toThrow()
   })
 
-  it.each(hyphenFailures)('should build %s, whose name holds a hyphen', (name) => {
-    const value = failures[name]
-    const built = buildCase(value)
+  it('should build Failure Tests: /sparql{?query,default-graph-uri}, whose name holds a hyphen', () => {
+    const value = failures['Failure Tests: /sparql{?query,default-graph-uri}']
+    const expected =
+      'https://example.com//sparql?query=PREFIX%20dc%3A%20%3Chttp%3A%2F%2Fpurl.org%2Fdc%2Felements%2F1.1%2F%3E%20SELECT%20%3Fbook%20%3Fwho%20WHERE%20%7B%20%3Fbook%20dc%3Acreator%20%3Fwho%20%7D&default-graph-uri=http%3A%2F%2Fwww.example%2Fbook%2F,http%3A%2F%2Fwww.example%2Fpapers%2F'
 
-    expect(built).toBeDefined()
+    expect(buildCase(value)).toBe(expected)
   })
 
   it.each(Object.keys(failures).filter((name) => !hyphenFailures.includes(name)))(
