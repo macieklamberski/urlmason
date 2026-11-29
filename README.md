@@ -271,7 +271,7 @@ pages.readUrl('https://example.com/login')
 // undefined
 ```
 
-A list that only says yes or no to a value belongs here, in the table. A list that changes the URL, as a map from one name to another, stays in the code that calls the table. A row can add its own `checks` beside the table's, and a function there also gets the row's other values, as `(date, { host }) => …`. A value the URL or the build leaves out, such as an optional query name, is missing there. A row check or a case mark that names a value none of the templates writes throws when the table is defined, while the table's checks may name more, so one set of checks can serve several tables. A pattern throws unless it's anchored at both ends with no `g` or `y` flag, and so does one with a backreference or a named group, since it is joined with the table's other patterns.
+A list that only says yes or no to a value belongs here, in the table. A list that changes the URL, as a map from one name to another, stays in the code that calls the table. A row can add its own `checks` beside the table's, and a function there also gets the row's other values, as `(date, { host }) => …`. A value the URL or the build leaves out, such as an optional query name, is missing there. A row check or a value case mark that names a value none of the templates writes throws when the table is defined, while the table's checks may name more, so one set of checks can serve several tables. A pattern throws unless it's anchored at both ends with no `g` or `y` flag, and so does one with a backreference or a named group, since it is joined with the table's other patterns.
 
 ### Hosts
 
@@ -307,7 +307,7 @@ RFC 6570 defines how a template builds a URL. Reading one back is urlmason's own
 - A template may write a fragment, as `#!/video/{id}` or `{#x}`, and then reads only a URL that carries it. A value in it stops at a slash, as in a path, and `{+x}` and `{#x}` read as written. A template without a fragment reads a URL whatever its fragment.
 - `{?query*}` and `{&query*}` read every pair the template doesn't name into a map, a name given twice as a list of its values, so a URL read and built again keeps every pair.
 - A map that holds a name the template writes itself, or one a flag in it takes, builds no URL, since the table would read that pair into the template's own value.
-- A name holds one value, as RFC 6570 builds it. A template may write a name twice, as `/{user}/{user}`, and a URL may give a query name the template takes twice, as `?q=cats&q=cats`. Either reads only when every copy holds the same value, so `/alice/bob` and `?q=cats&q=dogs` read nothing. Copies of a name the `case` mark covers hold the same value in any letter case, so `/Alice/alice` reads `alice`. A list in place of the one value would build back as `/alice,bob/alice,bob`.
+- A name holds one value, as RFC 6570 builds it. A template may write a name twice, as `/{user}/{user}`, and a URL may give a query name the template takes twice, as `?q=cats&q=cats`. Either reads only when every copy holds the same value, so `/alice/bob` and `?q=cats&q=dogs` read nothing. Copies of a name the `valueCase` mark covers hold the same value in any letter case, so `/Alice/alice` reads `alice`. A list in place of the one value would build back as `/alice,bob/alice,bob`.
 - A value inside the name of a flag stops at a slash, as in a path, so a value with a slash builds no URL. Two flags whose names start alike each read their own pair, and a flag given twice reads as not exact.
 - Operators beyond these, such as `{.x}`, `{;x}` and `{x:3}`, are refused when a table is defined.
 
@@ -331,12 +331,12 @@ const table = defineTable(rows, {
   checks: { id: /^\d+$/, locale: (value) => value.length === 2 },
   // The spellings read beside the template's, each described below.
   lenient: {
-    case: ['user'],
+    valueCase: ['user'],
     fixedCase: true,
     trailingSlash: true,
-    semicolon: true,
+    semicolonSeparator: true,
     ampersandEntity: true,
-    escapedPipe: true,
+    pipeEscape: true,
   },
   // A rewrite keeps no query parameter the row does not name.
   isQueryKept: false,
@@ -349,24 +349,24 @@ const table = defineTable(rows, {
 
 A row holds its `key`, its `main` URL and its `aliases`. `isBuildOnly` marks a row the table builds and never reads, and a row's own `checks` sit beside the table's. `variant` tells a row from another of its key with the same placeholders, as the RSS and the Atom feed of one blog, and a build picks it through `select`, as `(row) => row.variant === 'rss'`. A row may carry fields of its own, such as a `format`, which `select` and a read's `row` see. `table.rows` holds a copy of each row, for code that walks a whole table.
 
-Each lenient mark reads another spelling of a URL as its template's. A read that needed a mark is a lenient match and never an exact one, and `getMainUrl` writes the template's spelling, or for `case` the value in lowercase:
+Each lenient mark reads another spelling of a URL as its template's. A read that needed a mark is a lenient match and never an exact one, and `getMainUrl` writes the template's spelling, or for `valueCase` the value in lowercase:
 
 - `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text or one value. Without it, `/feed/` reads only where a template or an alias writes `/feed/`.
 - `fixedCase` reads the fixed text of the templates, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, such a URL still reads, but isn't exact and gets no main URL, since a server can treat path letters as case-sensitive.
-- `case` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`.
-- `semicolon` reads `;` between query pairs as `&`.
+- `valueCase` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`.
+- `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
-- `escapedPipe` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value.
+- `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value.
 
-`trailingSlash` and `escapedPipe` also go on one row, and a row's mark wins over the table's, so `{ trailingSlash: false }` turns it off there. A mark that changes nothing, as `case` on a value already in lowercase, leaves the read exact. A `case` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query under `semicolon`, or a name `ampersandEntity` would read as another, as `amp;b`.
+`trailingSlash` and `pipeEscape` also go on one row, and a row's mark wins over the table's, so `{ trailingSlash: false }` turns it off there. A mark that changes nothing, as `valueCase` on a value already in lowercase, leaves the read exact. A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`.
 
-A `{x}` value reads `%7C` as `|`, but a `{+x}` or `{#x}` value reads as written, so `a%7Cb` and `a|b` are two values there. A strict build and a strict main URL write `|` as `%7C`, so a `{+x}` or `{#x}` value holding `|` gets neither, unless the table or the row sets `escapedPipe`. Under it a strict build writes `a|b` as `a%7Cb`, the strict main URL of `/p/a|b/feed` is `/p/a%7Cb/feed`, which reads back `a|b`, and the pretty main URL of `/p/a%7Cb/feed` is `/p/a|b/feed`, as a pretty build writes it.
+A `{x}` value reads `%7C` as `|`, but a `{+x}` or `{#x}` value reads as written, so `a%7Cb` and `a|b` are two values there. A strict build and a strict main URL write `|` as `%7C`, so a `{+x}` or `{#x}` value holding `|` gets neither, unless the table or the row sets `pipeEscape`. Under it a strict build writes `a|b` as `a%7Cb`, the strict main URL of `/p/a|b/feed` is `/p/a%7Cb/feed`, which reads back `a|b`, and the pretty main URL of `/p/a%7Cb/feed` is `/p/a|b/feed`, as a pretty build writes it.
 
 ### `table.readUrl(url, options?)`
 
 Returns the row a URL is and its values, or `undefined`. A value reads decoded, but for a `{+x}` or `{#x}` value and an escape that decodes to no character, which read as written.
 
-`isAliasMatch` says the URL matched an alias. `isExactMatch` says the URL is written as the row writes it: in the same letter case, with the same trailing slash, each own parameter once and no mark needed. A platform can answer any other spelling with another feed. A URL on `http` or `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and a read under any host or a base never is. `isLenientMatch` says a lenient mark was needed, as for `/Alice/feed/` lowercased to `alice` by the `case` mark, and such a read is never exact.
+`isAliasMatch` says the URL matched an alias. `isExactMatch` says the URL is written as the row writes it: in the same letter case, with the same trailing slash, each own parameter once and no mark needed. A platform can answer any other spelling with another feed. A URL on `http` or `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and a read under any host or a base never is. `isLenientMatch` says a lenient mark was needed, as for `/Alice/feed/` lowercased to `alice` by the `valueCase` mark, and such a read is never exact.
 
 With `{ isAnyHost: true }`, a row whose host is one placeholder reads a URL on any host, under the folder its path shows, and `{ base }` names that folder, as `'/forum'` or `['forum']`, in any letter case and with either trailing slash. The scheme and the host are read under the names the row's template gives them, so a row that writes `https` reads no scheme.
 

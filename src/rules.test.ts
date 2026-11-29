@@ -884,7 +884,7 @@ describe('validateCheckNames', () => {
     },
   ]
 
-  it('should throw for a case mark of a value no template writes', () => {
+  it('should throw for a value case mark of a value no template writes', () => {
     const value: CheckNames = {
       templates,
       rowCheckNames: [[], []],
@@ -892,7 +892,9 @@ describe('validateCheckNames', () => {
     }
     const throwing = () => validateCheckNames(value)
 
-    expect(throwing).toThrow('The case mark names locale, a value no template of the table writes')
+    expect(throwing).toThrow(
+      'The valueCase mark names locale, a value no template of the table writes',
+    )
   })
 
   it('should throw for a check of a row of a value only another row writes', () => {
@@ -906,7 +908,7 @@ describe('validateCheckNames', () => {
     expect(throwing).toThrow('The post row checks user, a value none of its templates writes')
   })
 
-  it('should take checks and a case mark of values the templates write', () => {
+  it('should take checks and a value case mark of values the templates write', () => {
     const value: CheckNames = {
       templates,
       rowCheckNames: [['slug'], ['user']],
@@ -982,11 +984,11 @@ describe('validateEntityNames', () => {
 
 describe('validateSemicolons', () => {
   it('should throw for a `;` in the query under the mark', () => {
-    const options: UrlLenient = { semicolon: true }
+    const options: UrlLenient = { semicolonSeparator: true }
     const throwing = () => validateSemicolons('feed', '?alt=rss;atom', options)
 
     expect(throwing).toThrow(
-      'The feed row writes ; in its query, which the semicolon mark reads as a separator',
+      'The feed row writes ; in its query, which semicolonSeparator reads as a separator',
     )
   })
 
@@ -1045,7 +1047,7 @@ describe('validateOpenTail', () => {
 describe('validateCaseMark', () => {
   it('should take a marked value beside one list', () => {
     const value = parseTemplate('https://example.com{/path*}/{id}')
-    const options: UrlLenient = { case: ['id'] }
+    const options: UrlLenient = { valueCase: ['id'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).not.toThrow()
@@ -1053,7 +1055,7 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares a segment', () => {
     const value = parseTemplate('https://example.com/{user}-{lang}/feed')
-    const options: UrlLenient = { case: ['lang'] }
+    const options: UrlLenient = { valueCase: ['lang'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
@@ -1063,7 +1065,7 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares a host label', () => {
     const value = parseTemplate('https://{blog}-{user}.example.com/feed')
-    const options: UrlLenient = { case: ['blog'] }
+    const options: UrlLenient = { valueCase: ['blog'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
@@ -1073,7 +1075,7 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares a fragment segment', () => {
     const value = parseTemplate('https://example.com/app#!/{user}-{lang}')
-    const options: UrlLenient = { case: ['lang'] }
+    const options: UrlLenient = { valueCase: ['lang'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
@@ -1083,7 +1085,7 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares the name of a flag', () => {
     const value = parseTemplate('https://example.com/p?{user}-{id}')
-    const options: UrlLenient = { case: ['user'] }
+    const options: UrlLenient = { valueCase: ['user'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
@@ -1093,7 +1095,7 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value that shares a query value', () => {
     const value = parseTemplate('https://example.com/range.rss?r={from}-{to}')
-    const options: UrlLenient = { case: ['to'] }
+    const options: UrlLenient = { valueCase: ['to'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
@@ -1103,7 +1105,7 @@ describe('validateCaseMark', () => {
 
   it('should throw for a marked value in a template with two lists', () => {
     const value = parseTemplate('https://example.com{/sections*}/in/{lang}{/tags*}')
-    const options: UrlLenient = { case: ['lang'] }
+    const options: UrlLenient = { valueCase: ['lang'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).toThrow(
@@ -1113,7 +1115,7 @@ describe('validateCaseMark', () => {
 
   it('should take a marked value alone in its segment', () => {
     const value = parseTemplate('https://example.com/{user}/{lang}/feed')
-    const options: UrlLenient = { case: ['lang'] }
+    const options: UrlLenient = { valueCase: ['lang'] }
     const throwing = () => validateCaseMark('feed', value, options)
 
     expect(throwing).not.toThrow()

@@ -60,7 +60,7 @@ const classThenTextRegex = /^[a]b$|^c$/
 
 const checkedFormats = defineTable(
   [{ key: 'feed', main: 'https://example.com/feed?format={format}' }],
-  { checks: { format: /^(?:rss|atom)$/ }, lenient: { case: ['format'] } },
+  { checks: { format: /^(?:rss|atom)$/ }, lenient: { valueCase: ['format'] } },
 )
 
 const alternativeChecked = defineTable(
@@ -74,7 +74,7 @@ const mirrored = defineTable([{ key: 'entry', main: 'https://{host}/feed/{id}' }
 
 const mirroredMarked = defineTable([{ key: 'entry', main: 'https://{host}/feed/{id}' }], {
   hosts: { exact: [/(?<x>www2\.)?example\.com/] },
-  lenient: { case: ['id'] },
+  lenient: { valueCase: ['id'] },
 })
 
 const mirroredQuery = defineTable([{ key: 'entry', main: 'https://{host}/feed?id={id}' }], {
@@ -337,7 +337,7 @@ describe('defineTable', () => {
       },
       { key: 'search', main: 'https://feeds.example.com/search.rss?q={query}' },
     ],
-    { lenient: { case: ['name', 'query'] } },
+    { lenient: { valueCase: ['name', 'query'] } },
   )
 
   const localized = defineTable(
@@ -350,7 +350,7 @@ describe('defineTable', () => {
       { key: 'tag', main: 'https://example.com/tags/{tag}/feed' },
     ],
     {
-      lenient: { case: ['locale', 'tag'] },
+      lenient: { valueCase: ['locale', 'tag'] },
       checks: {
         locale: (value) => regionLocaleRegex.test(value),
         tag: (value) => !value.includes('%'),
@@ -359,7 +359,7 @@ describe('defineTable', () => {
   )
 
   const listed = defineTable([{ key: 'list', main: 'https://example.com/lists/{user}/{list}' }], {
-    lenient: { case: ['user'] },
+    lenient: { valueCase: ['user'] },
   })
 
   const ampersands = defineTable(
@@ -450,12 +450,12 @@ describe('defineTable', () => {
       },
       { key: 'share', main: 'https://example.com/share{?url,title}' },
     ],
-    { lenient: { semicolon: true } },
+    { lenient: { semicolonSeparator: true } },
   )
 
   const escapedSemicolons = defineTable(
     [{ key: 'board', main: 'https://example.com/index.php?action=.xml%3Btype=rss2&board={board}' }],
-    { lenient: { semicolon: true } },
+    { lenient: { semicolonSeparator: true } },
   )
 
   const equalsName = defineTable([
@@ -471,14 +471,14 @@ describe('defineTable', () => {
     { key: 'story', main: 'https://example.com/story.php?storyId={id}&ft={format}' },
   ])
 
-  const escapedPipes = defineTable(
+  const pipeEscapes = defineTable(
     [
       { key: 'raw', main: 'https://example.com/p/{+path}/feed' },
       { key: 'clip', main: 'https://example.com/clip{#clip}' },
       { key: 'proxy', main: 'https://example.com/proxy/{+url}' },
       { key: 'route', main: 'https://example.com/r/{+from}/to/{+to}' },
     ],
-    { lenient: { escapedPipe: true } },
+    { lenient: { pipeEscape: true } },
   )
 
   const nameFlags = defineTable(
@@ -532,7 +532,7 @@ describe('defineTable', () => {
 
   const casedPassedQueries = defineTable(
     [{ key: 'search', main: 'https://example.com/search{?query*}' }],
-    { lenient: { case: ['query'] } },
+    { lenient: { valueCase: ['query'] } },
   )
 
   const slashed = defineTable(
@@ -571,7 +571,7 @@ describe('defineTable', () => {
 
   const semicolonPassedQueries = defineTable(
     [{ key: 'search', main: 'https://example.com/search{?query*}' }],
-    { lenient: { semicolon: true } },
+    { lenient: { semicolonSeparator: true } },
   )
 
   const entityPassedQueries = defineTable(
@@ -930,7 +930,7 @@ describe('defineTable', () => {
       { key: 'go', main: 'https://example.com/go/{+target}' },
       { key: 'image', main: 'https://cdn.example.com{/options*}/{+source}' },
     ],
-    { checks: { options: optionsRegex }, lenient: { semicolon: true } },
+    { checks: { options: optionsRegex }, lenient: { semicolonSeparator: true } },
   )
 
   const keptAliases = defineTable([
@@ -1074,7 +1074,7 @@ describe('defineTable', () => {
     ],
     {
       checks: { hash: hexRegex },
-      lenient: { case: ['locale', 'group', 'topic'] },
+      lenient: { valueCase: ['locale', 'group', 'topic'] },
     },
   )
 
@@ -1323,14 +1323,14 @@ describe('defineTable', () => {
     })
 
     it('should lowercase a value after the case list of the table options is emptied', () => {
-      const lenient = { case: ['user'] }
+      const lenient = { valueCase: ['user'] }
       const table = defineTable([{ key: 'posts', main: 'https://example.com/{user}/feed' }], {
         lenient,
       })
       const value = 'https://example.com/Alice/feed'
       const expected = 'https://example.com/alice/feed'
 
-      lenient.case.pop()
+      lenient.valueCase.pop()
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
@@ -1703,7 +1703,7 @@ describe('defineTable', () => {
       expect(journalHosts.buildUrl('journal', value)).toBe(expected)
     })
 
-    it('should write a value under the case mark in lowercase', () => {
+    it('should write a value under the value case mark in lowercase', () => {
       const value = {
         user: 'Alice',
         list: 'Reading',
@@ -1713,7 +1713,7 @@ describe('defineTable', () => {
       expect(listed.buildUrl('list', value)).toBe(expected)
     })
 
-    it('should keep a letter outside ASCII under the case mark as written', () => {
+    it('should keep a letter outside ASCII under the value case mark as written', () => {
       const value = {
         user: 'CAFÉ',
         list: 'Reading',
@@ -1723,7 +1723,7 @@ describe('defineTable', () => {
       expect(listed.buildUrl('list', value)).toBe(expected)
     })
 
-    it('should keep a value under the case mark whose check refuses the lowercase', () => {
+    it('should keep a value under the value case mark whose check refuses the lowercase', () => {
       const value = { locale: 'en-US' }
       const expected = 'https://example.com/en-US/feed'
 
@@ -3080,7 +3080,7 @@ describe('defineTable', () => {
         ampersands,
         unmarkedAmpersands,
         ampersandRoutes,
-        escapedPipes,
+        pipeEscapes,
         ampersandPairs,
         ampersandTags,
         ampersandItems,
@@ -3335,7 +3335,7 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with the case mark', () => {
+  describe('with the value case mark', () => {
     const markedCopies = defineTable(
       [
         { key: 'mirror', main: 'https://example.com/m/{user}/{user}' },
@@ -3345,7 +3345,7 @@ describe('defineTable', () => {
         { key: 'locale', main: 'https://example.com/l/{locale}/{locale}' },
       ],
       {
-        lenient: { case: ['user', 'q', 'locale'] },
+        lenient: { valueCase: ['user', 'q', 'locale'] },
         checks: { locale: (value) => regionLocaleRegex.test(value) },
       },
     )
@@ -3358,7 +3358,7 @@ describe('defineTable', () => {
           checks: { format: (format) => format === 'rss' },
         },
       ],
-      { lenient: { case: ['format'] } },
+      { lenient: { valueCase: ['format'] } },
     )
 
     const countryCodes = defineTable(
@@ -3369,7 +3369,7 @@ describe('defineTable', () => {
           checks: { country: (_country, values) => values.code === 'GB' },
         },
       ],
-      { lenient: { case: ['code'] } },
+      { lenient: { valueCase: ['code'] } },
     )
 
     const topicFirstSections = defineTable(
@@ -3380,7 +3380,7 @@ describe('defineTable', () => {
           checks: { topic: (topic, values) => topic === 'Main' || values.group !== 'news' },
         },
       ],
-      { lenient: { case: ['topic', 'group'] } },
+      { lenient: { valueCase: ['topic', 'group'] } },
     )
 
     const groupFirstSections = defineTable(
@@ -3391,7 +3391,7 @@ describe('defineTable', () => {
           checks: { topic: (topic, values) => topic === 'Main' || values.group !== 'news' },
         },
       ],
-      { lenient: { case: ['group', 'topic'] } },
+      { lenient: { valueCase: ['group', 'topic'] } },
     )
 
     const pairedSections = defineTable(
@@ -3402,7 +3402,7 @@ describe('defineTable', () => {
           checks: { topic: (topic, values) => topic === 'main' || values.group === 'NEWS' },
         },
       ],
-      { lenient: { case: ['group', 'topic'] } },
+      { lenient: { valueCase: ['group', 'topic'] } },
     )
 
     const tailChecked = defineTable(
@@ -3413,13 +3413,13 @@ describe('defineTable', () => {
           checks: { user: (_user, values) => values.tail === 'feed' },
         },
       ],
-      { lenient: { case: ['user'] } },
+      { lenient: { valueCase: ['user'] } },
     )
 
     const casedPages = defineTable(
       [{ key: 'archive', main: 'https://example.com/archive{?page}' }],
       {
-        lenient: { case: ['page'] },
+        lenient: { valueCase: ['page'] },
       },
     )
 
@@ -3432,11 +3432,11 @@ describe('defineTable', () => {
           aliases: ['https://old.example.com/#!/{member}'],
         },
       ],
-      { lenient: { case: ['user', 'member'] } },
+      { lenient: { valueCase: ['user', 'member'] } },
     )
 
     const casedBases = defineTable([{ key: 'user', main: '{scheme}://{host}{/base*}/u/{user}' }], {
-      lenient: { case: ['base', 'user'] },
+      lenient: { valueCase: ['base', 'user'] },
     })
 
     const toKeyedTable = <Key extends string, Row>(
@@ -3524,7 +3524,7 @@ describe('defineTable', () => {
     it('should read a marked value beside a list on a row with a base', () => {
       const table = defineTable(
         [{ key: 'archive', main: 'https://{host}{/base*}/u/{user}/archive{/date*}' }],
-        { lenient: { case: ['user'] } },
+        { lenient: { valueCase: ['user'] } },
       )
       const value = 'https://example.org/f/u/Bob/archive/2024/01'
       const expected: ReadValues<typeof table> = {
@@ -3586,7 +3586,7 @@ describe('defineTable', () => {
 
     it('should read a value the mark lowercased under any host as lenient', () => {
       const table = defineTable([{ key: 'user', main: '{scheme}://{host}/{user}/feed' }], {
-        lenient: { case: ['user'] },
+        lenient: { valueCase: ['user'] },
       })
       const value = 'https://example.org/Alice/feed'
       const match = table.readUrl(value, anyHostOptions)
@@ -3596,7 +3596,7 @@ describe('defineTable', () => {
 
     it('should read a host value under the mark as exact', () => {
       const table = defineTable([{ key: 'user', main: 'https://{user}.example.com/feed' }], {
-        lenient: { case: ['user'] },
+        lenient: { valueCase: ['user'] },
       })
       const value = 'https://alice.example.com/feed'
       const match = table.readUrl(value)
@@ -3687,10 +3687,10 @@ describe('defineTable', () => {
       expect(localized.getMainUrl(value)).toBe(expected)
     })
 
-    it('should not read true as the case mark', () => {
+    it('should not read true as the value case mark', () => {
       const table = defineTable([{ key: 'user', main: 'https://example.com/users/{user}' }], {
-        // @ts-expect-error: The case mark takes a list of placeholder names.
-        lenient: { case: true },
+        // @ts-expect-error: The value case mark takes a list of placeholder names.
+        lenient: { valueCase: true },
       })
       const value = 'https://example.com/users/Alice'
 
@@ -3700,7 +3700,7 @@ describe('defineTable', () => {
     it('should throw for a value the mark of the table names', () => {
       const throwing = () => {
         return defineTable([{ key: 'board', main: 'https://example.com/{board}_by_{user}' }], {
-          lenient: { case: ['user'] },
+          lenient: { valueCase: ['user'] },
         })
       }
 
@@ -3741,7 +3741,7 @@ describe('defineTable', () => {
           { key: 'docs', main: 'https://example.com/{locale}/docs' },
           { key: 'user', main: 'https://example.com/{user}/docs' },
         ],
-        { checks: { locale: (locale) => locale === 'en' }, lenient: { case: ['locale'] } },
+        { checks: { locale: (locale) => locale === 'en' }, lenient: { valueCase: ['locale'] } },
       )
       const value = 'https://example.com/EN/docs'
       const expected = 'docs'
@@ -4235,7 +4235,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('article', value)).toBe(expected)
     })
 
-    it('should read a passed query under the case mark in lowercase', () => {
+    it('should read a passed query under the value case mark in lowercase', () => {
       const value = 'https://example.com/search?sort=New&tag=A&tag=B'
       const expected: UrlValues = {
         query: {
@@ -4319,7 +4319,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build a semicolon in a name escaped under the semicolon mark', () => {
+    it('should build a semicolon in a name escaped under the semicolon separator mark', () => {
       const value = {
         query: {
           'y;z': '2',
@@ -4688,7 +4688,7 @@ describe('defineTable', () => {
     it('should return undefined for a flag given twice whose first value passes its check in lowercase', () => {
       const table = defineTable([{ key: 'tag', main: 'https://example.com/t.php?tag{name}' }], {
         checks: { name: lettersRegex },
-        lenient: { case: ['name'] },
+        lenient: { valueCase: ['name'] },
       })
       const value = 'https://example.com/t.php?tagNEWS&tagsport'
 
@@ -4949,7 +4949,7 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with the semicolon mark', () => {
+  describe('with the semicolon separator mark', () => {
     it('should read ; between query pairs as &', () => {
       const value = 'https://example.com/story.php?storyId=5;ft=nprml'
       const expected: UrlValues = {
@@ -5030,10 +5030,10 @@ describe('defineTable', () => {
 
     it('should throw for a row that writes ; in its own query', () => {
       const value = [{ key: 'board', main: 'https://example.com/index.php?action=.xml;type=rss2' }]
-      const throwing = () => defineTable(value, { lenient: { semicolon: true } })
+      const throwing = () => defineTable(value, { lenient: { semicolonSeparator: true } })
 
       expect(throwing).toThrow(
-        'The board row writes ; in its query, which the semicolon mark reads as a separator',
+        'The board row writes ; in its query, which semicolonSeparator reads as a separator',
       )
     })
   })
@@ -5223,23 +5223,23 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with the escaped pipe mark', () => {
+  describe('with the pipe escape mark', () => {
     it('should read %7C in a reserved value as |', () => {
       const value = 'https://example.com/p/a%7Cb/feed'
-      const expected: ReadValues<typeof escapedPipes> = {
+      const expected: ReadValues<typeof pipeEscapes> = {
         path: 'a|b',
       }
-      const match = escapedPipes.readUrl(value)
+      const match = pipeEscapes.readUrl(value)
 
       expect(match?.values).toEqual(expected)
     })
 
     it('should read %7c in a reserved value as |', () => {
       const value = 'https://example.com/p/a%7cb/feed'
-      const expected: ReadValues<typeof escapedPipes> = {
+      const expected: ReadValues<typeof pipeEscapes> = {
         path: 'a|b',
       }
-      const match = escapedPipes.readUrl(value)
+      const match = pipeEscapes.readUrl(value)
 
       expect(match?.values).toEqual(expected)
     })
@@ -5251,12 +5251,12 @@ describe('defineTable', () => {
         isLenientMatch: true,
       }
 
-      expect(escapedPipes.readUrl(value)).toMatchObject(expected)
+      expect(pipeEscapes.readUrl(value)).toMatchObject(expected)
     })
 
     it('should read a URL with a bare pipe as exact', () => {
       const value = 'https://example.com/p/a|b/feed'
-      const match = escapedPipes.readUrl(value)
+      const match = pipeEscapes.readUrl(value)
 
       expect(match?.isExactMatch).toBe(true)
     })
@@ -5265,7 +5265,7 @@ describe('defineTable', () => {
       const value = 'https://example.com/p/a|b/feed'
       const expected = 'https://example.com/p/a%7Cb/feed'
 
-      expect(escapedPipes.getMainUrl(value, strict)).toBe(expected)
+      expect(pipeEscapes.getMainUrl(value, strict)).toBe(expected)
     })
 
     it('should read %7C as | under the mark of a row', () => {
@@ -5273,7 +5273,7 @@ describe('defineTable', () => {
         {
           key: 'raw',
           main: 'https://example.com/p/{+path}/feed',
-          lenient: { escapedPipe: true },
+          lenient: { pipeEscape: true },
         },
       ])
       const value = 'https://example.com/p/a%7Cb/feed'
@@ -5287,10 +5287,10 @@ describe('defineTable', () => {
 
     it('should read %7C in a reserved fragment as |', () => {
       const value = 'https://example.com/clip#a%7Cb'
-      const expected: ReadValues<typeof escapedPipes> = {
+      const expected: ReadValues<typeof pipeEscapes> = {
         clip: 'a|b',
       }
-      const match = escapedPipes.readUrl(value)
+      const match = pipeEscapes.readUrl(value)
 
       expect(match?.values).toEqual(expected)
     })
@@ -5302,35 +5302,35 @@ describe('defineTable', () => {
         isLenientMatch: true,
       }
 
-      expect(escapedPipes.readUrl(value)).toMatchObject(expected)
+      expect(pipeEscapes.readUrl(value)).toMatchObject(expected)
     })
 
     it('should write a pretty main URL with a bare pipe for %7C', () => {
       const value = 'https://example.com/p/a%7Cb/feed'
       const expected = 'https://example.com/p/a|b/feed'
 
-      expect(escapedPipes.getMainUrl(value)).toBe(expected)
+      expect(pipeEscapes.getMainUrl(value)).toBe(expected)
     })
 
     it('should write a pretty main URL with a bare pipe for %7C in a fragment', () => {
       const value = 'https://example.com/clip#a%7Cb'
       const expected = 'https://example.com/clip#a|b'
 
-      expect(escapedPipes.getMainUrl(value)).toBe(expected)
+      expect(pipeEscapes.getMainUrl(value)).toBe(expected)
     })
 
     it('should write a pretty main URL with a bare pipe for %7C in the query of a rest value', () => {
       const value = 'https://example.com/proxy/a?q=b%7Cc'
       const expected = 'https://example.com/proxy/a?q=b|c'
 
-      expect(escapedPipes.getMainUrl(value)).toBe(expected)
+      expect(pipeEscapes.getMainUrl(value)).toBe(expected)
     })
 
     it('should write a pretty main URL with a bare pipe for %7C in two reserved values', () => {
       const value = 'https://example.com/r/a%7Cb/to/c%7Cd'
       const expected = 'https://example.com/r/a|b/to/c|d'
 
-      expect(escapedPipes.getMainUrl(value)).toBe(expected)
+      expect(pipeEscapes.getMainUrl(value)).toBe(expected)
     })
 
     it('should build a bare pipe in a reserved fragment', () => {
@@ -5339,7 +5339,7 @@ describe('defineTable', () => {
       }
       const expected = 'https://example.com/clip#a|b'
 
-      expect(escapedPipes.buildUrl('clip', value)).toBe(expected)
+      expect(pipeEscapes.buildUrl('clip', value)).toBe(expected)
     })
 
     it('should build %7C in a reserved value as written', () => {
@@ -5348,7 +5348,7 @@ describe('defineTable', () => {
       }
       const expected = 'https://example.com/p/a%7Cb/feed'
 
-      expect(escapedPipes.buildUrl('raw', value)).toBe(expected)
+      expect(pipeEscapes.buildUrl('raw', value)).toBe(expected)
     })
 
     it('should build a pipe in a reserved value as %7C under strict encoding', () => {
@@ -5357,14 +5357,14 @@ describe('defineTable', () => {
       }
       const expected = 'https://example.com/p/a%7Cb/feed'
 
-      expect(escapedPipes.buildUrl('raw', value, strict)).toBe(expected)
+      expect(pipeEscapes.buildUrl('raw', value, strict)).toBe(expected)
     })
 
     it('should write a strict main URL that reads back a bare pipe in a fragment', () => {
       const value = 'https://example.com/clip#a|b'
       const expected = 'https://example.com/clip#a%7Cb'
 
-      expect(escapedPipes.getMainUrl(value, strict)).toBe(expected)
+      expect(pipeEscapes.getMainUrl(value, strict)).toBe(expected)
     })
   })
 
@@ -6962,7 +6962,7 @@ describe('defineTable', () => {
   })
 
   describe('with a reserved value', () => {
-    it('should read the rest of the URL as written under the semicolon mark', () => {
+    it('should read the rest of the URL as written under the semicolon separator mark', () => {
       const value = 'https://example.com/go/x.com/a?p=1;q=2'
       const expected: ReadValues<typeof semicolonRests> = {
         target: 'x.com/a?p=1;q=2',
@@ -6972,7 +6972,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read the rest behind a list as written under the semicolon mark', () => {
+    it('should read the rest behind a list as written under the semicolon separator mark', () => {
       const value = 'https://cdn.example.com/w=100/x.com/a.jpg?p=1;q=2'
       const expected: ReadValues<typeof semicolonRests> = {
         options: ['w=100'],
@@ -6983,14 +6983,14 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a rest the semicolon mark left alone as exact', () => {
+    it('should read a rest the semicolon separator mark left alone as exact', () => {
       const value = 'https://example.com/go/x.com/a?p=1;q=2'
       const match = semicolonRests.readUrl(value)
 
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should write the rest of the URL as written under the semicolon mark', () => {
+    it('should write the rest of the URL as written under the semicolon separator mark', () => {
       const value = 'http://example.com/go/x.com/a?p=1;q=2'
       const expected = 'https://example.com/go/x.com/a?p=1;q=2'
 
