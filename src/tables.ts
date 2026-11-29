@@ -2027,10 +2027,7 @@ const createTable = <const Row extends UrlRow>(
   // A parameter that the templates of a key set to different fixed values, or that only some of
   // them set, tells that key's feeds apart, as `alt=rss` beside a row with no `alt`. Under
   // another value it names a feed no row knows.
-  const getSelectorNames = (key: string): Array<string> => {
-    const keyTemplates = compiledRows
-      .filter((_templates, rowIndex) => rows[rowIndex].key === key)
-      .flat()
+  const getSelectorNames = (keyTemplates: Array<RowTemplate>): Array<string> => {
     const fixedNames = keyTemplates.flatMap((template) => template.fixedQuery.map(([name]) => name))
     const getFixedValues = (template: RowTemplate, name: string): string => {
       const values = template.fixedQuery
@@ -2044,9 +2041,11 @@ const createTable = <const Row extends UrlRow>(
       return new Set(keyTemplates.map((template) => getFixedValues(template, name))).size > 1
     })
   }
-  const keys = [...new Set(rows.map((row) => row.key))]
+  const keyRows = Map.groupBy(compiledRows.entries(), ([rowIndex]) => rows[rowIndex].key)
   const keySelectorNames: Record<string, Array<string>> = Object.fromEntries(
-    keys.map((key) => [key, getSelectorNames(key)]),
+    [...keyRows].map(([key, keyEntries]) => {
+      return [key, getSelectorNames(keyEntries.flatMap(([, templates]) => templates))]
+    }),
   )
   const fixedQueryTemplates = compiled.filter((candidate) => candidate.fixedQuery.length > 0)
   // A parameter another template taking the same host and path sets to a value this one does
