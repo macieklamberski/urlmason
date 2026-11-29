@@ -967,11 +967,6 @@ describe('defineTable', () => {
         },
       },
       {
-        main: 'https://example.com/proxy/{+url}',
-        value: 'https://example.com/PROXY/https://example.org/feed',
-        expected: { url: 'https://example.org/feed' },
-      },
-      {
         main: 'https://example.com{/path*}/{year}-{month}.xml',
         value: 'https://example.com/news/local/2024-05.xml',
         expected: {
@@ -1176,6 +1171,17 @@ describe('defineTable', () => {
         expect(match?.values).toEqual(expected)
       },
     )
+
+    it('should read a reserved value behind fixed text in another case under the fixed case mark', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/proxy/{+url}' }], {
+        lenient: { fixedCase: true },
+      })
+      const value = 'https://example.com/PROXY/https://example.org/feed'
+      const expected: NonNullable<typeof match>['values'] = { url: 'https://example.org/feed' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
 
     it.each(unsplitReadCases)('should read nothing from a URL $main refuses', ({ main, value }) => {
       const table = defineTable([{ key: 'feed', main }])

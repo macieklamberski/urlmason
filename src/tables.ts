@@ -137,13 +137,14 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     ) => TemplateRead | undefined
     // The values of a URL as it spells them, read only from a URL written as the template is, or in
     // a spelling a mark covers, then written in the template's spelling. A respelled read also takes
-    // the other trailing slash and fixed text in another case, where a mark covers them.
+    // the other trailing slash where the mark covers it, and a case-free one fixed text in any case.
     readRawParams: (
       tableUrl: TableUrl,
       isWwwOptional: boolean,
       params: Record<string, UrlValue>,
       lowercaseNames: Array<string>,
       isRespelled: boolean,
+      isCaseFree: boolean,
     ) => RawRead | undefined
     // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
     // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
@@ -956,7 +957,6 @@ const compileRowTemplate = ({
   const hasSlash = path && !isOpenEnded ? path.endsWith('/') : undefined
   const isSlashFree =
     hasSlash !== undefined && (rowLenient?.trailingSlash ?? lenient?.trailingSlash) === true
-  const isFixedCaseFree = lenient?.fixedCase === true
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
   const pipeNames = isPipeFree ? everyReservedName : []
@@ -1319,10 +1319,10 @@ const compileRowTemplate = ({
     params,
     lowercaseNames,
     isRespelled,
+    isCaseFree,
   ) => {
     const { url } = tableUrl
     const { pairs } = readQuery(tableUrl)
-    const isCaseFree = isRespelled && isFixedCaseFree
     const toRawRegex = (rawRegex: RegExp): RegExp => {
       return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
     }
@@ -1736,7 +1736,7 @@ const compileRowTemplate = ({
     }
 
     // A name in another case, as `TYPE` for `type`, is read differently from server to server.
-    if (param && !isFixedCaseFree && pair.name !== param.name) {
+    if (param && lenient?.fixedCase !== true && pair.name !== param.name) {
       return
     }
 
@@ -2058,6 +2058,35 @@ const createTable = <const Row extends UrlRow>({
     })
   }
 
+  // Fixed text in another case, as `/Blog` for `/blog`, can be another page on the server, so a
+  // template refuses a URL only the fixed case mark would let it read as written.
+  const isCaseRefused = (
+    template: RowTemplate,
+    tableUrl: TableUrl,
+    isWwwOptional: boolean,
+    params: Record<string, UrlValue>,
+    lowercaseNames: Array<string>,
+  ): boolean => {
+    if (hasFixedCaseMark) {
+      return false
+    }
+
+    const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
+      const read = template.readRawParams(
+        tableUrl,
+        isWwwOptional,
+        params,
+        lowercaseNames,
+        isRespelled,
+        isCaseFree,
+      )
+
+      return read !== undefined
+    }
+
+    return !isRead(false, false) && !isRead(true, false) && isRead(true, true)
+  }
+
   // A template that takes a URL, without values where it refuses the URL.
   type TakenTemplate = {
     template: RowTemplate
@@ -2137,6 +2166,10 @@ const createTable = <const Row extends UrlRow>({
           !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
         )
       })
+      if (isCaseRefused(template, templateUrl, isWwwOptional, params, lowercaseNames)) {
+        continue
+      }
+
       const isCheckRefused = template.toRefusal(params) !== undefined
 
       if (!isCheckRefused && !hasUnlistedSelector(template, templateUrl, isWwwOptional)) {
@@ -2192,13 +2225,27 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
-    const rawRead = template.readRawParams(tableUrl, isWwwOptional, params, lowercaseNames, false)
+    const rawRead = template.readRawParams(
+      tableUrl,
+      isWwwOptional,
+      params,
+      lowercaseNames,
+      false,
+      false,
+    )
 
     if (rawRead || !(template.isSlashFree || hasFixedCaseMark)) {
       return rawRead
     }
 
-    return template.readRawParams(tableUrl, isWwwOptional, params, lowercaseNames, true)
+    return template.readRawParams(
+      tableUrl,
+      isWwwOptional,
+      params,
+      lowercaseNames,
+      true,
+      hasFixedCaseMark,
+    )
   }
 
   const readTableTemplate = (
