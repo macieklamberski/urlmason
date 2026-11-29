@@ -67,6 +67,7 @@ import {
 import type {
   UrlBuildOptions,
   UrlEncoding,
+  UrlHiddenRow,
   UrlHostCheck,
   UrlHosts,
   UrlKeyMatch,
@@ -272,7 +273,7 @@ type TableParts<Key extends string, Row> = {
   // The names the row checks and the value case mark give, checked on the table given, not a
   // stand-in.
   checkNames: CheckNames
-  findHiddenRows: () => Array<HiddenRow>
+  findHiddenRows: () => Array<UrlHiddenRow<Row>>
 }
 
 // A URL one template's check refuses and another template reads, by a template of each.
@@ -280,16 +281,6 @@ type HiddenRead = {
   refusing: RowTemplate
   hidden: RowTemplate
   url: string
-}
-
-// A row no read reaches for a URL it reads, since a row of another shape takes the URL first and
-// its check refuses it.
-type HiddenRow = {
-  key: string
-  template: string
-  url: string
-  hiddenKey: string
-  hiddenTemplate: string
 }
 
 type ReadTableUrl = { url: string; tableUrl: TableUrl | undefined }
@@ -2396,15 +2387,10 @@ const createTable = <const Row extends UrlRow>({
   const findHiddenRead = (template: RowTemplate): HiddenRead | undefined => {
     const url = buildSampleUrl(template)
     const tableUrl = url === undefined ? undefined : readTableUrl(url)
+    const refusing = tableUrl && readTableTemplate(tableUrl)?.checkRefused
+    const hidden = tableUrl && refusing && readTableTemplate(tableUrl, undefined, true)
 
-    if (!url || !tableUrl || !canTakeHost(tableUrl.hostname)) {
-      return
-    }
-
-    const refusing = readTableTemplate(tableUrl)?.checkRefused
-    const hidden = refusing && readTableTemplate(tableUrl, undefined, true)
-
-    if (!refusing || !hidden?.params) {
+    if (!url || !refusing || !hidden?.params) {
       return
     }
 
@@ -2412,7 +2398,7 @@ const createTable = <const Row extends UrlRow>({
   }
 
   // Each pair of rows where a check refusal hides the second, once, with the first URL found.
-  const findHiddenRows = (): Array<HiddenRow> => {
+  const findHiddenRows = (): Array<UrlHiddenRow<Row>> => {
     const hiddenReads: Array<HiddenRead> = []
     const hasCheck = [checks, ...rowChecks].some((functions) => Object.keys(functions).length > 0)
     const shapes = new Set(claimed.map((template) => template.shape))
@@ -2451,10 +2437,11 @@ const createTable = <const Row extends UrlRow>({
     return hiddenReads.map(({ refusing, hidden, url }) => {
       return {
         key: rows[refusing.rowIndex].key,
+        row: copyRow(rows[refusing.rowIndex]),
         template: toText(refusing),
-        url,
-        hiddenKey: rows[hidden.rowIndex].key,
+        hiddenRow: copyRow(rows[hidden.rowIndex]),
         hiddenTemplate: toText(hidden),
+        url,
       }
     })
   }
@@ -2979,6 +2966,9 @@ const createTable = <const Row extends UrlRow>({
   }
 }
 
+// The finder of each table's hidden rows, run only when asked, since it reads a URL per template.
+const hiddenRowFinders = new WeakMap<object, () => Array<UrlHiddenRow<unknown>>>()
+
 // One table of URLs, keyed by what each row is. `buildUrl` writes a row's URL from the values a
 // page gave, `buildUrls` lists every spelling of it, `readUrl` takes a URL back to its row and
 // values, and `getMainUrl` writes a URL in its row's main spelling.
@@ -2990,10 +2980,19 @@ export const defineTable = <const Row extends UrlRow>(
 
   validateCheckNames(parts.checkNames)
 
-  for (const hiddenRow of parts.findHiddenRows()) {
-    // biome-ignore lint/suspicious/noConsole: A table that loses a row's URLs still defines, so a warning is all that tells its author.
-    console.warn(t(locales.warnings.hiddenRow, hiddenRow))
-  }
+  hiddenRowFinders.set(parts.table, parts.findHiddenRows)
 
   return parts.table
+}
+
+// The rows of a table a check refusal hides, each with a URL that shows it: a row of another
+// shape takes the URL first and its check refuses it, so a table without `isFallThrough` never
+// tries the row. A test asserts there are none.
+export const findHiddenRows = <Key extends string, Row>(
+  table: UrlTable<Key, Row>,
+): Array<UrlHiddenRow<Row>> => {
+  // A table is keyed to the finder of its own rows.
+  const hiddenRows = hiddenRowFinders.get(table)?.() as Array<UrlHiddenRow<Row>> | undefined
+
+  return hiddenRows ?? []
 }

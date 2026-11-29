@@ -211,6 +211,17 @@ export type UrlKeyMatch<Key extends string, Row> = {
   isLenientMatch: boolean
 }
 
+// A row a check refusal hides from a read. The row takes `url` as `template` and its check refuses
+// it, and the hidden row of another shape, which reads it as `hiddenTemplate`, is never tried.
+export type UrlHiddenRow<Row> = {
+  key: string
+  row: Row
+  template: string
+  hiddenRow: Row
+  hiddenTemplate: string
+  url: string
+}
+
 // How a built URL spells its values. `pretty` keeps every character the part of the URL allows, so
 // `Hello!` stays as it is. `strict` follows RFC 6570 and encodes all but the unreserved characters,
 // so `Hello!` is `Hello%21`.

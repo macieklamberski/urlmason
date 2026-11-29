@@ -346,7 +346,7 @@ const table = defineTable(rows, {
 })
 ```
 
-`isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair. `isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. Without it, a URL a check refuses goes on only to rows of the same shape, and `defineTable` warns where that hides a row: it builds a URL from sample values for each template, and where a row's check refuses it and a row of another shape would read it, `console.warn` names both rows and the URL.
+`isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair. `isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. Without it, a URL a check refuses goes on only to rows of the same shape.
 
 A row holds its `key`, its `main` URL and its `aliases`. `isBuildOnly` marks a row the table builds and never reads, and a row's own `checks` sit beside the table's. `variant` tells a row from another of its key with the same placeholders, as the RSS and the Atom feed of one blog, and a build picks it through `select`, as `(row) => row.variant === 'rss'`. A row may carry fields of its own, such as a `format`, which `select` and a read's `row` see. `table.rows` holds a copy of each row, for code that walks a whole table.
 
@@ -388,6 +388,10 @@ Rewrites a URL to its row's main URL, and returns a main URL as itself, written 
 ### `table.forSite(url)`
 
 Returns `buildUrl` and `buildUrls` with the scheme, a host of one placeholder and the last label of a host of several filled from a page's URL, whatever their names. The last label is the page's host or the nearest parent domain `hosts.tenant` lists, so a page on `example.com` itself fills it too. A placeholder elsewhere is left to the values given, whatever its name. A template whose check refuses a value the page filled in, and the values given leave alone, builds nothing, and the key's other templates still build, as a feed on a fixed host for a page on a host the check refuses.
+
+### `findHiddenRows(table)`
+
+Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
 
 ## Thanks
 

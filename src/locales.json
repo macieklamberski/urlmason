@@ -27,9 +27,6 @@
     "adjacentLists": "The template {{template}} writes {{first}} and {{second}} with no fixed text between them, so the two are split by a guess",
     "prototypeName": "The template {{template}} writes {{name}}, a name every object already holds"
   },
-  "warnings": {
-    "hiddenRow": "The {{key}} row reads {{url}} as {{template}} and its check refuses it, so the {{hiddenKey}} row, which reads it as {{hiddenTemplate}}, is never tried. isFallThrough passes a URL a check refuses on to rows of another shape"
-  },
   "nameShapes": {
     "value": "one value",
     "list": "a list",
