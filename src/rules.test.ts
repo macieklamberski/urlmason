@@ -3,12 +3,14 @@ import {
   type CheckNames,
   type NamedTemplate,
   type ReservedPlacement,
-  type TemplateNames,
+  type TemplateNameLists,
   validateAdjacentValues,
   validateBasePlacement,
+  validateBraces,
   validateCaseMark,
   validateCheckNames,
-  validateCheckRegex,
+  validateCheckRegexAnchors,
+  validateCheckRegexFlags,
   validateDotSegments,
   validateEntityNames,
   validateExpressions,
@@ -19,6 +21,7 @@ import {
   validateListNames,
   validateListPairs,
   validateListSplit,
+  validateOldSpellings,
   validateOpenTail,
   validateOptionalPlacement,
   validateParamNames,
@@ -89,7 +92,7 @@ type ExpressionCase = {
   expected: string
 }
 
-describe('validateExpressions', () => {
+describe('validateOldSpellings', () => {
   const refusedTemplates: Array<ExpressionCase> = [
     {
       value: 'https://example.com/{id}/{*}',
@@ -101,18 +104,40 @@ describe('validateExpressions', () => {
         'The template https://example.com/search?{query} writes ?{query}, which is spelled {?query*}',
     },
     {
-      value: 'https://example.com/feed{*}',
-      expected: 'The template https://example.com/feed{*} writes {*}, which is spelled {/tail*}',
+      value: 'https://example.com/-/{labels*}',
+      expected:
+        'The template https://example.com/-/{labels*} writes /{labels*}, which is spelled {/labels*}',
     },
+  ]
+
+  it.each(refusedTemplates)('should throw for $value', ({ value, expected }) => {
+    const throwing = () => validateOldSpellings(value)
+
+    expect(throwing).toThrow(expected)
+  })
+})
+
+describe('validateBraces', () => {
+  const refusedTemplates: Array<ExpressionCase> = [
     {
       value: 'https://example.com/{/id*',
       expected:
         'The template https://example.com/{/id* writes a brace outside a complete expression',
     },
+  ]
+
+  it.each(refusedTemplates)('should throw for $value', ({ value, expected }) => {
+    const throwing = () => validateBraces(value)
+
+    expect(throwing).toThrow(expected)
+  })
+})
+
+describe('validateExpressions', () => {
+  const refusedTemplates: Array<ExpressionCase> = [
     {
-      value: 'https://example.com/-/{labels*}',
-      expected:
-        'The template https://example.com/-/{labels*} writes /{labels*}, which is spelled {/labels*}',
+      value: 'https://example.com/feed{*}',
+      expected: 'The template https://example.com/feed{*} writes {*}, which is spelled {/tail*}',
     },
     {
       value: 'https://example.com/{.format}',
@@ -651,7 +676,7 @@ describe('validateQueryPlaceholders', () => {
 
 describe('validateQueryValueNames', () => {
   it('should throw for a query name a placeholder also reads', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/{page}{?page}',
       queryValueNames: ['page'],
       placeholderNames: ['page'],
@@ -663,7 +688,7 @@ describe('validateQueryValueNames', () => {
   })
 
   it('should throw for a query name a reserved value also reads', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/{+url}{?url}',
       queryValueNames: ['url'],
       placeholderNames: [],
@@ -675,7 +700,7 @@ describe('validateQueryValueNames', () => {
   })
 
   it('should take query names no other part reads', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/{user}{?page}',
       queryValueNames: ['page'],
       placeholderNames: ['user'],
@@ -712,7 +737,7 @@ describe('validateParamNames', () => {
 
 describe('validateReservedNames', () => {
   it('should throw for a reserved value read twice', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/{+url}#{+url}',
       queryValueNames: [],
       placeholderNames: [],
@@ -724,7 +749,7 @@ describe('validateReservedNames', () => {
   })
 
   it('should throw for a reserved value a placeholder also reads', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/{url}/{+url}',
       queryValueNames: [],
       placeholderNames: ['url'],
@@ -736,7 +761,7 @@ describe('validateReservedNames', () => {
   })
 
   it('should take a reserved value read once', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/{user}/{+url}',
       queryValueNames: [],
       placeholderNames: ['user'],
@@ -750,7 +775,7 @@ describe('validateReservedNames', () => {
 
 describe('validatePrototypeNames', () => {
   it('should throw for a reserved value named as a member of every object', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/go/{+constructor}',
       queryValueNames: [],
       placeholderNames: [],
@@ -764,7 +789,7 @@ describe('validatePrototypeNames', () => {
   })
 
   it('should throw for a placeholder named as a member of every object', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/u/{constructor}',
       queryValueNames: [],
       placeholderNames: ['constructor'],
@@ -778,7 +803,7 @@ describe('validatePrototypeNames', () => {
   })
 
   it('should throw for a query name named as a member of every object', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/u{?toString}',
       queryValueNames: ['toString'],
       placeholderNames: [],
@@ -792,7 +817,7 @@ describe('validatePrototypeNames', () => {
   })
 
   it('should take names no object holds', () => {
-    const value: TemplateNames = {
+    const value: TemplateNameLists = {
       template: 'https://example.com/{user}/{+url}{?page}',
       queryValueNames: ['page'],
       placeholderNames: ['user'],
@@ -804,37 +829,39 @@ describe('validatePrototypeNames', () => {
   })
 })
 
-describe('validateCheckRegex', () => {
+describe('validateCheckRegexFlags', () => {
   it.each(statefulChecks)('should throw for the stateful pattern %p', (value) => {
-    const throwing = () => validateCheckRegex('id', value)
+    const throwing = () => validateCheckRegexFlags('id', value)
 
     expect(throwing).toThrow(
       'The check of id is a pattern with a g or y flag, which answers differently on a second call',
     )
   })
+})
 
+describe('validateCheckRegexAnchors', () => {
   it.each(unanchoredChecks)('should throw for the unanchored pattern %p', (value) => {
-    const throwing = () => validateCheckRegex('id', value)
+    const throwing = () => validateCheckRegexAnchors('id', value)
 
     expect(throwing).toThrow('The check of id is a pattern without ^ at its start and $ at its end')
   })
 
   it('should take an anchored pattern', () => {
-    const throwing = () => validateCheckRegex('id', anchoredRegex)
+    const throwing = () => validateCheckRegexAnchors('id', anchoredRegex)
 
     expect(throwing).not.toThrow()
   })
+})
 
+describe('validatePatternGroups', () => {
   it('should throw for an anchored pattern with a backreference', () => {
-    const throwing = () => validateCheckRegex('id', backreferenceRegex)
+    const throwing = () => validatePatternGroups('id', backreferenceRegex)
 
     expect(throwing).toThrow(
       'The check of id is a pattern with a backreference or a named group, which points at another group once joined with other patterns',
     )
   })
-})
 
-describe('validatePatternGroups', () => {
   it.each(groupPatterns)('should throw for %p', (value) => {
     const throwing = () => validatePatternGroups('id', value)
 

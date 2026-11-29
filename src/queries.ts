@@ -6,7 +6,8 @@ export type QueryPair = {
   // The text before the first `=` and the text behind it, undefined for a bare name such as `rss`.
   rawName: string
   rawValue?: string
-  // The name as `decodeQueryValue` reads it. Two pairs under one name are one parameter given twice.
+  // The name as `decodeQueryValue` reads it. Two pairs under one name are one parameter given
+  // twice.
   name: string
 }
 

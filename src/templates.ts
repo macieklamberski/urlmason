@@ -30,9 +30,10 @@ import {
   writeQuery,
 } from './queries.js'
 import {
-  type TemplateNames,
+  type TemplateNameLists,
   validateAdjacentValues,
   validateBasePlacement,
+  validateBraces,
   validateDotSegments,
   validateExpressions,
   validateFragment,
@@ -40,6 +41,7 @@ import {
   validateHostText,
   validateKeywords,
   validateListPairs,
+  validateOldSpellings,
   validateOptionalPlacement,
   validateParamNames,
   validatePrototypeNames,
@@ -82,31 +84,6 @@ type TemplateParam = {
   value: string
   isFlag: boolean
   isFilled: boolean
-}
-
-// A value as its group reads it. The path is matched with a decoded `%` and `/` written as `%25` and
-// `%2F`, so a value there decodes once more, and a list is cut at the slashes left.
-const toGroupValue = (captured: Captured, value: string): UrlValue => {
-  if (captured.part !== 'path') {
-    return value
-  }
-
-  if (!captured.isList) {
-    return decodePercent(value)
-  }
-
-  return value
-    .split('/')
-    .filter((segment) => segment)
-    .map(decodePercent)
-}
-
-const asciiUpperCaseRegex = /[A-Z]+/g
-
-// A text with its ASCII letters in lowercase, as the case mark lowercases a value whose other
-// letters are percent escapes.
-export const toAsciiLowerCaseText = (text: string): string => {
-  return text.replace(asciiUpperCaseRegex, (letters) => letters.toLowerCase())
 }
 
 // The names that hold a job by where they sit, whatever they are called: the scheme, a host of one
@@ -153,6 +130,15 @@ export type ParsedTemplate = {
   passedName?: string
 }
 
+// The fragment pattern of a URL read decoded or as written.
+type FragmentRegexOptions = {
+  capture: Capture
+  mapLiteral: MapText
+  patterns: Record<string, string>
+  maxLength: number
+  flags: string
+}
+
 type CompiledNameFlag = {
   text: string
   // The names of URL pairs it takes, decoded, and as written for a URL read in its own spelling.
@@ -182,9 +168,10 @@ type CompiledParam = TemplateParam & {
   rawRegex: RegExp
 }
 
-type CaptureIn = (
-  part: TemplatePart,
-) => (name: string, source: string, patternUnit?: string) => string
+// A capture's pattern wrapped in its group, with the unit a check pattern reads it by.
+type WrapCapture = (name: string, source: string, patternUnit?: string) => string
+
+type CaptureIn = (part: TemplatePart) => WrapCapture
 
 // The values of a URL, and whether copies of a name matched only in another case, which the case
 // mark made possible.
@@ -237,19 +224,43 @@ export type CompiledTemplate = {
   toWrittenPair: (text: string) => QueryPair
 }
 
+// A text as a pattern: each placeholder a capture, the text around it a literal.
+export type RegexSourceOptions = {
+  text: string
+  wrapCapture: WrapCapture
+  capture: Capture
+  captures?: Record<string, string>
+  mapLiteral?: MapText
+  patterns?: Record<string, string>
+  // The values that take the least text, so the one behind takes all that is left.
+  shortNames?: Array<string>
+}
+
+export type CompileOptions = {
+  parsed: ParsedTemplate
+  splitPatterns?: Record<string, string>
+  writtenSplitPatterns?: Record<string, string>
+  // The marks a table reads a query under, where a `;` or a leading `amp;` written in a name or a
+  // value would split its pair, and the names whose copies read in any letter case.
+  lenient?: Pick<UrlLenient, 'semicolon' | 'ampersandEntity' | 'case'>
+  // Whether the checks pass a value a flag's name holds, beside the values read so far.
+  isFlagValueChecked?: FlagValueCheck
+}
+
 // A list holds the slash in front of it, `{/name*}`, which the name leaves out.
 export const placeholderRegex = /\{\/?(\w+\*?)\}/g
 export const trailingSlashRegex = /\/$/
+const asciiUpperCaseRegex = /[A-Z]+/g
 
 // A host ends where a path, a query or a list starts, as `{host}{/base*}`.
 const templateRegex =
-  /^(https?|\{\w+\}):\/\/((?:[^/?#{]|\{[^/{}]*\})+)((?:\/|\{\/)[^?#]*)?(\?(?!\?)[^#]*)?$/i
+  /^(?<scheme>https?|\{\w+\}):\/\/(?<host>(?:[^/?#{]|\{[^/{}]*\})+)(?<path>(?:\/|\{\/)[^?#]*)?(?<search>\?(?!\?)[^#]*)?$/i
 // Query names a URL may carry, as `{?max-results,q}`, and behind a fixed query `{&q}`. A name may
 // hold a hyphen, as the platforms write them. The last may be a passed query, as `{?page,query*}`.
-const optionalQueryRegex = /\{([?&])([\w-]+(?:,[\w-]+)*\*?)\}$/
+const optionalQueryRegex = /\{(?<operator>[?&])(?<names>[\w-]+(?:,[\w-]+)*\*?)\}$/
 // A reserved value, as `{+url}`.
 const reservedRegex = /\{\+(\w+)\}/g
-const listSplitRegex = /\{\/(\w+)\*\}\/\{\+(\w+)\}/
+const listSplitRegex = /\{\/(?<list>\w+)\*\}\/\{\+(?<reserved>\w+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentSuffixRegex = /\{#(\w+)\}$/
 const tripletRegex = /^%[0-9a-f]{2}$/i
@@ -374,6 +385,29 @@ export const toBareName = (placeholder: string): string => {
   return isMultiSegment(placeholder) ? placeholder.slice(0, -1) : placeholder
 }
 
+// A text with its ASCII letters in lowercase, as the case mark lowercases a value whose other
+// letters are percent escapes.
+export const toAsciiLowerCaseText = (text: string): string => {
+  return text.replace(asciiUpperCaseRegex, (letters) => letters.toLowerCase())
+}
+
+// A value as its group reads it. The path is matched with a decoded `%` and `/` written as `%25`
+// and `%2F`, so a value there decodes once more, and a list is cut at the slashes left.
+const toGroupValue = (captured: Captured, value: string): UrlValue => {
+  if (captured.part !== 'path') {
+    return value
+  }
+
+  if (!captured.isList) {
+    return decodePercent(value)
+  }
+
+  return value
+    .split('/')
+    .filter((segment) => segment)
+    .map(decodePercent)
+}
+
 // The names whose job comes from where they sit in the scheme and the host.
 const toJobs = (scheme: string, host: string): TemplateJobs => {
   const labels = host.split('.')
@@ -437,7 +471,9 @@ export const isTypedValue = (value: unknown): boolean => {
 // A value as the types write it: a number or a boolean as its text, null as no value, and a map of
 // any prototype as a plain one. A list item or a map entry that holds nothing is left out.
 const toTypedValue = (value: unknown): UrlValue | undefined => {
-  const toTexts = (items: Array<unknown>): Array<string> => items.filter(isPresent).map(String)
+  const toTexts = (items: Array<unknown>): Array<string> => {
+    return items.filter(isPresent).map(String)
+  }
 
   if (isNullish(value)) {
     return
@@ -613,7 +649,7 @@ const encodePathValue = (value: string, part: TextPart): string => {
 
 // A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own
 // commas encoded, so the separators stay apart from them.
-const encodeSlot = (value: UrlValue, encode: (value: string) => string): string => {
+const encodeSlot = (value: UrlValue, encode: MapText): string => {
   const items = isPlainObject(value) ? toMapItems(value) : value
 
   if (!Array.isArray(items)) {
@@ -631,19 +667,6 @@ const fillQueryValue = (
   encodeFixedText: MapText,
 ): string => {
   return mapTemplate(template, (name) => encodeSlot(values[name], encodeValue), encodeFixedText)
-}
-
-// A map in a list slot, one `name=value` segment per name.
-const encodeMapSegments = (map: UrlMap, encode: (value: string) => string): string => {
-  return toMapEntries(map)
-    .map(([name, value]) => `${encode(name)}=${encode(value)}`)
-    .join('/')
-}
-
-const encodePath = (value: string | Array<string>, part: TextPart): string => {
-  const items = coerceArray(value)
-
-  return items.map((item) => encodePathValue(item, part)).join('/')
 }
 
 // Fixed text of a template as a URL carries it, its placeholders kept.
@@ -716,10 +739,6 @@ export const encodeReservedSlot = (value: UrlValue, isStrict: boolean, part: Tex
   const items = isPlainObject(value) ? toMapItems(value) : coerceArray(value)
 
   return items.map((item) => encodeReservedValue(item, isStrict, part)).join(',')
-}
-
-const encodeStrict = (value: string | Array<string>): string => {
-  return Array.isArray(value) ? value.map(encodeStrictValue).join('/') : encodeStrictValue(value)
 }
 
 // A path decoded segment by segment, so `%40` and `@` compare equal. A decoded `%` and `/` are
@@ -864,16 +883,15 @@ const toLiteralSource = (text: string): string => {
 
 // A placeholder becomes the capture, the text around it a literal, decoded for a path so an
 // encoded brace in it stays a literal, and encoded for a raw query value as the template writes it.
-export const toRegexSource = (
-  text: string,
-  wrapCapture: (name: string, source: string, patternUnit?: string) => string,
-  capture: Capture,
-  captures: Record<string, string> = {},
-  mapLiteral: MapText = (literal) => literal,
-  patterns: Record<string, string> = {},
-  // The values that take the least text, so the one behind takes all that is left.
-  shortNames: Array<string> = [],
-): string => {
+export const toRegexSource = ({
+  text,
+  wrapCapture,
+  capture,
+  captures = {},
+  mapLiteral = (literal) => literal,
+  patterns = {},
+  shortNames = [],
+}: RegexSourceOptions): string => {
   const pieces = text
     .split(placeholderRegex)
     .map((piece, index) => (index % 2 === 1 ? piece : mapLiteral(piece)))
@@ -887,10 +905,9 @@ export const toRegexSource = (
     return countValues(pieces.slice(index, end === -1 ? undefined : end))
   }
 
-  // A segment of several values is read once, in a lookahead, so a part behind it that fails retries
-  // none of its splits. A pattern can take a slash, so the count of slashes in front of its end
-  // keeps it in the segment. Behind a list or a reserved value that count is unknown, and a segment
-  // holding one is left open too.
+  // A segment of several values is read once, in a lookahead, so a failing part behind it retries
+  // none of its splits. A slash count keeps a pattern that takes a slash inside the segment, so a
+  // segment holding or behind a list or a reserved value, where the count is unknown, stays open.
   let isSegmentOpen = false
   let isCountKnown = true
   let slashCount = 0
@@ -1023,6 +1040,8 @@ export const toAsciiHost = (host: string): string => {
 
 // A template as its scheme, host, path, query parameters and fragment.
 export const parseTemplate = (template: string): ParsedTemplate => {
+  validateOldSpellings(template)
+  validateBraces(template)
   validateExpressions(template)
 
   const [body, givenFragment] = cutFragment(template)
@@ -1036,7 +1055,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 
   validateTemplateMatch(template, base, match)
 
-  const [, givenScheme, givenHost, givenPath = '', search] = match
+  const { scheme: givenScheme, host: givenHost, path: givenPath = '', search } = match.groups ?? {}
 
   validateHostText(template, givenHost)
 
@@ -1048,9 +1067,9 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 
   const jobs = toJobs(scheme, host)
   const reservedNames = [...givenPath.matchAll(reservedRegex)].map(([, name]) => name)
-  const split = listSplitRegex.exec(givenPath)
-  const hasSplit = split !== null && `{/${split[1]}*}` !== basePlaceholder
-  const listSplit = hasSplit ? { list: split[1], reserved: split[2] } : undefined
+  const split = listSplitRegex.exec(givenPath)?.groups
+  const hasSplit = split !== undefined && `{/${split.list}*}` !== basePlaceholder
+  const listSplit = hasSplit ? { list: split.list, reserved: split.reserved } : undefined
   const baseNames = givenPath.startsWith(basePlaceholder) ? ['base*'] : []
   const splitNames = listSplit ? [`${listSplit.list}*`] : []
 
@@ -1061,15 +1080,17 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     reservedNames,
     besideNames: [...baseNames, ...splitNames],
   })
-  validateOptionalPlacement(template, optional?.[1], search)
+  validateOptionalPlacement(template, optional?.groups?.operator, search)
 
-  const queryNames = optional ? optional[2].split(',') : []
+  const queryNames = optional?.groups?.names.split(',') ?? []
   const passedName = queryNames.at(-1)?.endsWith('*') ? queryNames.pop()?.slice(0, -1) : undefined
   const optionalNames = queryNames
   const isOpen = givenPath.endsWith(openTailSuffix)
   const entries = search ? [...toSearchParams(parseQuery(search))] : []
 
-  const isNameFlag = ([name, value]: [string, string]): boolean => name.includes('{') && !value
+  const isNameFlag = ([name, value]: [string, string]): boolean => {
+    return name.includes('{') && !value
+  }
   const nameFlags = entries.filter(isNameFlag).map(([name]) => name)
   const valueEntries = entries.filter((entry) => !isNameFlag(entry))
 
@@ -1096,11 +1117,10 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   const fragmentText = givenFragment ?? ''
   const fragmentReservedNames = [...fragmentText.matchAll(reservedRegex)].map(([, name]) => name)
   const fragment = givenFragment?.replace(reservedRegex, '{$1}')
-  const placeholderNames = [...`${base}${fragmentText}`.matchAll(placeholderRegex)].map(
-    ([, name]) => toBareName(name),
-  )
+  const placeholders = [...`${base}${fragmentText}`.matchAll(placeholderRegex)]
+  const placeholderNames = placeholders.map(([, name]) => toBareName(name))
 
-  const names: TemplateNames = {
+  const names: TemplateNameLists = {
     template,
     queryValueNames: paramNames.slice(params.length),
     placeholderNames,
@@ -1140,6 +1160,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   // A template that writes a query or a fragment keeps the URL's own for itself.
   const isClosed = Boolean(search) || optional !== null || fragment !== undefined
   const isRest = !isClosed && givenPath.endsWith(`{+${lastName}}`)
+  const templateText = `${scheme}${host}${path}${search ?? ''}${fragment ?? ''}`
 
   return {
     text: template,
@@ -1149,9 +1170,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     search,
     isOpen,
     jobs,
-    names: [
-      ...`${scheme}${host}${path}${search ?? ''}${fragment ?? ''}`.matchAll(placeholderRegex),
-    ].map(([, name]) => name),
+    names: [...templateText.matchAll(placeholderRegex)].map(([, name]) => name),
     params,
     optionalNames,
     reservedNames,
@@ -1168,16 +1187,13 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 // A parsed template as the patterns that read a URL and the function that writes one. A value of
 // two in one part of the URL whose check is a pattern is read by that pattern, as `splitPatterns`
 // gives it.
-export const compileTemplate = (
-  parsed: ParsedTemplate,
-  splitPatterns: Record<string, string> = {},
-  writtenSplitPatterns: Record<string, string> = splitPatterns,
-  // The marks a table reads a query under, where a `;` or a leading `amp;` written in a name or a
-  // value would split its pair, and the names whose copies read in any letter case.
-  lenient: Pick<UrlLenient, 'semicolon' | 'ampersandEntity' | 'case'> = {},
-  // Whether the checks pass a value a flag's name holds, beside the values read so far.
-  isFlagValueChecked: FlagValueCheck = () => true,
-): CompiledTemplate => {
+export const compileTemplate = ({
+  parsed,
+  splitPatterns = {},
+  writtenSplitPatterns = splitPatterns,
+  lenient = {},
+  isFlagValueChecked = () => true,
+}: CompileOptions): CompiledTemplate => {
   const { scheme, host, path, isOpen, names, reservedNames, restName } = parsed
   const captured: Array<Captured> = []
   const captureIn: CaptureIn = (part) => {
@@ -1240,22 +1256,19 @@ export const compileTemplate = (
     return toPair(text)
   }
   const params = parsed.params.map((param): CompiledParam => {
-    const source = toRegexSource(
-      param.value,
-      captureIn('query'),
-      queryCapture,
-      {},
-      undefined,
-      splitPatterns,
-    )
-    const rawSource = toRegexSource(
-      param.value,
-      captureIn('query'),
-      queryCapture,
-      {},
-      encodeQueryText,
-      writtenSplitPatterns,
-    )
+    const source = toRegexSource({
+      text: param.value,
+      wrapCapture: captureIn('query'),
+      capture: queryCapture,
+      patterns: splitPatterns,
+    })
+    const rawSource = toRegexSource({
+      text: param.value,
+      wrapCapture: captureIn('query'),
+      capture: queryCapture,
+      mapLiteral: encodeQueryText,
+      patterns: writtenSplitPatterns,
+    })
     const isShared = countValues(param.value.split(placeholderRegex)) > 1
     const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
     const rawGuard = isShared ? toLengthGuard(writtenPartMaxLength) : ''
@@ -1273,22 +1286,19 @@ export const compileTemplate = (
   })
   // A flag's name is read as a path segment is: a value stops at a slash.
   const nameFlags = parsed.nameFlags.map((text): CompiledNameFlag => {
-    const source = toRegexSource(
+    const source = toRegexSource({
       text,
-      captureIn('query'),
-      pathCapture,
-      {},
-      undefined,
-      splitPatterns,
-    )
-    const rawSource = toRegexSource(
+      wrapCapture: captureIn('query'),
+      capture: pathCapture,
+      patterns: splitPatterns,
+    })
+    const rawSource = toRegexSource({
       text,
-      captureIn('query'),
-      writtenPathCapture,
-      {},
-      encodeQueryName,
-      writtenSplitPatterns,
-    )
+      wrapCapture: captureIn('query'),
+      capture: writtenPathCapture,
+      mapLiteral: encodeQueryName,
+      patterns: writtenSplitPatterns,
+    })
     const isShared = countValues(text.split(placeholderRegex)) > 1
     const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
     const rawGuard = isShared ? toLengthGuard(writtenPartMaxLength) : ''
@@ -1302,11 +1312,11 @@ export const compileTemplate = (
   const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
   // A pair under a name the template takes is no flag, as `print` of `?p{id}&print`.
   const matchFlagPattern = (flag: CompiledNameFlag, name: string): RegExpExecArray | undefined => {
-    const match = isAnyOf(name, takenNames) ? null : flag.regex.exec(name)
-
-    if (match) {
-      return match
+    if (isAnyOf(name, takenNames)) {
+      return
     }
+
+    return flag.regex.exec(name) ?? undefined
   }
   // Nor is a pair whose value a check refuses.
   const matchFlagName = (
@@ -1400,26 +1410,26 @@ export const compileTemplate = (
     hasValueBehindReserved(path, reservedNames)
   const pathGuard = isSharedPath ? toLengthGuard(sharedPartMaxLength) : ''
   const rawPathGuard = isSharedPath ? toLengthGuard(writtenPartMaxLength) : ''
-  const pathSource = toRegexSource(
-    path.replace(trailingSlashRegex, ''),
-    captureIn('path'),
-    pathCapture,
-    pathCaptures,
-    decodePath,
-    splitPatterns,
-    reservedNames,
-  )
+  const pathSource = toRegexSource({
+    text: path.replace(trailingSlashRegex, ''),
+    wrapCapture: captureIn('path'),
+    capture: pathCapture,
+    captures: pathCaptures,
+    mapLiteral: decodePath,
+    patterns: splitPatterns,
+    shortNames: reservedNames,
+  })
   // A template with no path is a site, which a URL names with or without the slash of its root.
   const rawPathSource = path
-    ? toRegexSource(
-        path,
-        captureIn('path'),
-        writtenPathCapture,
-        pathCaptures,
-        (literal) => encodeLiteral(literal, 'path'),
-        writtenSplitPatterns,
-        reservedNames,
-      )
+    ? toRegexSource({
+        text: path,
+        wrapCapture: captureIn('path'),
+        capture: writtenPathCapture,
+        captures: pathCaptures,
+        mapLiteral: (literal) => encodeLiteral(literal, 'path'),
+        patterns: writtenSplitPatterns,
+        shortNames: reservedNames,
+      })
     : '/?'
   const isOpenEnded = isOpen || restName !== undefined
   const readEndingGuard = isOpenEnded
@@ -1439,46 +1449,46 @@ export const compileTemplate = (
     fragmentReservedNames.map((name) => [name, reservedCapture]),
   )
   // A fragment is read as a path is: a value up to the next slash, a reserved one as written.
-  const toFragmentRegex = (
-    capture: Capture,
-    mapLiteral: MapText,
-    patterns: Record<string, string>,
-    maxLength: number,
-    flags: string,
-  ): RegExp | undefined => {
+  const toFragmentRegex = ({
+    capture,
+    mapLiteral,
+    patterns,
+    maxLength,
+    flags,
+  }: FragmentRegexOptions): RegExp | undefined => {
     if (fragment === undefined) {
       return
     }
 
-    const source = toRegexSource(
-      fragment,
-      captureIn('fragment'),
+    const source = toRegexSource({
+      text: fragment,
+      wrapCapture: captureIn('fragment'),
       capture,
-      fragmentCaptures,
+      captures: fragmentCaptures,
       mapLiteral,
       patterns,
-      fragmentReservedNames,
-    )
+      shortNames: fragmentReservedNames,
+    })
     const isShared =
       fragmentReservedNames.length > 1 || hasValueBehindReserved(fragment, fragmentReservedNames)
     const guard = isShared ? toLengthGuard(maxLength) : ''
 
     return new RegExp(`^${guard}${toEndingGuard(fragment, mapLiteral)}${source}$`, flags)
   }
-  const fragmentRegex = toFragmentRegex(
-    pathCapture,
-    decodePath,
-    splitPatterns,
-    sharedPartMaxLength,
-    'di',
-  )
-  const rawFragmentRegex = toFragmentRegex(
-    writtenPathCapture,
-    (literal) => encodeLiteral(literal, 'fragment'),
-    writtenSplitPatterns,
-    writtenPartMaxLength,
-    'd',
-  )
+  const fragmentRegex = toFragmentRegex({
+    capture: pathCapture,
+    mapLiteral: decodePath,
+    patterns: splitPatterns,
+    maxLength: sharedPartMaxLength,
+    flags: 'di',
+  })
+  const rawFragmentRegex = toFragmentRegex({
+    capture: writtenPathCapture,
+    mapLiteral: (literal) => encodeLiteral(literal, 'fragment'),
+    patterns: writtenSplitPatterns,
+    maxLength: writtenPartMaxLength,
+    flags: 'd',
+  })
 
   const readFragment: CompiledTemplate['readFragment'] = (hash, known) => {
     const match = fragmentRegex?.exec(decodePath(hash))
@@ -1586,14 +1596,14 @@ export const compileTemplate = (
         return false
       }
 
-      const read = toGroupValue(groupCaptured, value)
+      const groupValue = toGroupValue(groupCaptured, value)
       const known = values[groupCaptured.name]
 
       if (known !== undefined) {
-        return isSameCopy(groupCaptured.name, known, read, copyRead)
+        return isSameCopy(groupCaptured.name, known, groupValue, copyRead)
       }
 
-      values[groupCaptured.name] = read
+      values[groupCaptured.name] = groupValue
 
       return true
     })
@@ -1737,10 +1747,12 @@ export const compileTemplate = (
   }
   const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty') => {
     const isStrict = encoding === 'strict'
+    const encodeQueryItem = isStrict ? encodeStrictValue : encodePrettyQueryValue
+    const encodeName = isStrict ? encodeStrictValue : encodeQueryName
     let isMoved = false
     const fillPlaceholders = (text: string, part: TextPart): string => {
-      const encode = (value: string | Array<string>): string => {
-        return isStrict ? encodeStrict(value) : encodePath(value, part)
+      const encodeItem = (item: string): string => {
+        return isStrict ? encodeStrictValue(item) : encodePathValue(item, part)
       }
 
       return text.replace(placeholderRegex, (_placeholder, name: string) => {
@@ -1761,18 +1773,19 @@ export const compileTemplate = (
 
         // A list holds the slash in front of it, so a list of no segment writes nothing.
         if (!isMultiSegment(name)) {
-          return encodeSlot(value, encode)
+          return encodeSlot(value, encodeItem)
         }
 
+        // A map in a list slot is one `name=value` segment per name.
         if (isPlainObject(value)) {
-          const encodeItem = (item: string): string => {
-            return isStrict ? encodeStrictValue(item) : encodePathValue(item, part)
-          }
+          const segments = toMapEntries(value).map(([entryName, item]) => {
+            return `${encodeItem(entryName)}=${encodeItem(item)}`
+          })
 
-          return `/${encodeMapSegments(value, encodeItem)}`
+          return `/${segments.join('/')}`
         }
 
-        return value.length > 0 ? `/${encode(value)}` : ''
+        return value.length > 0 ? `/${coerceArray(value).map(encodeItem).join('/')}` : ''
       })
     }
     const pairs: Array<QueryPair> = []
@@ -1784,12 +1797,7 @@ export const compileTemplate = (
         continue
       }
 
-      const text = fillQueryValue(
-        own.value,
-        values,
-        isStrict ? encodeStrictValue : encodePrettyQueryValue,
-        encodeQueryText,
-      )
+      const text = fillQueryValue(own.value, values, encodeQueryItem, encodeQueryText)
 
       pairs.push(appendValue(own.pair, text))
     }
@@ -1802,9 +1810,7 @@ export const compileTemplate = (
         hasFlagSlash = true
       }
 
-      return isStrict
-        ? encodeStrictValue(value)
-        : encodePrettyQueryValue(value).replaceAll('=', '%3D')
+      return encodeQueryItem(value).replaceAll('=', '%3D')
     }
 
     for (const { text } of nameFlags) {
@@ -1822,8 +1828,8 @@ export const compileTemplate = (
         continue
       }
 
-      const writtenName = isStrict ? encodeStrictValue(name) : encodeQueryName(name)
-      const writtenValue = encodeSlot(value, isStrict ? encodeStrictValue : encodePrettyQueryValue)
+      const writtenName = encodeName(name)
+      const writtenValue = encodeSlot(value, encodeQueryItem)
 
       pairs.push(toPair(`${writtenName}=${writtenValue}`))
     }
@@ -1841,8 +1847,8 @@ export const compileTemplate = (
           return
         }
 
-        const writtenName = isStrict ? encodeStrictValue(name) : encodeQueryName(name)
-        const writtenValue = isStrict ? encodeStrictValue(item) : encodePrettyQueryValue(item)
+        const writtenName = encodeName(name)
+        const writtenValue = encodeQueryItem(item)
 
         pairs.push(toWrittenPair(`${writtenName}=${writtenValue}`))
       }
@@ -1883,7 +1889,7 @@ export const compileTemplate = (
 
     // A scheme or host value can move the URL to another scheme or host that still parses, as the
     // scheme `https://evil.example/x?`, and a host value can hold a space no URL takes.
-    // biome-ignore lint/plugin: the host holds its port, which isHostOf leaves out.
+    // biome-ignore lint/plugin: The host holds its port, which isHostOf leaves out.
     if (!parsedUrl || !isHttpUrl(parsedUrl) || parsedUrl.host !== filledHost) {
       return
     }
