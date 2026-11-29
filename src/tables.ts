@@ -37,19 +37,31 @@ import {
 import {
   basePlaceholder,
   type CompiledTemplate,
+  captureIn,
+  claimFlags,
   compileTemplate,
   encodeLiteral,
   encodeParserText,
+  encodeQueryName,
+  encodeQueryText,
   encodeReservedSlot,
+  encodeValue,
   type FlagValueCheck,
+  fillTemplate,
+  getCaptured,
+  getTemplateValues,
   isMultiSegment,
   isTypedValue,
   type ListSplit,
   mapTemplate,
   openTailName,
+  orderPairs,
   type ParsedTemplate,
   parseTemplate,
   placeholderRegex,
+  readFlagName,
+  readFragment,
+  readTemplateUrl,
   sharedPartMaxLength,
   splitPath,
   type TemplateJobs,
@@ -62,6 +74,7 @@ import {
   toSlotText,
   toValueParts,
   toValueText,
+  toWrittenPair,
 } from './templates.js'
 import type {
   UrlBuildOptions,
@@ -105,7 +118,7 @@ import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 
 // One URL of a row: its main one or an alias.
 type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
-  Pick<CompiledTemplate, 'orderPairs'> & {
+  Pick<RowTemplateOptions, 'options' | 'checks' | 'rowChecks' | 'lenient' | 'originNames'> & {
     rowIndex: number
     isAlias: boolean
     // The query parameters the template sets itself.
@@ -116,54 +129,33 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     // value from, as `id={id}`.
     fixedQuery: Array<[name: string, value: string]>
     valueNames: Array<string>
-    // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-    // the pair holds another value than the template takes or spells the name in another case or
-    // escapes it otherwise.
-    readOwnPair: (
-      pair: QueryPair,
-      values: Record<string, UrlValue>,
-    ) => Array<[name: string, value: string]> | undefined
-    // The host and path a URL the template takes matches, as given and with an optional `www`.
+    // The template as a table reads it, without the base, and as a build writes it, with it.
+    parsed: ParsedTemplate
+    compiled: CompiledTemplate
+    builtCompiled: Lazy<CompiledTemplate>
+    hasBase: boolean
+    // Whether the path ends in a slash, or undefined where it ends open or is empty.
+    hasSlash?: boolean
+    // Whether a URL the template takes names the platform, and whether a host entry is tested.
+    doesClaimUrls: boolean
+    hasHostCheck: boolean
+    // The host and path a URL the template takes matches, as given and with an optional `www`, a
+    // URL it built on any host, and each as the URL writes it.
     asGivenRegex: RegExp
     optionalWwwRegex: Lazy<RegExp>
+    builtRegex: Lazy<RegExp>
+    rawAsGivenRegex: Lazy<RegExp>
+    rawOptionalWwwRegex: Lazy<RegExp>
     hostHint?: HostHint
-    // The values of a URL the template takes, read as given or with an optional `www`, and with the
-    // other trailing slash where its mark covers the template. A row read on the stand-in host gets
-    // the scheme, host and base the URL is read under.
-    readParams: (
-      tableUrl: TableUrl,
-      isWwwOptional: boolean,
-      isSlashLoose: boolean,
-      origin?: ReadOrigin,
-    ) => TemplateRead | undefined
-    // The values of a URL as it spells them, read only from a URL written as the template is, or in
-    // a spelling a mark covers, then written in the template's spelling. A respelled read also takes
-    // the other trailing slash where the mark covers it, and a case-free one fixed text in any case.
-    readRawParams: (
-      tableUrl: TableUrl,
-      isWwwOptional: boolean,
-      params: Record<string, UrlValue>,
-      lowercaseNames: Array<string>,
-      isRespelled: boolean,
-      isCaseFree: boolean,
-    ) => RawRead | undefined
-    // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
-    // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
-    hasNonUtf8Value: (rawRead: RawRead) => boolean
     // Whether the trailing slash mark covers the template.
     isSlashFree: boolean
     // Whether the template's path opens on `//`, which a read keeps as the URL writes it.
     isSlashWritten: boolean
-    // The reserved values of the path and the fragment the pipe escape mark covers.
+    // The reserved values of the path and the fragment, and the ones the pipe escape mark covers.
+    everyReservedName: Array<string>
     pipeNames: Array<string>
-    // The template's URL with values written as they were read, and the pairs no row names kept.
-    getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
-    // The origin of a template that writes `https` itself, with the host values as the URL has them.
-    getHttpsOrigin: (rawParams: RawParams) => string | undefined
     // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
     isHttpsWritten: boolean
-    // The checks that refuse the values, the table's before the row's, or none where they pass.
-    toRefusal: (params: Record<string, UrlValue>) => BuiltUrl['refusal']
     // The path without its trailing slash and the own parameter names, with every value left out,
     // and whether the path has an open tail. Two templates of one shape differ only in their values
     // and host, as two rows for two values of `format`.
@@ -176,15 +168,10 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     openDepth: number
     // Whether the template writes a fragment, which a URL it takes has to carry.
     hasFragment: boolean
-    // The flags whose name holds a value, as `?article{id}`, and whether a pair is one of them.
+    // The flags whose name holds a value, as `?article{id}`.
     nameFlagCount: number
-    isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
     // Every value the template writes, the names a check or a value case mark may give.
     checkNames: Array<string>
-    // A page's origin fills the slots that hold the scheme, the host and the tenant domain.
-    getUrl: (params?: UrlValues, encoding?: UrlEncoding, site?: SiteOrigin) => BuiltUrl
-    // The template's URL for the values, neither checked nor read back.
-    fillUrl: (params: UrlValues) => string | undefined
   }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
@@ -194,6 +181,13 @@ type BuiltUrl = {
   url?: string
   refusal?: 'table' | 'row'
 }
+
+type GetUrl = (
+  template: RowTemplate,
+  params?: UrlValues,
+  encoding?: UrlEncoding,
+  site?: SiteOrigin,
+) => BuiltUrl
 
 type HostEntry = string | RegExp | UrlHostCheck
 
@@ -817,7 +811,860 @@ const isListedHost = (host: string, options: UrlTableOptions): boolean => {
   )
 }
 
-// A template as two functions: the values of a URL it takes, and its URL for a page's values.
+// The checks that refuse the values, the table's before the row's, or none where they pass.
+const toRefusal = (
+  template: RowTemplate,
+  listParams: Record<string, UrlValue>,
+): BuiltUrl['refusal'] => {
+  const { checks, rowChecks } = template
+  const params = toCheckParams(listParams)
+  const entries = Object.entries(params)
+
+  if (entries.some(([name, value]) => !(checks[name]?.(value) ?? true))) {
+    return 'table'
+  }
+
+  if (entries.some(([name, value]) => !(rowChecks[name]?.(value, params) ?? true))) {
+    return 'row'
+  }
+}
+
+// A reserved value is read as the URL spells it, so a URL it holds stays that URL: the text its
+// match took, and for the one that ends the template the query and the fragment behind it too.
+const readWritten = (
+  template: RowTemplate,
+  tableUrl: TableUrl,
+  name: string,
+  range: [number, number],
+): string | undefined => {
+  const { restName } = template
+  const writtenPath = tableUrl.path
+  const hostLength = tableUrl.hostname.length
+  const start = toWrittenOffset(writtenPath, range[0] - hostLength)
+  const end = toWrittenOffset(writtenPath, range[1] - hostLength)
+
+  // A match that ends inside a character as written has no text of its own there.
+  if (start === undefined || end === undefined) {
+    return
+  }
+
+  if (name !== restName) {
+    return writtenPath.slice(start, end)
+  }
+
+  return `${writtenPath.slice(start)}${readWrittenRest(tableUrl)}`
+}
+
+const readReserved = (
+  template: RowTemplate,
+  match: RegExpExecArray,
+  tableUrl: TableUrl,
+  params: Record<string, UrlValue>,
+): boolean => {
+  const { compiled } = template
+  const { reservedNames } = template.parsed
+  for (const [group, range] of Object.entries(match.indices?.groups ?? {})) {
+    const { name } = getCaptured(compiled, group)
+
+    if (!range || !reservedNames.includes(name)) {
+      continue
+    }
+
+    const value = readWritten(template, tableUrl, name, range)
+
+    if (value === undefined) {
+      return false
+    }
+
+    params[name] = value
+  }
+
+  return true
+}
+
+// Each split of the segments a list and the reserved value behind it share is tried, and the
+// first one every check passes is read. The value with the check takes all it can: a checked
+// list its most segments first, and the value behind an unchecked list the fewest list segments.
+const readListSplit = (
+  template: RowTemplate,
+  split: ListSplit,
+  match: RegExpExecArray,
+  tableUrl: TableUrl,
+  params: Record<string, UrlValue>,
+): Record<string, UrlValue> => {
+  const { compiled, checks, rowChecks, restName } = template
+  // The row took the URL, so its match holds both values.
+  const findRange = (name: string): [number, number] => {
+    const ranges = Object.entries(match.indices?.groups ?? {})
+    const found = ranges.find(
+      ([group, range]) => range && getCaptured(compiled, group).name === name,
+    )
+
+    return found?.[1] ?? [0, 0]
+  }
+  const listRange = findRange(split.list)
+  const reservedRange = findRange(split.reserved)
+  const segments = match.input.slice(listRange[0], reservedRange[1]).split('/')
+  const writtenPath = tableUrl.path
+  const hostLength = tableUrl.hostname.length
+  // The row read the reserved value as written already, so both ends fall between characters.
+  const listStart = toWrittenOffset(writtenPath, listRange[0] - hostLength)
+  const end = toWrittenOffset(writtenPath, reservedRange[1] - hostLength)
+
+  if (listStart === undefined || end === undefined) {
+    return params
+  }
+
+  // Decoding writes no slash, so the segments as written are the segments read, one for one.
+  const writtenSegments = writtenPath.slice(listStart, end).split('/')
+  const writtenStarts = [listStart + 1]
+
+  for (const [index, segment] of writtenSegments.entries()) {
+    writtenStarts.push(writtenStarts[index] + segment.length + (index > 0 ? 1 : 0))
+  }
+
+  let rest = ''
+
+  if (split.reserved === restName) {
+    rest = `${writtenPath.slice(end)}${readWrittenRest(tableUrl)}`
+  }
+
+  const hasListCheck = (checks[split.list] ?? rowChecks[split.list]) !== undefined
+  const counts = [...segments.keys()]
+
+  for (const count of hasListCheck ? counts.reverse() : counts) {
+    const listSegments = segments.slice(0, count)
+    const reserved = `${writtenPath.slice(writtenStarts[count], end)}${rest}`
+
+    // An empty segment stays in the reserved value, as `/b` of `a//b`.
+    if (listSegments.length === 0 || listSegments.includes('') || !reserved) {
+      continue
+    }
+
+    const list = listSegments.map(decodePercent)
+
+    const candidate = { ...params, [split.list]: list, [split.reserved]: reserved }
+
+    if (toRefusal(template, candidate) === undefined) {
+      return candidate
+    }
+  }
+
+  return params
+}
+
+// The values of a URL whose host and path the regex takes. A URL the template built is read with
+// no host check, as a build trusts the host it is given.
+const readMatch = (
+  template: RowTemplate,
+  tableUrl: TableUrl,
+  regex: RegExp,
+  isHostChecked: boolean,
+  base?: UrlValues,
+): TemplateRead | undefined => {
+  const { parsed, compiled, options, hasHostCheck } = template
+  const { jobs, reservedNames, listSplit } = parsed
+  const { url, hostPath } = tableUrl
+  const match = regex.exec(hostPath)
+
+  if (!match) {
+    return
+  }
+
+  // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
+  // so the host read is checked by `isListedHost`, before the values where the host alone tells.
+  const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
+  const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
+  const isListChecked = isHostChecked && (hasHostCheck || isPageWww) && isHostRead
+
+  if (isListChecked && jobs.parentName === undefined && !isListedHost(url.hostname, options)) {
+    return
+  }
+
+  const read = readTemplateUrl(compiled, match.groups, () => readQuery(tableUrl).searchParams)
+
+  if (!read) {
+    return
+  }
+
+  const params = read.values
+  let { isCaseBlind } = read
+
+  // A template that writes a fragment takes only a URL with one it reads.
+  if (parsed.fragment !== undefined) {
+    const fragmentRead = readFragment(compiled, url.hash.slice(1), params)
+
+    if (!fragmentRead) {
+      return
+    }
+
+    Object.assign(params, { ...fragmentRead.values, ...params })
+
+    if (fragmentRead.isCaseBlind) {
+      isCaseBlind = true
+    }
+  }
+
+  if (isListChecked && jobs.parentName !== undefined) {
+    const parentValue = params[jobs.parentName]
+    const isListed = isString(parentValue)
+      ? isListedIn(parentValue, options.hosts?.tenant)
+      : isListedHost(url.hostname, options)
+
+    if (!isListed) {
+      return
+    }
+  }
+
+  // A host is read with its port, as `forSite` fills it.
+  if (jobs.hostName !== undefined) {
+    params[jobs.hostName] = url.host
+  }
+
+  if (jobs.schemeName !== undefined) {
+    params[jobs.schemeName] = url.protocol.slice(0, -1)
+  }
+
+  if (reservedNames.length > 0 && !readReserved(template, match, tableUrl, params)) {
+    return
+  }
+
+  // A row read under a base sits on the stand-in host, and its checks see the host and base.
+  if (base) {
+    Object.assign(params, base)
+  }
+
+  return {
+    values: listSplit ? readListSplit(template, listSplit, match, tableUrl, params) : params,
+    isCaseBlind,
+  }
+}
+
+// The scheme, host and base a stand-in row is read under, by the names its own template gives.
+const toOriginValues = (
+  template: RowTemplate,
+  origin: ReadOrigin | undefined,
+): UrlValues | undefined => {
+  const { originNames } = template
+  if (!origin) {
+    return
+  }
+
+  const values = toJobValues(originNames, origin)
+
+  if (origin.base) {
+    values.base = origin.base
+  }
+
+  return values
+}
+
+// The values of a URL the template takes, read as given or with an optional `www`, and with the
+// other trailing slash where its mark covers the template. A row read on the stand-in host gets
+// the scheme, host and base the URL is read under.
+const readParams = (
+  template: RowTemplate,
+  tableUrl: TableUrl,
+  isWwwOptional: boolean,
+  isSlashLoose: boolean,
+  origin?: ReadOrigin,
+): TemplateRead | undefined => {
+  const { hasSlash, isSlashFree, doesClaimUrls, optionalWwwRegex, asGivenRegex } = template
+  if (hasSlash !== undefined && tableUrl.isSlashed !== hasSlash && !(isSlashLoose && isSlashFree)) {
+    return
+  }
+
+  if (!doesClaimUrls) {
+    return
+  }
+
+  const regex = isWwwOptional ? getLazy(optionalWwwRegex) : asGivenRegex
+
+  return readMatch(template, tableUrl, regex, true, toOriginValues(template, origin))
+}
+
+// A name the template holds twice reads one value, so two different ones read nothing.
+const readRawGroups = (
+  template: RowTemplate,
+  rawParams: RawParams,
+  groups: Record<string, string> = {},
+): boolean => {
+  const { compiled } = template
+  return Object.entries(groups).every(([group, value]) => {
+    const { name, part } = getCaptured(compiled, group)
+
+    if (rawParams[name] && rawParams[name].value !== value) {
+      return false
+    }
+
+    rawParams[name] = { value, part }
+
+    return true
+  })
+}
+
+// The text a match ran on and its values, in lowercase where the read holds them in lowercase,
+// and with `%7C` as `|` where the pipe escape mark covers them.
+const respellValues = (
+  template: RowTemplate,
+  match: RegExpExecArray,
+  lowercaseNames: Array<string>,
+) => {
+  const { compiled, pipeNames } = template
+  const groups = { ...match.groups }
+  let text = match.input
+  // From the last value back, since a value written shorter moves every range behind it.
+  const ranges = Object.entries(match.indices?.groups ?? {}).sort(([, left], [, right]) => {
+    return right[0] - left[0]
+  })
+
+  for (const [group, range] of ranges) {
+    const captured = getCaptured(compiled, group)
+    const isLowercased = lowercaseNames.includes(captured.name)
+    const isPiped = pipeNames.includes(captured.name)
+
+    if (!isLowercased && !isPiped) {
+      continue
+    }
+
+    const written = text.slice(range[0], range[1])
+    const lowercased = isLowercased ? toLowerCaseValue(written) : written
+    const value = isPiped ? lowercased.replace(escapedPipeRegex, '|') : lowercased
+
+    groups[group] = value
+    text = `${text.slice(0, range[0])}${value}${text.slice(range[1])}`
+  }
+
+  return { text, groups }
+}
+
+// A path with the trailing slash the template writes, where the slash mark covers it.
+const respellSlash = (template: RowTemplate, pathname: string): string => {
+  const { isSlashFree, hasSlash } = template
+  if (!isSlashFree) {
+    return pathname
+  }
+
+  const bare = pathname.replace(trailingSlashRegex, '')
+
+  return hasSlash ? `${bare}/` : bare
+}
+
+// The values of a URL as it spells them, read only from a URL written as the template is, or in
+// a spelling a mark covers, then written in the template's spelling. A respelled read also takes
+// the other trailing slash where the mark covers it, and a case-free one fixed text in any case.
+const readRowRawParams = (
+  template: RowTemplate,
+  tableUrl: TableUrl,
+  isWwwOptional: boolean,
+  params: Record<string, UrlValue>,
+  lowercaseNames: Array<string>,
+  isRespelled: boolean,
+  isCaseFree: boolean,
+): RawRead | undefined => {
+  const { parsed, compiled, ownNames, rawOptionalWwwRegex, rawAsGivenRegex } = template
+  const { jobs } = parsed
+  const ownParams = compiled.params
+  const { url } = tableUrl
+  const { pairs } = readQuery(tableUrl)
+  const toRawRegex = (rawRegex: RegExp): RegExp => {
+    return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
+  }
+  const regex = toRawRegex(getLazy(isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex))
+  const pathname = isRespelled ? respellSlash(template, url.pathname) : url.pathname
+  const match = regex.exec(`${url.hostname}${pathname}`)
+  const rawParams: RawParams = {}
+
+  if (!match) {
+    return
+  }
+
+  const respelledHostPath = respellValues(template, match, lowercaseNames)
+
+  if (!readRawGroups(template, rawParams, respelledHostPath.groups)) {
+    return
+  }
+
+  const respelledPairs = [...pairs]
+  // A parameter given twice or in another spelling than the row's, as another case, is read
+  // differently from server to server. `id%FF` and `id%EF%BF%BD` are one name to a server that
+  // reads an escape no UTF-8 holds as U+FFFD.
+  const isGivenOnce = (name: string, spellings: Array<string>): boolean => {
+    const named = pairs.filter((pair) =>
+      isLooseMatch(toDecodedText(pair.name), toDecodedText(name)),
+    )
+
+    const isSpelled = (pair: QueryPair): boolean => {
+      const rawName = toUpperCaseEscapes(pair.rawName)
+
+      return isCaseFree ? isAnyOf(rawName, spellings) : spellings.includes(rawName)
+    }
+
+    return named.length < 2 && named.every(isSpelled)
+  }
+
+  // The value of a pair the read lowercased, written in lowercase in the pair too.
+  const lowercasePair = (index: number): string => {
+    const { rawName, rawValue = '' } = pairs[index]
+    const value = toLowerCaseValue(rawValue)
+
+    if (value !== rawValue) {
+      respelledPairs[index] = toPair(`${rawName}=${value}`)
+    }
+
+    return value
+  }
+
+  for (const name of parsed.optionalNames) {
+    const index = pairs.findIndex((given) => isNamed(given, name))
+
+    if (!isGivenOnce(name, [name])) {
+      return
+    }
+
+    if (index === -1 || params[name] === undefined) {
+      continue
+    }
+
+    const value = lowercaseNames.includes(name)
+      ? lowercasePair(index)
+      : (pairs[index].rawValue ?? '')
+
+    rawParams[name] = { value, part: 'query' }
+  }
+
+  for (const param of ownParams) {
+    if (!isGivenOnce(param.name, [param.writtenName])) {
+      return
+    }
+
+    // The row took the URL, so a pair under each own name is there.
+    const index = pairs.findIndex((pair) => isNamed(pair, param.name))
+    const { rawName, rawValue } = pairs[index]
+
+    // The read took the URL, so a flag's pair holds no value.
+    if (param.isFlag) {
+      // A flag written with an equals sign and no value, as `?xml=`, is the flag.
+      if (rawValue !== undefined) {
+        respelledPairs[index] = toPair(rawName)
+      }
+
+      continue
+    }
+
+    const queryMatch = toRawRegex(param.rawRegex).exec(rawValue ?? '')
+
+    if (!queryMatch) {
+      return
+    }
+
+    const respelledValue = respellValues(template, queryMatch, lowercaseNames)
+
+    if (!readRawGroups(template, rawParams, respelledValue.groups)) {
+      return
+    }
+
+    if (respelledValue.text !== rawValue) {
+      respelledPairs[index] = toPair(`${rawName}=${respelledValue.text}`)
+    }
+  }
+
+  const flagNames = toFlagNames(pairs)
+  // The decoded read decides which pair each flag takes, and the pair has to be written as the
+  // template writes the flag.
+  const flagIndexes = claimFlags(compiled, flagNames, params)
+
+  for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
+    const index = flagIndexes[flagIndex]
+    const flagMatch =
+      index === -1 ? undefined : toRawRegex(flag.rawRegex).exec(pairs[index].rawName)
+
+    if (!flagMatch) {
+      return
+    }
+
+    const respelledName = respellValues(template, flagMatch, lowercaseNames)
+
+    if (!readRawGroups(template, rawParams, respelledName.groups)) {
+      return
+    }
+
+    // A flag written with an equals sign and no value, as `?article12=`, is the flag.
+    respelledPairs[index] = toPair(respelledName.text)
+  }
+
+  // A flag given twice, as `?article12&%61rticle12`, is read differently from server to server.
+  const hasFlagCopy = flagNames.some((name, index) => {
+    return (
+      name !== undefined &&
+      !flagIndexes.includes(index) &&
+      readFlagName(compiled, name, params) !== undefined
+    )
+  })
+
+  if (hasFlagCopy) {
+    return
+  }
+
+  // A passed query takes every pair no other part of the template names.
+  if (parsed.passedName !== undefined && lowercaseNames.includes(parsed.passedName)) {
+    for (const [index, pair] of pairs.entries()) {
+      if (!flagIndexes.includes(index) && !isNamed(pair, [...ownNames, ...parsed.optionalNames])) {
+        lowercasePair(index)
+      }
+    }
+  }
+
+  let hash: string | undefined
+  const { rawFragmentRegex } = compiled
+
+  if (rawFragmentRegex) {
+    const fragmentMatch = toRawRegex(rawFragmentRegex).exec(url.hash.slice(1))
+
+    if (!fragmentMatch) {
+      return
+    }
+
+    const respelledFragment = respellValues(template, fragmentMatch, lowercaseNames)
+
+    if (!readRawGroups(template, rawParams, respelledFragment.groups)) {
+      return
+    }
+
+    hash = `#${respelledFragment.text}`
+  }
+
+  if (jobs.hostName !== undefined) {
+    rawParams[jobs.hostName] = { value: url.host, part: 'host' }
+  }
+
+  if (jobs.schemeName !== undefined) {
+    rawParams[jobs.schemeName] = { value: url.protocol.slice(0, -1), part: 'host' }
+  }
+
+  return {
+    params: rawParams,
+    values: params,
+    pathname: respelledHostPath.text.slice(url.hostname.length),
+    pairs: respelledPairs,
+    hash,
+    isRespelled,
+  }
+}
+
+// Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
+// reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
+const hasNonUtf8Value = (template: RowTemplate, rawRead: RawRead): boolean => {
+  const { parsed, ownNames, everyReservedName } = template
+  const values = Object.entries(rawRead.params)
+    .filter(([name]) => !everyReservedName.includes(name))
+    .map(([, param]) => param.value)
+  // A passed query takes every pair no other part of the template names.
+  const namedNames = [...ownNames, ...parsed.optionalNames]
+  const passedPairs =
+    parsed.passedName === undefined
+      ? []
+      : rawRead.pairs.filter((pair) => !isNamed(pair, namedNames))
+
+  return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
+}
+
+// The template's URL with values written as they were read, and the pairs no row names kept.
+const getRawUrl = (
+  template: RowTemplate,
+  rawRead: RawRead,
+  keptPairs: Array<QueryPair>,
+): RawUrl | undefined => {
+  const { parsed, compiled } = template
+  const { scheme, host, path } = parsed
+  const ownParams = compiled.params
+  const rawParams = rawRead.params
+  let isFilled = true
+  // A value moved to another part of the URL is written as a pretty build writes it there. A
+  // host takes only a value every part reads the same way.
+  const fillValue = (name: string, part: TemplatePart): string => {
+    const rawParam = rawParams[name]
+    const value = rawRead.values[name]
+
+    if (!rawParam) {
+      isFilled = false
+
+      return ''
+    }
+
+    if (rawParam.part === part || plainValueRegex.test(rawParam.value)) {
+      return rawParam.value
+    }
+
+    if (part === 'host' || !isString(value)) {
+      isFilled = false
+
+      return ''
+    }
+
+    return encodeValue(compiled.lenient, value, part)
+  }
+  const fill = (text: string, part: TemplatePart, mapLiteral?: MapText): string => {
+    const fillPlaceholder = (placeholder: string): string => {
+      return fillValue(toBareName(placeholder), part)
+    }
+
+    return mapTemplate(text, fillPlaceholder, mapLiteral)
+  }
+  const fillText = (text: string, part: TextPart): string => {
+    return fill(text, part, (literal) => encodeLiteral(literal, part))
+  }
+  const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
+  const pairs = ownParams.map((own) => {
+    if (!own.isFilled) {
+      return own.pair
+    }
+
+    return appendValue(
+      own.pair,
+      fill(own.value, 'query', (text) => encodeQueryText(compiled.lenient, text)),
+    )
+  })
+
+  for (const { text } of compiled.nameFlags) {
+    const flagText = fill(text, 'query', (literal) => encodeQueryName(compiled.lenient, literal))
+
+    pairs.push(toWrittenPair(compiled.lenient, flagText))
+  }
+
+  for (const name of parsed.optionalNames) {
+    if (rawParams[name]) {
+      pairs.push(toPair(`${name}=${fillValue(name, 'query')}`))
+    }
+  }
+
+  const filledPath = fillText(path, 'path')
+  const hash =
+    parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
+
+  // A `.` or `..` segment is resolved away by a parser, so the URL would name another path.
+  if (!isFilled || filledPath.split('/').some((segment) => dotSegmentRegex.test(segment))) {
+    return
+  }
+
+  const writtenPairs = orderPairs(compiled, [...pairs, ...keptPairs], rawRead.values)
+
+  return {
+    base: writeBase(`${origin}${filledPath}`, writtenPairs),
+    pairs: writtenPairs,
+    hash,
+  }
+}
+
+// The origin of a template that writes `https` itself, with the host values as the URL has them.
+const getHttpsOrigin = (template: RowTemplate, rawParams: RawParams): string | undefined => {
+  const { scheme, host } = template.parsed
+  if (!isAnyOf(scheme, 'https')) {
+    return
+  }
+
+  // It runs on the values this template read itself, so every host placeholder has one.
+  return `https://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
+}
+
+// A reserved value as text, with `%7C` as `|` where the pipe escape mark covers it.
+const toPipedText = (template: RowTemplate, name: string, text: string): string => {
+  const { pipeNames } = template
+  return pipeNames.includes(name) ? text.replace(escapedPipeRegex, '|') : text
+}
+
+// Whether a value reads back as it was built: decoded, a reserved value as a pretty build writes
+// it, a host value in any case and in punycode, and a passed query that is no map as the one pair
+// under its own name a read gives.
+const isReadBack = (
+  template: RowTemplate,
+  placeholder: string,
+  value: UrlValue,
+  readValue: UrlValue | undefined,
+): boolean => {
+  const { parsed, everyReservedName, hostNames } = template
+  const { reservedNames, jobs } = parsed
+  const name = toBareName(placeholder)
+
+  // A reserved value reads as the URL writes it, so `|` built strictly as `%7C` reads as another.
+  if (everyReservedName.includes(name)) {
+    const part = reservedNames.includes(name) ? 'path' : 'fragment'
+    const writtenText = toPipedText(template, name, encodeReservedSlot(value, false, part))
+    const readText = toPipedText(template, name, toSlotText(readValue ?? '', placeholder))
+
+    return writtenText === readText
+  }
+
+  const builtValue = name === parsed.passedName && !isPlainObject(value) ? { [name]: value } : value
+  const text = toDecodedText(toSlotText(builtValue, placeholder))
+  const readText = toDecodedText(toSlotText(readValue ?? '', placeholder))
+
+  if (name === jobs.schemeName || hostNames.includes(name)) {
+    return isLooseMatch(toAsciiHost(text), readText)
+  }
+
+  return text === readText
+}
+
+// A page's origin fills the slots that hold the scheme, the host and the tenant domain.
+// A template whose placeholders the values do not all fill builds no URL. One it builds reads
+// back the values it was built from, and the checks see them as the URL writes them.
+const getUrl: GetUrl = (template, givenParams, encoding, site) => {
+  const { compiled, builtCompiled, checkNames, lenient, checks, rowChecks, hasBase } = template
+  const { builtRegex } = template
+  const { jobs } = template.parsed
+  const ownParams = givenParams ?? {}
+  // An undefined value the caller passes leaves the one of the page in place.
+  const callerParams = trimObject(ownParams) ?? {}
+  const siteParams = site ? omit(toJobValues(jobs, site), Object.keys(callerParams)) : {}
+  const params = site ? { ...siteParams, ...callerParams } : ownParams
+
+  if (!checkNames.every((name) => isTypedValue(params[name]))) {
+    return { refusal: 'table' }
+  }
+
+  const values = getTemplateValues(getLazy(builtCompiled), params)
+
+  if (!values) {
+    return {}
+  }
+
+  const bareValues = Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [toBareName(name), value]),
+  )
+  const lowercaseValues = lowercaseMarked(bareValues, lenient?.valueCase, checks, rowChecks)
+  const refusal = toRefusal(template, lowercaseValues)
+
+  // A page value the caller never gave, refused by a check, is a page this template builds no
+  // URL on, so the other templates of the key still build.
+  if (refusal && !toRefusal(template, omit(lowercaseValues, Object.keys(siteParams)))) {
+    return {}
+  }
+
+  if (refusal) {
+    return { refusal }
+  }
+
+  for (const name of Object.keys(values)) {
+    values[name] = lowercaseValues[toBareName(name)]
+  }
+
+  const url = fillTemplate(getLazy(builtCompiled), values, encoding)
+  // A base is read apart from the rest of the URL, as a read under a base takes it.
+  const ownUrl = hasBase ? fillTemplate(compiled, values, encoding) : url
+  const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
+  const tableUrl = parsedUrl && toTableUrl(parsedUrl, parsedUrl.pathname)
+  const base = hasBase ? { base: values['base*'] } : undefined
+  const writtenParams =
+    tableUrl && readMatch(template, tableUrl, getLazy(builtRegex), false, base)?.values
+
+  // A value that moves or breaks the URL builds none, as one a check refuses.
+  if (!url || !writtenParams) {
+    return { refusal: 'table' }
+  }
+
+  const readValues = lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks)
+  const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
+    return isReadBack(template, placeholder, value, readValues[toBareName(placeholder)])
+  })
+
+  if (!isBuiltAsGiven) {
+    return { refusal: 'table' }
+  }
+
+  const readRefusal = toRefusal(template, readValues)
+
+  if (readRefusal) {
+    return { refusal: readRefusal }
+  }
+
+  return { url, tableUrl: undefined }
+}
+
+// The values the template reads from a pair it sets itself or a flag of it, or undefined where
+// the pair holds another value than the template takes or spells the name in another case or
+// escapes it otherwise.
+const readOwnPair = (
+  template: RowTemplate,
+  pair: QueryPair,
+  known: Record<string, UrlValue>,
+): Array<[name: string, value: string]> | undefined => {
+  const { compiled, lenient } = template
+  const ownParams = compiled.params
+  const param = ownParams.find((own) => isNamed(pair, own.name))
+
+  // A name escaped where the template writes it otherwise, as `%74ype` for `type`, is read
+  // differently from server to server.
+  if (
+    param &&
+    singleEscapeRegex.test(pair.rawName) &&
+    !isAnyOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
+  ) {
+    return
+  }
+
+  // A name in another case, as `TYPE` for `type`, is read differently from server to server.
+  if (param && lenient?.fixedCase !== true && pair.name !== param.name) {
+    return
+  }
+
+  const flagMatch = pair.rawValue ? undefined : readFlagName(compiled, pair.name, known)
+  const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
+
+  if (!match) {
+    return
+  }
+
+  const values: Array<[name: string, value: string]> = []
+
+  for (const [group, value] of Object.entries(match.groups ?? {})) {
+    values.push([getCaptured(compiled, group).name, value])
+  }
+
+  return values
+}
+
+// A flag takes a pair only where the checks pass the value its name holds, or that value in
+// lowercase where the value case mark covers it, as the read writes it.
+const toFlagValueCheck = ({
+  checks,
+  rowChecks,
+  lenient,
+}: Pick<RowTemplateOptions, 'checks' | 'rowChecks' | 'lenient'>): FlagValueCheck => {
+  return (name, value, values) => {
+    const isChecked = (text: string): boolean => {
+      const params = { ...toCheckParams(values), [name]: text }
+
+      return (checks[name]?.(text) ?? true) && (rowChecks[name]?.(text, params) ?? true)
+    }
+
+    if (isChecked(value)) {
+      return true
+    }
+
+    return lenient?.valueCase?.includes(name) === true && isChecked(toAsciiLowerCaseText(value))
+  }
+}
+
+// Whether a pair is a flag whose name holds a value.
+const isFlagPair = (
+  template: RowTemplate,
+  pair: QueryPair,
+  values: Record<string, UrlValue>,
+): boolean => {
+  return !pair.rawValue && readFlagName(template.compiled, pair.name, values) !== undefined
+}
+
+// The template's URL for the values, neither checked nor read back.
+const fillUrl = (template: RowTemplate, params: UrlValues): string | undefined => {
+  const builtCompiled = getLazy(template.builtCompiled)
+  const values = getTemplateValues(builtCompiled, params)
+
+  return values && fillTemplate(builtCompiled, values)
+}
+
+// A template as the patterns and parts that read the values of a URL it takes, and write its URL
+// for a page's values.
 const compileRowTemplate = ({
   built,
   row: { key, checks: givenRowChecks, lenient: rowLenient },
@@ -893,21 +1740,7 @@ const compileRowTemplate = ({
     }
   }
 
-  // A flag takes a pair only where the checks pass the value its name holds, or that value in
-  // lowercase where the value case mark covers it, as the read writes it.
-  const isFlagValueChecked: FlagValueCheck = (name, value, values) => {
-    const isChecked = (text: string): boolean => {
-      const params = { ...toCheckParams(values), [name]: text }
-
-      return (checks[name]?.(text) ?? true) && (rowChecks[name]?.(text, params) ?? true)
-    }
-
-    if (isChecked(value)) {
-      return true
-    }
-
-    return lenient?.valueCase?.includes(name) === true && isChecked(toAsciiLowerCaseText(value))
-  }
+  const isFlagValueChecked = toFlagValueCheck({ checks, rowChecks, lenient })
   const compileOptions = { splitPatterns, writtenSplitPatterns, lenient, isFlagValueChecked }
   const compiled: CompiledTemplate = compileTemplate({ parsed, ...compileOptions })
   const builtCompiled: Lazy<CompiledTemplate> = {
@@ -915,19 +1748,6 @@ const compileRowTemplate = ({
     value: hasBase ? undefined : compiled,
   }
   const ownParams = compiled.params
-  const { getCaptured } = compiled
-  const toRefusal = (listParams: Record<string, UrlValue>): BuiltUrl['refusal'] => {
-    const params = toCheckParams(listParams)
-    const entries = Object.entries(params)
-
-    if (entries.some(([name, value]) => !(checks[name]?.(value) ?? true))) {
-      return 'table'
-    }
-
-    if (entries.some(([name, value]) => !(rowChecks[name]?.(value, params) ?? true))) {
-      return 'row'
-    }
-  }
   // A fixed host matches with or without `www` in front, a tenant label only with
   // `isWwwTenantPrefix`, so `www.alice.example.com` is otherwise no tenant's host.
   // A URL the template built is read on any host, as a build trusts the host it is given.
@@ -982,7 +1802,7 @@ const compileRowTemplate = ({
 
     const hostSource = toRegexSource({
       text: normalize(host),
-      wrapCapture: compiled.captureIn('host'),
+      wrapCapture: captureIn(compiled.captured, 'host'),
       capture: { source: tenantSource, unit: '[^./]' },
       captures: hostCaptures,
       patterns: flags.includes('i') ? splitPatterns : writtenSplitPatterns,
@@ -1107,589 +1927,6 @@ const compileRowTemplate = ({
   const doesClaimUrls = jobs.hostName === undefined || hasHosts
   // The segments in front of whatever ends the path open.
   const openDepth = splitPath(path).length - (restName === undefined ? 0 : 1)
-  // A reserved value is read as the URL spells it, so a URL it holds stays that URL: the text its
-  // match took, and for the one that ends the template the query and the fragment behind it too.
-  const readWritten = (
-    tableUrl: TableUrl,
-    name: string,
-    range: [number, number],
-  ): string | undefined => {
-    const writtenPath = tableUrl.path
-    const hostLength = tableUrl.hostname.length
-    const start = toWrittenOffset(writtenPath, range[0] - hostLength)
-    const end = toWrittenOffset(writtenPath, range[1] - hostLength)
-
-    // A match that ends inside a character as written has no text of its own there.
-    if (start === undefined || end === undefined) {
-      return
-    }
-
-    if (name !== restName) {
-      return writtenPath.slice(start, end)
-    }
-
-    return `${writtenPath.slice(start)}${readWrittenRest(tableUrl)}`
-  }
-
-  const readReserved = (
-    match: RegExpExecArray,
-    tableUrl: TableUrl,
-    params: Record<string, UrlValue>,
-  ): boolean => {
-    for (const [group, range] of Object.entries(match.indices?.groups ?? {})) {
-      const { name } = getCaptured(group)
-
-      if (!range || !reservedNames.includes(name)) {
-        continue
-      }
-
-      const value = readWritten(tableUrl, name, range)
-
-      if (value === undefined) {
-        return false
-      }
-
-      params[name] = value
-    }
-
-    return true
-  }
-
-  // Each split of the segments a list and the reserved value behind it share is tried, and the
-  // first one every check passes is read. The value with the check takes all it can: a checked
-  // list its most segments first, and the value behind an unchecked list the fewest list segments.
-  const readListSplit = (
-    split: ListSplit,
-    match: RegExpExecArray,
-    tableUrl: TableUrl,
-    params: Record<string, UrlValue>,
-  ): Record<string, UrlValue> => {
-    // The row took the URL, so its match holds both values.
-    const findRange = (name: string): [number, number] => {
-      const ranges = Object.entries(match.indices?.groups ?? {})
-      const found = ranges.find(([group, range]) => range && getCaptured(group).name === name)
-
-      return found?.[1] ?? [0, 0]
-    }
-    const listRange = findRange(split.list)
-    const reservedRange = findRange(split.reserved)
-    const segments = match.input.slice(listRange[0], reservedRange[1]).split('/')
-    const writtenPath = tableUrl.path
-    const hostLength = tableUrl.hostname.length
-    // The row read the reserved value as written already, so both ends fall between characters.
-    const listStart = toWrittenOffset(writtenPath, listRange[0] - hostLength)
-    const end = toWrittenOffset(writtenPath, reservedRange[1] - hostLength)
-
-    if (listStart === undefined || end === undefined) {
-      return params
-    }
-
-    // Decoding writes no slash, so the segments as written are the segments read, one for one.
-    const writtenSegments = writtenPath.slice(listStart, end).split('/')
-    const writtenStarts = [listStart + 1]
-
-    for (const [index, segment] of writtenSegments.entries()) {
-      writtenStarts.push(writtenStarts[index] + segment.length + (index > 0 ? 1 : 0))
-    }
-
-    let rest = ''
-
-    if (split.reserved === restName) {
-      rest = `${writtenPath.slice(end)}${readWrittenRest(tableUrl)}`
-    }
-
-    const hasListCheck = (checks[split.list] ?? rowChecks[split.list]) !== undefined
-    const counts = [...segments.keys()]
-
-    for (const count of hasListCheck ? counts.reverse() : counts) {
-      const listSegments = segments.slice(0, count)
-      const reserved = `${writtenPath.slice(writtenStarts[count], end)}${rest}`
-
-      // An empty segment stays in the reserved value, as `/b` of `a//b`.
-      if (listSegments.length === 0 || listSegments.includes('') || !reserved) {
-        continue
-      }
-
-      const list = listSegments.map(decodePercent)
-
-      const candidate = { ...params, [split.list]: list, [split.reserved]: reserved }
-
-      if (toRefusal(candidate) === undefined) {
-        return candidate
-      }
-    }
-
-    return params
-  }
-
-  // The values of a URL whose host and path the regex takes. A URL the template built is read with
-  // no host check, as a build trusts the host it is given.
-  const readMatch = (
-    tableUrl: TableUrl,
-    regex: RegExp,
-    isHostChecked: boolean,
-    base?: UrlValues,
-  ): TemplateRead | undefined => {
-    const { url, hostPath } = tableUrl
-    const match = regex.exec(hostPath)
-
-    if (!match) {
-      return
-    }
-
-    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
-    // so the host read is checked by `isListedHost`, before the values where the host alone tells.
-    const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
-    const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
-    const isListChecked = isHostChecked && (hasHostCheck || isPageWww) && isHostRead
-
-    if (isListChecked && jobs.parentName === undefined && !isListedHost(url.hostname, options)) {
-      return
-    }
-
-    const read = compiled.read(match.groups, () => readQuery(tableUrl).searchParams)
-
-    if (!read) {
-      return
-    }
-
-    const params = read.values
-    let { isCaseBlind } = read
-
-    // A template that writes a fragment takes only a URL with one it reads.
-    if (parsed.fragment !== undefined) {
-      const fragmentRead = compiled.readFragment(url.hash.slice(1), params)
-
-      if (!fragmentRead) {
-        return
-      }
-
-      Object.assign(params, { ...fragmentRead.values, ...params })
-
-      if (fragmentRead.isCaseBlind) {
-        isCaseBlind = true
-      }
-    }
-
-    if (isListChecked && jobs.parentName !== undefined) {
-      const parentValue = params[jobs.parentName]
-      const isListed = isString(parentValue)
-        ? isListedIn(parentValue, options.hosts?.tenant)
-        : isListedHost(url.hostname, options)
-
-      if (!isListed) {
-        return
-      }
-    }
-
-    // A host is read with its port, as `forSite` fills it.
-    if (jobs.hostName !== undefined) {
-      params[jobs.hostName] = url.host
-    }
-
-    if (jobs.schemeName !== undefined) {
-      params[jobs.schemeName] = url.protocol.slice(0, -1)
-    }
-
-    if (reservedNames.length > 0 && !readReserved(match, tableUrl, params)) {
-      return
-    }
-
-    // A row read under a base sits on the stand-in host, and its checks see the host and base.
-    if (base) {
-      Object.assign(params, base)
-    }
-
-    return {
-      values: listSplit ? readListSplit(listSplit, match, tableUrl, params) : params,
-      isCaseBlind,
-    }
-  }
-
-  // The scheme, host and base a stand-in row is read under, by the names its own template gives.
-  const toOriginValues = (origin: ReadOrigin | undefined): UrlValues | undefined => {
-    if (!origin) {
-      return
-    }
-
-    const values = toJobValues(originNames, origin)
-
-    if (origin.base) {
-      values.base = origin.base
-    }
-
-    return values
-  }
-
-  const readParams: RowTemplate['readParams'] = (tableUrl, isWwwOptional, isSlashLoose, origin) => {
-    if (
-      hasSlash !== undefined &&
-      tableUrl.isSlashed !== hasSlash &&
-      !(isSlashLoose && isSlashFree)
-    ) {
-      return
-    }
-
-    if (!doesClaimUrls) {
-      return
-    }
-
-    const regex = isWwwOptional ? getLazy(optionalWwwRegex) : asGivenRegex
-
-    return readMatch(tableUrl, regex, true, toOriginValues(origin))
-  }
-
-  // A name the template holds twice reads one value, so two different ones read nothing.
-  const readRawGroups = (rawParams: RawParams, groups: Record<string, string> = {}): boolean => {
-    return Object.entries(groups).every(([group, value]) => {
-      const { name, part } = getCaptured(group)
-
-      if (rawParams[name] && rawParams[name].value !== value) {
-        return false
-      }
-
-      rawParams[name] = { value, part }
-
-      return true
-    })
-  }
-
-  // The text a match ran on and its values, in lowercase where the read holds them in lowercase,
-  // and with `%7C` as `|` where the pipe escape mark covers them.
-  const respellValues = (match: RegExpExecArray, lowercaseNames: Array<string>) => {
-    const groups = { ...match.groups }
-    let text = match.input
-    // From the last value back, since a value written shorter moves every range behind it.
-    const ranges = Object.entries(match.indices?.groups ?? {}).sort(([, left], [, right]) => {
-      return right[0] - left[0]
-    })
-
-    for (const [group, range] of ranges) {
-      const captured = getCaptured(group)
-      const isLowercased = lowercaseNames.includes(captured.name)
-      const isPiped = pipeNames.includes(captured.name)
-
-      if (!isLowercased && !isPiped) {
-        continue
-      }
-
-      const written = text.slice(range[0], range[1])
-      const lowercased = isLowercased ? toLowerCaseValue(written) : written
-      const value = isPiped ? lowercased.replace(escapedPipeRegex, '|') : lowercased
-
-      groups[group] = value
-      text = `${text.slice(0, range[0])}${value}${text.slice(range[1])}`
-    }
-
-    return { text, groups }
-  }
-
-  // A path with the trailing slash the template writes, where the slash mark covers it.
-  const respellSlash = (pathname: string): string => {
-    if (!isSlashFree) {
-      return pathname
-    }
-
-    const bare = pathname.replace(trailingSlashRegex, '')
-
-    return hasSlash ? `${bare}/` : bare
-  }
-
-  const readRawParams: RowTemplate['readRawParams'] = (
-    tableUrl,
-    isWwwOptional,
-    params,
-    lowercaseNames,
-    isRespelled,
-    isCaseFree,
-  ) => {
-    const { url } = tableUrl
-    const { pairs } = readQuery(tableUrl)
-    const toRawRegex = (rawRegex: RegExp): RegExp => {
-      return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
-    }
-    const regex = toRawRegex(getLazy(isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex))
-    const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
-    const match = regex.exec(`${url.hostname}${pathname}`)
-    const rawParams: RawParams = {}
-
-    if (!match) {
-      return
-    }
-
-    const respelledHostPath = respellValues(match, lowercaseNames)
-
-    if (!readRawGroups(rawParams, respelledHostPath.groups)) {
-      return
-    }
-
-    const respelledPairs = [...pairs]
-    // A parameter given twice or in another spelling than the row's, as another case, is read
-    // differently from server to server. `id%FF` and `id%EF%BF%BD` are one name to a server that
-    // reads an escape no UTF-8 holds as U+FFFD.
-    const isGivenOnce = (name: string, spellings: Array<string>): boolean => {
-      const named = pairs.filter((pair) =>
-        isLooseMatch(toDecodedText(pair.name), toDecodedText(name)),
-      )
-
-      const isSpelled = (pair: QueryPair): boolean => {
-        const rawName = toUpperCaseEscapes(pair.rawName)
-
-        return isCaseFree ? isAnyOf(rawName, spellings) : spellings.includes(rawName)
-      }
-
-      return named.length < 2 && named.every(isSpelled)
-    }
-
-    // The value of a pair the read lowercased, written in lowercase in the pair too.
-    const lowercasePair = (index: number): string => {
-      const { rawName, rawValue = '' } = pairs[index]
-      const value = toLowerCaseValue(rawValue)
-
-      if (value !== rawValue) {
-        respelledPairs[index] = toPair(`${rawName}=${value}`)
-      }
-
-      return value
-    }
-
-    for (const name of parsed.optionalNames) {
-      const index = pairs.findIndex((given) => isNamed(given, name))
-
-      if (!isGivenOnce(name, [name])) {
-        return
-      }
-
-      if (index === -1 || params[name] === undefined) {
-        continue
-      }
-
-      const value = lowercaseNames.includes(name)
-        ? lowercasePair(index)
-        : (pairs[index].rawValue ?? '')
-
-      rawParams[name] = { value, part: 'query' }
-    }
-
-    for (const param of ownParams) {
-      if (!isGivenOnce(param.name, [param.writtenName])) {
-        return
-      }
-
-      // The row took the URL, so a pair under each own name is there.
-      const index = pairs.findIndex((pair) => isNamed(pair, param.name))
-      const { rawName, rawValue } = pairs[index]
-
-      // The read took the URL, so a flag's pair holds no value.
-      if (param.isFlag) {
-        // A flag written with an equals sign and no value, as `?xml=`, is the flag.
-        if (rawValue !== undefined) {
-          respelledPairs[index] = toPair(rawName)
-        }
-
-        continue
-      }
-
-      const queryMatch = toRawRegex(param.rawRegex).exec(rawValue ?? '')
-
-      if (!queryMatch) {
-        return
-      }
-
-      const respelledValue = respellValues(queryMatch, lowercaseNames)
-
-      if (!readRawGroups(rawParams, respelledValue.groups)) {
-        return
-      }
-
-      if (respelledValue.text !== rawValue) {
-        respelledPairs[index] = toPair(`${rawName}=${respelledValue.text}`)
-      }
-    }
-
-    const flagNames = toFlagNames(pairs)
-    // The decoded read decides which pair each flag takes, and the pair has to be written as the
-    // template writes the flag.
-    const flagIndexes = compiled.claimFlags(flagNames, params)
-
-    for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
-      const index = flagIndexes[flagIndex]
-      const flagMatch =
-        index === -1 ? undefined : toRawRegex(flag.rawRegex).exec(pairs[index].rawName)
-
-      if (!flagMatch) {
-        return
-      }
-
-      const respelledName = respellValues(flagMatch, lowercaseNames)
-
-      if (!readRawGroups(rawParams, respelledName.groups)) {
-        return
-      }
-
-      // A flag written with an equals sign and no value, as `?article12=`, is the flag.
-      respelledPairs[index] = toPair(respelledName.text)
-    }
-
-    // A flag given twice, as `?article12&%61rticle12`, is read differently from server to server.
-    const hasFlagCopy = flagNames.some((name, index) => {
-      return (
-        name !== undefined &&
-        !flagIndexes.includes(index) &&
-        compiled.readFlagName(name, params) !== undefined
-      )
-    })
-
-    if (hasFlagCopy) {
-      return
-    }
-
-    // A passed query takes every pair no other part of the template names.
-    if (parsed.passedName !== undefined && lowercaseNames.includes(parsed.passedName)) {
-      for (const [index, pair] of pairs.entries()) {
-        if (
-          !flagIndexes.includes(index) &&
-          !isNamed(pair, [...ownNames, ...parsed.optionalNames])
-        ) {
-          lowercasePair(index)
-        }
-      }
-    }
-
-    let hash: string | undefined
-    const { rawFragmentRegex } = compiled
-
-    if (rawFragmentRegex) {
-      const fragmentMatch = toRawRegex(rawFragmentRegex).exec(url.hash.slice(1))
-
-      if (!fragmentMatch) {
-        return
-      }
-
-      const respelledFragment = respellValues(fragmentMatch, lowercaseNames)
-
-      if (!readRawGroups(rawParams, respelledFragment.groups)) {
-        return
-      }
-
-      hash = `#${respelledFragment.text}`
-    }
-
-    if (jobs.hostName !== undefined) {
-      rawParams[jobs.hostName] = { value: url.host, part: 'host' }
-    }
-
-    if (jobs.schemeName !== undefined) {
-      rawParams[jobs.schemeName] = { value: url.protocol.slice(0, -1), part: 'host' }
-    }
-
-    return {
-      params: rawParams,
-      values: params,
-      pathname: respelledHostPath.text.slice(url.hostname.length),
-      pairs: respelledPairs,
-      hash,
-      isRespelled,
-    }
-  }
-
-  const hasNonUtf8Value: RowTemplate['hasNonUtf8Value'] = (rawRead) => {
-    const values = Object.entries(rawRead.params)
-      .filter(([name]) => !everyReservedName.includes(name))
-      .map(([, param]) => param.value)
-    // A passed query takes every pair no other part of the template names.
-    const namedNames = [...ownNames, ...parsed.optionalNames]
-    const passedPairs =
-      parsed.passedName === undefined
-        ? []
-        : rawRead.pairs.filter((pair) => !isNamed(pair, namedNames))
-
-    return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
-  }
-
-  const getRawUrl: RowTemplate['getRawUrl'] = (rawRead, keptPairs) => {
-    const rawParams = rawRead.params
-    let isFilled = true
-    // A value moved to another part of the URL is written as a pretty build writes it there. A
-    // host takes only a value every part reads the same way.
-    const fillValue = (name: string, part: TemplatePart): string => {
-      const rawParam = rawParams[name]
-      const value = rawRead.values[name]
-
-      if (!rawParam) {
-        isFilled = false
-
-        return ''
-      }
-
-      if (rawParam.part === part || plainValueRegex.test(rawParam.value)) {
-        return rawParam.value
-      }
-
-      if (part === 'host' || !isString(value)) {
-        isFilled = false
-
-        return ''
-      }
-
-      return compiled.encodeValue(value, part)
-    }
-    const fill = (text: string, part: TemplatePart, mapLiteral?: MapText): string => {
-      const fillPlaceholder = (placeholder: string): string => {
-        return fillValue(toBareName(placeholder), part)
-      }
-
-      return mapTemplate(text, fillPlaceholder, mapLiteral)
-    }
-    const fillText = (text: string, part: TextPart): string => {
-      return fill(text, part, (literal) => encodeLiteral(literal, part))
-    }
-    const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
-    const pairs = ownParams.map((own) => {
-      if (!own.isFilled) {
-        return own.pair
-      }
-
-      return appendValue(own.pair, fill(own.value, 'query', compiled.encodeQueryText))
-    })
-
-    for (const { text } of compiled.nameFlags) {
-      pairs.push(compiled.toWrittenPair(fill(text, 'query', compiled.encodeQueryName)))
-    }
-
-    for (const name of parsed.optionalNames) {
-      if (rawParams[name]) {
-        pairs.push(toPair(`${name}=${fillValue(name, 'query')}`))
-      }
-    }
-
-    const filledPath = fillText(path, 'path')
-    const hash =
-      parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
-
-    // A `.` or `..` segment is resolved away by a parser, so the URL would name another path.
-    if (!isFilled || filledPath.split('/').some((segment) => dotSegmentRegex.test(segment))) {
-      return
-    }
-
-    const writtenPairs = compiled.orderPairs([...pairs, ...keptPairs], rawRead.values)
-
-    return {
-      base: writeBase(`${origin}${filledPath}`, writtenPairs),
-      pairs: writtenPairs,
-      hash,
-    }
-  }
-
-  const getHttpsOrigin = (rawParams: RawParams): string | undefined => {
-    if (!isAnyOf(scheme, 'https')) {
-      return
-    }
-
-    // It runs on the values this template read itself, so every host placeholder has one.
-    return `https://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
-  }
-
   const hostNames = [...host.matchAll(placeholderRegex)].map(([, name]) => name)
   const checkNames = [
     ...built.names.map(toBareName),
@@ -1697,146 +1934,6 @@ const compileRowTemplate = ({
     ...(parsed.passedName === undefined ? [] : [parsed.passedName]),
     ...(isOpen ? [openTailName] : []),
   ]
-
-  // A reserved value as text, with `%7C` as `|` where the pipe escape mark covers it.
-  const toPipedText = (name: string, text: string): string => {
-    return pipeNames.includes(name) ? text.replace(escapedPipeRegex, '|') : text
-  }
-
-  // Whether a value reads back as it was built: decoded, a reserved value as a pretty build writes
-  // it, a host value in any case and in punycode, and a passed query that is no map as the one pair
-  // under its own name a read gives.
-  const isReadBack = (
-    placeholder: string,
-    value: UrlValue,
-    readValue: UrlValue | undefined,
-  ): boolean => {
-    const name = toBareName(placeholder)
-
-    // A reserved value reads as the URL writes it, so `|` built strictly as `%7C` reads as another.
-    if (everyReservedName.includes(name)) {
-      const part = reservedNames.includes(name) ? 'path' : 'fragment'
-      const writtenText = toPipedText(name, encodeReservedSlot(value, false, part))
-      const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
-
-      return writtenText === readText
-    }
-
-    const builtValue =
-      name === parsed.passedName && !isPlainObject(value) ? { [name]: value } : value
-    const text = toDecodedText(toSlotText(builtValue, placeholder))
-    const readText = toDecodedText(toSlotText(readValue ?? '', placeholder))
-
-    if (name === jobs.schemeName || hostNames.includes(name)) {
-      return isLooseMatch(toAsciiHost(text), readText)
-    }
-
-    return text === readText
-  }
-
-  // A template whose placeholders the values do not all fill builds no URL. One it builds reads
-  // back the values it was built from, and the checks see them as the URL writes them.
-  const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site) => {
-    const ownParams = givenParams ?? {}
-    // An undefined value the caller passes leaves the one of the page in place.
-    const callerParams = trimObject(ownParams) ?? {}
-    const siteParams = site ? omit(toJobValues(jobs, site), Object.keys(callerParams)) : {}
-    const params = site ? { ...siteParams, ...callerParams } : ownParams
-
-    if (!checkNames.every((name) => isTypedValue(params[name]))) {
-      return { refusal: 'table' }
-    }
-
-    const values = getLazy(builtCompiled).getValues(params)
-
-    if (!values) {
-      return {}
-    }
-
-    const bareValues = Object.fromEntries(
-      Object.entries(values).map(([name, value]) => [toBareName(name), value]),
-    )
-    const lowercaseValues = lowercaseMarked(bareValues, lenient?.valueCase, checks, rowChecks)
-    const refusal = toRefusal(lowercaseValues)
-
-    // A page value the caller never gave, refused by a check, is a page this template builds no
-    // URL on, so the other templates of the key still build.
-    if (refusal && !toRefusal(omit(lowercaseValues, Object.keys(siteParams)))) {
-      return {}
-    }
-
-    if (refusal) {
-      return { refusal }
-    }
-
-    for (const name of Object.keys(values)) {
-      values[name] = lowercaseValues[toBareName(name)]
-    }
-
-    const url = getLazy(builtCompiled).fill(values, encoding)
-    // A base is read apart from the rest of the URL, as a read under a base takes it.
-    const ownUrl = hasBase ? compiled.fill(values, encoding) : url
-    const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
-    const tableUrl = parsedUrl && toTableUrl(parsedUrl, parsedUrl.pathname)
-    const base = hasBase ? { base: values['base*'] } : undefined
-    const writtenParams = tableUrl && readMatch(tableUrl, getLazy(builtRegex), false, base)?.values
-
-    // A value that moves or breaks the URL builds none, as one a check refuses.
-    if (!url || !writtenParams) {
-      return { refusal: 'table' }
-    }
-
-    const readValues = lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks)
-    const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
-      return isReadBack(placeholder, value, readValues[toBareName(placeholder)])
-    })
-
-    if (!isBuiltAsGiven) {
-      return { refusal: 'table' }
-    }
-
-    const readRefusal = toRefusal(readValues)
-
-    if (readRefusal) {
-      return { refusal: readRefusal }
-    }
-
-    return { url, tableUrl: undefined }
-  }
-
-  const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
-    const param = ownParams.find((own) => isNamed(pair, own.name))
-
-    // A name escaped where the template writes it otherwise, as `%74ype` for `type`, is read
-    // differently from server to server.
-    if (
-      param &&
-      singleEscapeRegex.test(pair.rawName) &&
-      !isAnyOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
-    ) {
-      return
-    }
-
-    // A name in another case, as `TYPE` for `type`, is read differently from server to server.
-    if (param && lenient?.fixedCase !== true && pair.name !== param.name) {
-      return
-    }
-
-    const flagMatch = pair.rawValue ? undefined : compiled.readFlagName(pair.name, known)
-    const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
-
-    if (!match) {
-      return
-    }
-
-    const values: Array<[name: string, value: string]> = []
-
-    for (const [group, value] of Object.entries(match.groups ?? {})) {
-      values.push([getCaptured(group).name, value])
-    }
-
-    return values
-  }
 
   return {
     rowIndex,
@@ -1847,20 +1944,29 @@ const compileRowTemplate = ({
     hostNames,
     fixedQuery: fixedParams.map((param) => [param.name, param.value]),
     valueNames: ownParams.filter((param) => param.value.includes('{')).map((param) => param.name),
-    readOwnPair,
+    parsed,
+    compiled,
+    builtCompiled,
+    options,
+    checks,
+    rowChecks,
+    lenient,
+    originNames,
+    hasBase,
+    hasSlash,
+    doesClaimUrls,
+    hasHostCheck,
     asGivenRegex,
     optionalWwwRegex,
+    builtRegex,
+    rawAsGivenRegex,
+    rawOptionalWwwRegex,
     hostHint: toHostHint(),
-    readParams,
-    readRawParams,
-    hasNonUtf8Value,
     isSlashFree,
     isSlashWritten,
+    everyReservedName,
     pipeNames,
-    getRawUrl,
-    getHttpsOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
-    toRefusal,
     shape,
     fixedTextLength: fixedText.length,
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
@@ -1869,16 +1975,6 @@ const compileRowTemplate = ({
     nameFlagCount: parsed.nameFlags.length,
     passedName: parsed.passedName,
     checkNames,
-    isFlagPair: (pair, values) => {
-      return !pair.rawValue && compiled.readFlagName(pair.name, values) !== undefined
-    },
-    orderPairs: compiled.orderPairs,
-    getUrl,
-    fillUrl: (params) => {
-      const values = getLazy(builtCompiled).getValues(params)
-
-      return values && getLazy(builtCompiled).fill(values)
-    },
   }
 }
 
@@ -2030,7 +2126,7 @@ const createTable = <const Row extends UrlRow>({
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
       const builds = templates.map((candidate) => {
-        return candidate.getUrl(params, buildOptions?.encoding, site)
+        return getUrl(candidate, params, buildOptions?.encoding, site)
       })
 
       if (builds.some((build) => build.refusal === 'table')) {
@@ -2168,7 +2264,8 @@ const createTable = <const Row extends UrlRow>({
     }
 
     const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
-      const read = template.readRawParams(
+      const read = readRowRawParams(
+        template,
         tableUrl,
         isWwwOptional,
         params,
@@ -2224,11 +2321,11 @@ const createTable = <const Row extends UrlRow>({
       }
 
       const templateUrl = toTemplateUrl(template, tableUrl)
-      const spelledRead = template.readParams(templateUrl, isWwwOptional, false, origin)
+      const spelledRead = readParams(template, templateUrl, isWwwOptional, false, origin)
       let read = spelledRead
 
       if (!read && template.isSlashFree && !slashRead) {
-        read = template.readParams(templateUrl, isWwwOptional, true, origin)
+        read = readParams(template, templateUrl, isWwwOptional, true, origin)
       }
 
       if (!read) {
@@ -2269,7 +2366,7 @@ const createTable = <const Row extends UrlRow>({
         continue
       }
 
-      const isCheckRefused = template.toRefusal(params) !== undefined
+      const isCheckRefused = toRefusal(template, params) !== undefined
 
       if (!isCheckRefused && !hasUnlistedSelector(template, templateUrl, isWwwOptional)) {
         const taken: TakenTemplate = {
@@ -2324,7 +2421,8 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
-    const rawRead = template.readRawParams(
+    const rawRead = readRowRawParams(
+      template,
       tableUrl,
       isWwwOptional,
       params,
@@ -2337,7 +2435,8 @@ const createTable = <const Row extends UrlRow>({
       return rawRead
     }
 
-    return template.readRawParams(
+    return readRowRawParams(
+      template,
       tableUrl,
       isWwwOptional,
       params,
@@ -2443,7 +2542,7 @@ const createTable = <const Row extends UrlRow>({
 
       const name = toBareName(placeholder)
       const sample = toSamples(placeholder).find((candidate) => {
-        return template.toRefusal({ ...values, [name]: candidate }) === undefined
+        return toRefusal(template, { ...values, [name]: candidate }) === undefined
       })
 
       if (sample === undefined) {
@@ -2453,7 +2552,7 @@ const createTable = <const Row extends UrlRow>({
       values[name] = sample
     }
 
-    return template.fillUrl(values)
+    return fillUrl(template, values)
   }
 
   // The template whose check refuses the sample URL of another, and the template of another shape
@@ -2770,16 +2869,18 @@ const createTable = <const Row extends UrlRow>({
     // A respelled URL is written from its values, as an alias is, so the main URL has the slash and
     // the fixed text its template writes.
     if (!template.isAlias && !rawRead.isRespelled) {
-      const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
+      const origin = url.port ? undefined : getHttpsOrigin(main, rawRead.params)
 
       if (hasReserved) {
         return `${origin ?? url.origin}${rawRead.pathname}${reservedRest}`
       }
 
       const mainPairs = pairs.filter((pair) => {
-        return isNamed(pair, main.ownNames) || main.isFlagPair(pair, rawRead.values) || isKept(pair)
+        return (
+          isNamed(pair, main.ownNames) || isFlagPair(main, pair, rawRead.values) || isKept(pair)
+        )
       })
-      const stayingPairs = main.orderPairs(mainPairs, rawRead.values)
+      const stayingPairs = orderPairs(main.compiled, mainPairs, rawRead.values)
       // A query that needs no change stays as written, an empty one, an empty pair and a bare `#`
       // included.
       const rest =
@@ -2794,12 +2895,12 @@ const createTable = <const Row extends UrlRow>({
     const movedNames = template.optionalNames.filter((name) => main.checkNames.includes(name))
     const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
     const isOwnFlag = (pair: QueryPair): boolean => {
-      return template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)
+      return isFlagPair(template, pair, rawRead.values) || isFlagPair(main, pair, rawRead.values)
     }
     const keptPairs = pairs.filter((pair) => {
       return !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair)
     })
-    const rawUrl = main.getRawUrl(rawRead, keptPairs)
+    const rawUrl = getRawUrl(main, rawRead, keptPairs)
 
     if (!rawUrl) {
       return
@@ -2820,13 +2921,13 @@ const createTable = <const Row extends UrlRow>({
     const hasOtherValue = pairs.some((pair) => {
       const isMainPair = isNamed(pair, main.ownNames) && !isNamed(pair, template.ownNames)
       const isMainFlag =
-        main.isFlagPair(pair, rawRead.values) && !template.isFlagPair(pair, rawRead.values)
+        isFlagPair(main, pair, rawRead.values) && !isFlagPair(template, pair, rawRead.values)
 
       if (!isMainPair && !isMainFlag) {
         return false
       }
 
-      const values = main.readOwnPair(pair, rawRead.values)
+      const values = readOwnPair(main, pair, rawRead.values)
 
       return !values?.every(([name, value]) => isSameRead(main, name, value, rawRead.values[name]))
     })
@@ -2868,7 +2969,7 @@ const createTable = <const Row extends UrlRow>({
     const [main] = compiledRows[readBack.template.rowIndex]
     const values = omit(readBack.params, [openTailName])
 
-    const templateUrl = main.getUrl(values, 'strict').url
+    const templateUrl = getUrl(main, values, 'strict').url
     const parsedMainUrl = parseUrl(mainUrl)
 
     if (!templateUrl || !parsedMainUrl) {
@@ -2896,7 +2997,7 @@ const createTable = <const Row extends UrlRow>({
         return (
           pair.text &&
           !isNamed(pair, [...main.ownNames, ...main.optionalNames]) &&
-          !main.isFlagPair(pair, values) &&
+          !isFlagPair(main, pair, values) &&
           main.passedName === undefined
         )
       })
@@ -2987,7 +3088,7 @@ const createTable = <const Row extends UrlRow>({
     // pair an alias keeps can land in the main URL's passed query.
     const mainRawRead = isStrict ? readRawParams(readBack) : undefined
 
-    if (mainRawRead && readBack.template.hasNonUtf8Value(mainRawRead)) {
+    if (mainRawRead && hasNonUtf8Value(readBack.template, mainRawRead)) {
       return
     }
 
