@@ -23,6 +23,7 @@ const hyphenFreeRegex = /^[^-]+$/
 const formatRegex = /^(?:rss|atom)$/
 const wordRegex = /^[\w-]+$/
 const lettersRegex = /^[a-z]+$/
+const nonEmptyRegex = /^.+$/
 const exampleSubdomainRegex = /^.+\.example\.com$/
 
 const playerRows: Array<PlayerRow> = [
@@ -1599,6 +1600,13 @@ describe('defineTable', () => {
     it('should return undefined for a name the URL gives two values', () => {
       const table = defineTable([{ key: 'team', main: 'https://example.com/team?id={id}' }])
       const value = 'https://example.com/team?id=51333&id=51334'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a name the URL gives twice, once with a trailing space', () => {
+      const table = defineTable([{ key: 'team', main: 'https://example.com/team?id={id}' }])
+      const value = 'https://example.com/team?id=51333&id=51333%20'
 
       expect(table.readUrl(value)).toBeUndefined()
     })
@@ -4040,6 +4048,44 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should read a passed query whose pair another row fixes to another value', () => {
+      const table = defineTable([
+        { key: 'all', main: 'https://example.com/feed{?query*}' },
+        { key: 'comments', main: 'https://example.com/feed?type=comments' },
+      ])
+      const value = 'https://example.com/feed?type=posts'
+      const expected = 'all'
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    })
+
+    it('should return undefined for an alias whose passed query holds a name the main URL takes', () => {
+      const table = defineTable([
+        {
+          key: 'search',
+          main: 'https://example.com/search{?q,query*}',
+          aliases: ['https://old.example.com/find{?query*}'],
+        },
+      ])
+      const value = 'https://old.example.com/find?q=a&tag=b'
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for an alias whose passed query holds a pair the main URL fixes', () => {
+      const table = defineTable([
+        {
+          key: 'search',
+          main: 'https://example.com/new?format=rss{&query*}',
+          aliases: ['https://example.com/old{?query*}'],
+        },
+      ])
+      const value = 'https://example.com/old?format=rss&tag=b'
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
     it('should read a pair the check of a flag refuses into the passed query', () => {
       const table = defineTable(
         [{ key: 'article', main: 'https://example.com/spip.php?article{id}{&query*}' }],
@@ -4581,6 +4627,49 @@ describe('defineTable', () => {
       const value = 'http://old.example.com/articles/12?article13'
 
       expect(nameFlags.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should keep the flag in a main URL of a table that keeps no parameter', () => {
+      const table = defineTable(
+        [{ key: 'article', main: 'https://example.com/spip.php?article{id}' }],
+        { checks: { id: digitsRegex }, isQueryKept: false },
+      )
+      const value = 'http://example.com/spip.php?lang=fr&article12'
+      const expected = 'https://example.com/spip.php?article12'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should leave the flag of an alias out of its main URL', () => {
+      const table = defineTable([
+        {
+          key: 'post',
+          main: 'https://example.com/post/{id}',
+          aliases: ['https://example.com/old?article{id}'],
+        },
+      ])
+      const value = 'https://example.com/old?article12'
+      const expected = 'https://example.com/post/12'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read a flag spelled otherwise than the path holds its value as not exact', () => {
+      const table = defineTable([
+        { key: 'post', main: 'https://example.com/post/{id}?article{id}' },
+      ])
+      const value = 'https://example.com/post/%41?articleA'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should read a lone value in the name of a flag past 1,000 characters', () => {
+      const value = `https://example.com/spip.php?article${'1'.repeat(1001)}`
+      const expected = 'article'
+      const match = uncheckedNameFlags.readUrl(value)
+
+      expect(match?.key).toBe(expected)
     })
 
     it('should return undefined for a value with a slash in the name of a flag', () => {
@@ -7287,6 +7376,17 @@ describe('defineTable', () => {
         repo: 'app',
       }
       const match = openPages.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a doubled slash behind the path as no tail under a check of the tail', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed{/tail*}' }], {
+        checks: { tail: nonEmptyRegex },
+      })
+      const value = 'https://example.com/feed//'
+      const expected = {}
+      const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
     })
