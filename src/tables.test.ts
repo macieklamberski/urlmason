@@ -4002,6 +4002,20 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should build a URL read with a pair named __proto__ back as it was', () => {
+      const value = 'https://example.com/search?__proto__=x&a=b'
+      const values = passedQueries.readUrl(value)?.values ?? {}
+
+      expect(passedQueries.buildUrl('search', values)).toBe(value)
+    })
+
+    it('should build a map member named __proto__ that holds a list', () => {
+      const value = { query: JSON.parse('{"__proto__":["x"],"a":"b"}') }
+      const expected = 'https://example.com/search?__proto__=x&a=b'
+
+      expect(passedQueries.buildUrl('search', value)).toBe(expected)
+    })
+
     it('should read a flag as a name with an empty value', () => {
       const value = 'https://example.com/search?rss'
       const expected: UrlValues = {
@@ -6488,6 +6502,18 @@ describe('defineTable', () => {
   })
 
   describe('with a pattern as a check', () => {
+    it('should read a value named name beside a check named __proto__', () => {
+      const checks = Object.fromEntries([['__proto__', digitsRegex]])
+      const table = defineTable([{ key: 'user', main: 'https://example.com/u/{name}' }], { checks })
+      const value = 'https://example.com/u/alice'
+      const expected: ReadValues<typeof table> = {
+        name: 'alice',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a value split by a check of alternatives', () => {
       const table = defineTable([{ key: 'item', main: 'https://example.com/p/{id}-{format}' }], {
         checks: { id: pipeInClassRegex },
