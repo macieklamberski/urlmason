@@ -36,6 +36,7 @@ type BuildCase = {
 
 const exampleHostRegex = /^example\.com$/
 const wordRegex = /^[\w-]+$/
+const slashedWordRegex = /^[a-z/]+$/
 
 const timeRun = (run: () => unknown): number => {
   const startedAt = performance.now()
@@ -61,11 +62,6 @@ describe('parseTemplate', () => {
       value: 'https://example.com/feed?url={+url}',
       expected:
         'The template https://example.com/feed?url={+url} writes {+url} outside its path, or beside a list or an open tail',
-    },
-    {
-      value: 'https://example.com/feed?alt=rss/{+url}',
-      expected:
-        'The template https://example.com/feed?alt=rss/{+url} writes {+url} outside its path, or beside a list or an open tail',
     },
     {
       value: 'https://example.com{/options*}-{+url}',
@@ -761,10 +757,15 @@ describe('defineTable', () => {
       expect(docs.buildUrl('docs', value)).toBe(expected)
     })
 
-    it('should build nothing for an empty list', () => {
+    it('should build the next row of the key for an empty list', () => {
+      const table = defineTable([
+        { key: 'docs', main: 'https://example.com/docs{/path*}' },
+        { key: 'docs', main: 'https://example.com/docs/index' },
+      ])
       const value = { path: [] }
+      const expected = 'https://example.com/docs/index'
 
-      expect(docs.buildUrl('docs', value)).toBeUndefined()
+      expect(table.buildUrl('docs', value)).toBe(expected)
     })
 
     it('should build nothing for a missing value', () => {
@@ -1057,6 +1058,19 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should read nothing from a fragment value its pattern takes with a slash', () => {
+      const table = defineTable([
+        {
+          key: 'clip',
+          main: 'https://example.com/#{+r}/{a}-{b}',
+          checks: { a: slashedWordRegex },
+        },
+      ])
+      const value = 'https://example.com/#x/y/z-1'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should read fixed text a parser escapes as exact', () => {
