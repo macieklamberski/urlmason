@@ -117,7 +117,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     fixedQuery: Array<[name: string, value: string]>
     valueNames: Array<string>
     // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-    // the pair holds another value than the template takes or escapes the name otherwise.
+    // the pair holds another value than the template takes or spells the name in another case or
+    // escapes it otherwise.
     readOwnPair: (
       pair: QueryPair,
       values: Record<string, UrlValue>,
@@ -1725,6 +1726,11 @@ const compileRowTemplate = ({
       return
     }
 
+    // A name in another case, as `TYPE` for `type`, is read differently from server to server.
+    if (param && !isFixedCaseFree && pair.name !== param.name) {
+      return
+    }
+
     const flagMatch = pair.rawValue ? undefined : compiled.readFlagName(pair.name, known)
     const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
 
@@ -2560,6 +2566,17 @@ const createTable = <const Row extends UrlRow>({
     // A parameter or a flag the main URL sets, given under another value, is read differently
     // from server to server.
     if (hasOtherValue) {
+      return
+    }
+
+    // A parameter the main URL sets, given twice, is read differently from server to server.
+    const isMainPairTwice = main.ownNames.some((name) => {
+      return (
+        !isAnyOf(name, template.ownNames) && pairs.filter((pair) => isNamed(pair, name)).length > 1
+      )
+    })
+
+    if (isMainPairTwice) {
       return
     }
 
