@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'bun:test'
-import { decodePercent, endsWithAnyOf, isAnyOf, isLocale, isLooseMatch, isString } from 'trousse'
+import {
+  decodePercent,
+  endsWithAnyOf,
+  isAnyOf,
+  isLocale,
+  isLooseMatch,
+  isString,
+  parseUrl,
+} from 'trousse'
 import { defineTable } from './tables.js'
 import type {
   UrlBuildOptions,
@@ -3213,7 +3221,7 @@ describe('defineTable', () => {
         .flatMap((build) => samples.map((sample) => ({ ...build, sample })))
         .flatMap((build) => encodings.map((encoding) => ({ ...build, encoding })))
       const toHostname = (text: string): string | undefined => {
-        return URL.parse(`https://${text}`)?.hostname
+        return parseUrl(`https://${text}`)?.hostname
       }
       const isReadBack = (given: UrlValue | undefined, read: UrlValue | undefined): boolean => {
         if (!isString(given) || !isString(read)) {
