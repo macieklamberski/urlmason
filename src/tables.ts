@@ -2130,18 +2130,20 @@ const createTable = <const Row extends UrlRow>(
 
       for (const [index, template] of [row.main, ...(row.aliases ?? [])].entries()) {
         const parsed = parseTemplate(template)
+
+        // A fixed host is parsed in punycode, so its length is no offset into the text as written.
+        if (!isAnyOf(parsed.host, hostPlaceholder)) {
+          continue
+        }
+
         // Everything behind the host as written, the query names of `{?url}` and `{&q}` included.
         const rest = parsed.text.slice(`${parsed.scheme}://${parsed.host}`.length)
         const hasBase = rest.startsWith(basePlaceholder)
         const standIn = parseTemplate(
           `${standInOrigin}${hasBase ? rest.slice(basePlaceholder.length) : rest}`,
         )
-        const isTaken =
-          isAnyOf(parsed.host, hostPlaceholder) &&
-          (hasBase || !isBaseNeeded) &&
-          takesTemplate(standIn)
 
-        if (!isTaken) {
+        if ((isBaseNeeded && !hasBase) || !takesTemplate(standIn)) {
           continue
         }
 
