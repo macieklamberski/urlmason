@@ -3,6 +3,7 @@ import { defineTable } from './tables.js'
 import {
   encodeParserText,
   isTypedValue,
+  type ListSplit,
   type ParsedTemplate,
   parseTemplate,
   type TemplateJobs,
@@ -11,42 +12,10 @@ import {
 } from './templates.js'
 import type { UrlMap, UrlValues } from './types.js'
 
-// Query continuation needs a query in front of it, and names no placeholder of the template.
-const misplacedQueryTemplates: Array<string> = [
-  'https://example.com/feed{&page}',
-  'https://example.com/feeds{/path*}{?path}',
-]
-
-// A reserved value sits in the path, beside no list but the base and no open tail.
-const misplacedReservedTemplates: Array<[string, string]> = [
-  ['https://example.com/feed?url={+url}', '{+url}'],
-  ['https://example.com/feed?alt=rss/{+url}', '{+url}'],
-  ['https://example.com{/options*}-{+url}', '{+url}'],
-  ['https://example.com/{+url}{/options*}', '{+url}'],
-  ['https://example.com/{+url}{/tail*}', '{+url}'],
-  ['https://example.com{/sizes*}/x{/options*}/{+url}', '{+url}'],
-]
-
-// A fragment holds fixed text, values and reserved values, and `{#name}` ends a template.
-const refusedFragmentTemplates: Array<string> = [
-  'https://example.com/feed#',
-  'https://example.com/{#section}/feed',
-  'https://example.com/{name}#{+name}',
-]
-
-// Each part of a template outside the folder and the tail names neither keyword.
-const misplacedKeywordTemplates: Array<string> = [
-  '{tail}://example.com/feed',
-  'https://{tail}.example.com/feed',
-  'https://example.com/feed?page={tail}',
-  'https://example.com/feed{?page,base}',
-  'https://example.com/feed#{base}',
-]
-
-const prefixedSchemeTemplates: Array<string> = [
-  ' https://example.com/feed',
-  'xhttps://example.com/feed',
-]
+type ThrowCase = {
+  value: string
+  expected: string
+}
 
 type ReadCase = {
   main: string
@@ -59,212 +28,101 @@ type UrlCase = {
   value: string
 }
 
-// A value alone in its part is read past the length a part of several values is cut at.
-const longLoneValueCases: Array<UrlCase> = [
-  {
-    main: 'https://example.com/go/{+url}',
-    value: `https://example.com/go/https://example.org/${'a/'.repeat(600)}feed`,
-  },
-  {
-    main: 'https://example.com/search?url={url}',
-    value: `https://example.com/search?url=${'a'.repeat(1200)}`,
-  },
-  {
-    main: 'https://example.com/page{#rest}',
-    value: `https://example.com/page#${'a'.repeat(1200)}`,
-  },
-  {
-    main: 'https://example.com/x/{c}/{a}-{b}',
-    value: `https://example.com/x/${'c'.repeat(1200)}/1-2`,
-  },
-  {
-    main: 'https://example.com/x/{a}-{b}/{c}',
-    value: `https://example.com/x/1-2/${'c'.repeat(1200)}`,
-  },
-]
-
-// A part of several values is cut at its decoded length, so its escapes run past it as written.
-const longWrittenCases: Array<UrlCase> = [
-  {
-    main: 'https://example.com/search?q={a}-{b}',
-    value: `https://example.com/search?q=${'%C3%A9'.repeat(400)}-x`,
-  },
-  {
-    main: 'https://example.com/page?{a}-{b}',
-    value: `https://example.com/page?${'%C3%A9'.repeat(400)}-x`,
-  },
-  {
-    main: 'https://example.com/x/{+a}/y/{b}',
-    value: `https://example.com/x/${'%C3%A9'.repeat(400)}/y/b`,
-  },
-  {
-    main: 'https://example.com/page#!/{+a}/x/{b}',
-    value: `https://example.com/page#!/${'%C3%A9'.repeat(400)}/x/b`,
-  },
-]
-
-const splitReadCases: Array<ReadCase> = [
-  {
-    main: 'https://example.com/search?q=pre{term}',
-    value: 'https://example.com/search?q=preprefix',
-    expected: { term: 'prefix' },
-  },
-  {
-    main: 'https://example.com/v{major}.{minor}',
-    value: 'https://example.com/v1.2',
-    expected: { major: '1', minor: '2' },
-  },
-  {
-    main: 'https://example.com/proxy/{+url}',
-    value: 'https://example.com/PROXY/https://example.org/feed',
-    expected: { url: 'https://example.org/feed' },
-  },
-  {
-    main: 'https://example.com{/path*}/{year}-{month}.xml',
-    value: 'https://example.com/news/local/2024-05.xml',
-    expected: { path: ['news', 'local'], year: '2024', month: '05' },
-  },
-  {
-    main: 'https://example.com/go/{+url}/{year}-{month}.xml',
-    value: 'https://example.com/go/news/local/2024-05.xml',
-    expected: { url: 'news/local', year: '2024', month: '05' },
-  },
-  {
-    main: 'https://example.com/{year}-{month}+feed',
-    value: 'https://example.com/2024-05+feed',
-    expected: { year: '2024', month: '05' },
-  },
-]
-
-const unsplitReadCases: Array<UrlCase> = [
-  {
-    main: 'https://example.com/search?q=pre{term}',
-    value: 'https://example.com/search?q=pre',
-  },
-  {
-    main: 'https://example.com/v.{major}-{minor}',
-    value: 'https://example.com/vX1-2',
-  },
-  {
-    main: 'https://example.com/page#!/{+a}/x/{b}',
-    value: `https://example.com/page#!/${'a'.repeat(600)}/x/${'b'.repeat(600)}`,
-  },
-]
-
 type BuildCase = {
   main: string
   value: UrlValues
   expected: string
 }
 
-// Each value and each piece of fixed text as a URL writes it.
-const encodedBuildCases: Array<BuildCase> = [
-  {
-    main: 'https://example.com/p/{id}',
-    value: { id: '😀' },
-    expected: 'https://example.com/p/%F0%9F%98%80',
-  },
-  {
-    main: 'https://example.com/p/{id}',
-    value: { id: 'caf%c3%a9' },
-    expected: 'https://example.com/p/caf%C3%A9',
-  },
-  {
-    main: 'https://{host}',
-    value: { host: 'example.com' },
-    expected: 'https://example.com',
-  },
-  {
-    main: 'https://example.com/page#!/vidéo/{id}',
-    value: { id: '5' },
-    expected: 'https://example.com/page#!/vid%C3%A9o/5',
-  },
-  {
-    main: 'https://example.com/page?café{id}',
-    value: { id: '5' },
-    expected: 'https://example.com/page?caf%C3%A95',
-  },
-  {
-    main: 'https://example.com/search?q=café-{term}',
-    value: { term: '1' },
-    expected: 'https://example.com/search?q=caf%C3%A9-1',
-  },
-  {
-    main: 'https://example.com/feed{?query*}',
-    value: { query: { 'a=b=c': '1' } },
-    expected: 'https://example.com/feed?a%3Db%3Dc=1',
-  },
-  {
-    main: 'https://example.com/go/{+url}',
-    value: { url: 'feed?next=/../x' },
-    expected: 'https://example.com/go/feed?next=/../x',
-  },
-]
-
-const strictBuildCases: Array<BuildCase> = [
-  {
-    main: 'https://example.com/feed{?query*}',
-    value: { query: { 'a!b': 'x' } },
-    expected: 'https://example.com/feed?a%21b=x',
-  },
-  {
-    main: 'https://example.com/page?article{id}',
-    value: { id: 'a!b' },
-    expected: 'https://example.com/page?articlea%21b',
-  },
-]
-
-// An escape is decoded once, and one that opens no character of its own stays as written.
-const decodedReadCases: Array<ReadCase> = [
-  {
-    main: 'https://example.com/search?q={term}',
-    value: 'https://example.com/search?q=%2541',
-    expected: { term: '%41' },
-  },
-  {
-    main: 'https://example.com/p/{id}',
-    value: 'https://example.com/p/a%252Fb',
-    expected: { id: 'a%2Fb' },
-  },
-  {
-    main: 'https://example.com/{+url}.rss',
-    value: 'https://example.com/%E0%A4%85.rss',
-    expected: { url: '%E0%A4%85' },
-  },
-  {
-    main: 'https://example.com/{+url}.rss',
-    value: 'https://example.com/%F0%9F%98%80.rss',
-    expected: { url: '%F0%9F%98%80' },
-  },
-  {
-    main: 'https://example.com/{+url}A.rss',
-    value: 'https://example.com/%EF%BF%BDA.rss',
-    expected: { url: '%EF%BF%BD' },
-  },
-  {
-    main: 'https://example.com/{+url}AB.rss',
-    value: 'https://example.com/%E0%41%42.rss',
-    expected: { url: '%E0' },
-  },
-  {
-    main: 'https://example.com/page#!/video/{id}',
-    value: 'https://example.com/page#!/video/100%25',
-    expected: { id: '100%' },
-  },
-]
-
 const exampleHostRegex = /^example\.com$/
 const wordRegex = /^[\w-]+$/
 
-const fiveValueSegments = defineTable(
-  [{ key: 'feed', main: 'https://example.com/x/{a}-{b}-{c}-{d}-{e}.xml' }],
-  { checks: { a: wordRegex, b: wordRegex, c: wordRegex, d: wordRegex, e: wordRegex } },
-)
+const timeRun = (run: () => unknown): number => {
+  const startedAt = performance.now()
+
+  run()
+
+  return performance.now() - startedAt
+}
 
 describe('parseTemplate', () => {
+  const misplacedQueryTemplates: Array<ThrowCase> = [
+    {
+      value: 'https://example.com/feed{&page}',
+      expected: 'Not a URL template: https://example.com/feed{&page}',
+    },
+    {
+      value: 'https://example.com/feeds{/path*}{?path}',
+      expected: 'Not a URL template: https://example.com/feeds{/path*}{?path}',
+    },
+  ]
+  const misplacedReservedTemplates: Array<ThrowCase> = [
+    {
+      value: 'https://example.com/feed?url={+url}',
+      expected:
+        'The template https://example.com/feed?url={+url} writes {+url} outside its path, or beside a list or an open tail',
+    },
+    {
+      value: 'https://example.com/feed?alt=rss/{+url}',
+      expected:
+        'The template https://example.com/feed?alt=rss/{+url} writes {+url} outside its path, or beside a list or an open tail',
+    },
+    {
+      value: 'https://example.com{/options*}-{+url}',
+      expected:
+        'The template https://example.com{/options*}-{+url} writes {+url} outside its path, or beside a list or an open tail',
+    },
+    {
+      value: 'https://example.com/{+url}{/options*}',
+      expected:
+        'The template https://example.com/{+url}{/options*} writes {+url} outside its path, or beside a list or an open tail',
+    },
+    {
+      value: 'https://example.com/{+url}{/tail*}',
+      expected:
+        'The template https://example.com/{+url}{/tail*} writes {+url} outside its path, or beside a list or an open tail',
+    },
+    {
+      value: 'https://example.com{/sizes*}/x{/options*}/{+url}',
+      expected:
+        'The template https://example.com{/sizes*}/x{/options*}/{+url} writes {+url} outside its path, or beside a list or an open tail',
+    },
+  ]
+  const refusedFragmentTemplates: Array<ThrowCase> = [
+    {
+      value: 'https://example.com/feed#',
+      expected: 'Not a URL template: https://example.com/feed#',
+    },
+    {
+      value: 'https://example.com/{#section}/feed',
+      expected: 'Not a URL template: https://example.com/{#section}/feed',
+    },
+    {
+      value: 'https://example.com/{name}#{+name}',
+      expected: 'Not a URL template: https://example.com/{name}#{+name}',
+    },
+  ]
+  const misplacedKeywordTemplates: Array<string> = [
+    '{tail}://example.com/feed',
+    'https://{tail}.example.com/feed',
+    'https://example.com/feed?page={tail}',
+    'https://example.com/feed{?page,base}',
+    'https://example.com/feed#{base}',
+  ]
+  const prefixedSchemeTemplates: Array<ThrowCase> = [
+    {
+      value: ' https://example.com/feed',
+      expected: 'Not a URL template:  https://example.com/feed',
+    },
+    {
+      value: 'xhttps://example.com/feed',
+      expected: 'Not a URL template: xhttps://example.com/feed',
+    },
+  ]
+
   it('should read a list behind its slash', () => {
     const value = 'https://example.com/-{/labels*}/feed'
-    const expected = {
+    const expected: Partial<ParsedTemplate> = {
       path: '/-{/labels*}/feed',
       names: ['labels*'],
       isOpen: false,
@@ -275,7 +133,7 @@ describe('parseTemplate', () => {
 
   it('should read a scheme and a host in capitals in lowercase', () => {
     const value = 'HTTPS://{blog}-Books.Example.com/{id}'
-    const expected = {
+    const expected: Partial<ParsedTemplate> = {
       scheme: 'https',
       host: '{blog}-books.example.com',
     }
@@ -287,7 +145,10 @@ describe('parseTemplate', () => {
     const value = '{Proto}://{site}/feed'
     const expected: Partial<ParsedTemplate> = {
       scheme: '{Proto}',
-      jobs: { schemeName: 'Proto', hostName: 'site' },
+      jobs: {
+        schemeName: 'Proto',
+        hostName: 'site',
+      },
     }
 
     expect(parseTemplate(value)).toMatchObject(expected)
@@ -326,16 +187,16 @@ describe('parseTemplate', () => {
 
   it('should throw for a port in the host', () => {
     const value = 'https://example.com:8080/{id}'
+    const expected =
+      'The template https://example.com:8080/{id} writes a port or a user in its host, which no URL reads'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      'The template https://example.com:8080/{id} writes a port or a user in its host, which no URL reads',
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it('should read the open tail at the end of the path', () => {
     const value = 'https://example.com/{owner}{/tail*}'
-    const expected = {
+    const expected: Partial<ParsedTemplate> = {
       path: '/{owner}',
       names: ['owner'],
       isOpen: true,
@@ -346,66 +207,88 @@ describe('parseTemplate', () => {
 
   it('should read the query parameters the template sets', () => {
     const value = 'https://example.com/feed?alt=rss&id={id}&xml'
-    const expected = [
-      { name: 'alt', value: 'rss', isFlag: false, isFilled: false },
-      { name: 'id', value: '{id}', isFlag: false, isFilled: true },
-      { name: 'xml', value: '', isFlag: true, isFilled: false },
+    const expected: ParsedTemplate['params'] = [
+      {
+        name: 'alt',
+        value: 'rss',
+        isFlag: false,
+        isFilled: false,
+      },
+      {
+        name: 'id',
+        value: '{id}',
+        isFlag: false,
+        isFilled: true,
+      },
+      {
+        name: 'xml',
+        value: '',
+        isFlag: true,
+        isFilled: false,
+      },
     ]
     const params = parseTemplate(value).params
 
     expect(params).toMatchObject(expected)
   })
 
-  it.each(misplacedQueryTemplates)('should throw for the misplaced query names of %s', (value) => {
-    const throwing = () => parseTemplate(value)
+  it.each(misplacedQueryTemplates)(
+    'should throw for the misplaced query names of $value',
+    ({ value, expected }) => {
+      const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
-  })
+      expect(throwing).toThrow(expected)
+    },
+  )
 
   it('should throw for a query that opens with a second question mark', () => {
     const value = 'https://example.com/items??id={id}'
+    const expected = 'Not a URL template: https://example.com/items??id={id}'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a value in the name of a pair with a value', () => {
     const value = 'https://example.com/items?{id}=1'
+    const expected = 'Not a URL template: https://example.com/items?{id}=1'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for an escaped brace that decodes to a placeholder in a fixed value', () => {
     const value = 'https://example.com/search.pl?format=rss&q=su%3A%7BClero%7D'
+    const expected =
+      'Not a URL template: https://example.com/search.pl?format=rss&q=su%3A%7BClero%7D'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a parameter the template names twice', () => {
     const value = 'https://example.com/search?types=page&types=post'
+    const expected = 'Not a URL template: https://example.com/search?types=page&types=post'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow(expected)
   })
 
   it.each(misplacedReservedTemplates)(
-    'should throw for the misplaced reserved value of %s',
-    (value, expression) => {
+    'should throw for the misplaced reserved value of $value',
+    ({ value, expected }) => {
       const throwing = () => parseTemplate(value)
 
-      expect(throwing).toThrow(
-        `The template ${value} writes ${expression} outside its path, or beside a list or an open tail`,
-      )
+      expect(throwing).toThrow(expected)
     },
   )
 
   it('should throw for a reserved value a placeholder also reads', () => {
     const value = 'https://example.com/{url}/{+url}'
+    const expected = 'Not a URL template: https://example.com/{url}/{+url}'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow(expected)
   })
 
   it('should read a reserved value that ends a template behind the base as the rest', () => {
@@ -423,7 +306,7 @@ describe('parseTemplate', () => {
 
   it('should read a list right in front of a reserved value as sharing its segments', () => {
     const value = '{scheme}://{host}{/base*}/cdn{/options*}/{+source}'
-    const expected = {
+    const expected: ListSplit = {
       list: 'options',
       reserved: 'source',
     }
@@ -437,11 +320,14 @@ describe('parseTemplate', () => {
     expect(parseTemplate(value).listSplit).toBeUndefined()
   })
 
-  it.each(refusedFragmentTemplates)('should throw for the fragment of %s', (value) => {
-    const throwing = () => parseTemplate(value)
+  it.each(refusedFragmentTemplates)(
+    'should throw for the fragment of $value',
+    ({ value, expected }) => {
+      const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
-  })
+      expect(throwing).toThrow(expected)
+    },
+  )
 
   it('should read the text behind a hash as the fragment', () => {
     const value = 'https://example.com/app?v={id}#!/video/{id}/{+rest}'
@@ -452,7 +338,7 @@ describe('parseTemplate', () => {
 
   it('should read a fragment expression as the whole fragment, a reserved value', () => {
     const value = 'https://example.com/{page}{?lang}{#section}'
-    const expected = ['section']
+    const expected: Array<string> = ['section']
 
     expect(parseTemplate(value).fragmentReservedNames).toEqual(expected)
   })
@@ -471,106 +357,114 @@ describe('parseTemplate', () => {
 
   it('should throw for the old spelling of a passed query, naming the new one', () => {
     const value = 'https://example.com/search?{query}'
+    const expected =
+      'The template https://example.com/search?{query} writes ?{query}, which is spelled {?query*}'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`The template ${value} writes ?{query}, which is spelled {?query*}`)
+    expect(throwing).toThrow(expected)
   })
 
   it('should read the last query name with an asterisk as the passed query', () => {
     const value = 'https://example.com/search{?page,query*}'
-    const parsed = parseTemplate(value)
+    const expected: Partial<ParsedTemplate> = {
+      passedName: 'query',
+      optionalNames: ['page'],
+    }
 
-    expect(parsed.passedName).toBe('query')
-    expect(parsed.optionalNames).toEqual(['page'])
+    expect(parseTemplate(value)).toMatchObject(expected)
   })
 
   it('should throw for a passed query whose name a placeholder also reads', () => {
     const value = 'https://example.com/{query}{?query*}'
+    const expected = 'Not a URL template: https://example.com/{query}{?query*}'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a template without a scheme', () => {
     const value = 'example.com/feed'
+    const expected = 'Not a URL template: example.com/feed'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow('Not a URL template: example.com/feed')
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for two values with no fixed text between them', () => {
     const value = 'https://example.com/{first}{second}'
+    const expected =
+      'The template https://example.com/{first}{second} writes {first}{second}, two values with no fixed text between them, so the two are split by a guess'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes {first}{second}, two values with no fixed text between them, so the two are split by a guess`,
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a keyword outside its place', () => {
     const value = 'https://example.com/{tail}/feed'
+    const expected =
+      'The template https://example.com/{tail}/feed writes {tail}, but base is only {/base*} right behind the host and tail only {/tail*} at the end of the path'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes {tail}, but base is only {/base*} right behind the host and tail only {/tail*} at the end of the path`,
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a host label with a value and text outside ASCII', () => {
     const value = 'https://{blog}-bücher.example/feed'
+    const expected =
+      'The template https://{blog}-bücher.example/feed writes a host label with a value and text outside ASCII, which no URL reads'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes a host label with a value and text outside ASCII, which no URL reads`,
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a fixed dot segment', () => {
     const value = 'https://example.com/x/../{id}'
+    const expected =
+      'The template https://example.com/x/../{id} writes the segment .., which a URL parser resolves away'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes the segment .., which a URL parser resolves away`,
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for two lists with only a value between them', () => {
     const value = 'https://example.com{/a*}/{v}{/b*}'
+    const expected =
+      'The template https://example.com{/a*}/{v}{/b*} writes {/a*} and {/b*} with no fixed text between them, so the two are split by a guess'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes {/a*} and {/b*} with no fixed text between them, so the two are split by a guess`,
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a name every object holds', () => {
     const value = 'https://example.com/u/{constructor}'
+    const expected =
+      'The template https://example.com/u/{constructor} writes constructor, a name every object already holds'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes constructor, a name every object already holds`,
-    )
+    expect(throwing).toThrow(expected)
   })
 
   it('should throw for a list in the query', () => {
     const value = 'https://example.com/x?q={/tags*}'
+    const expected = 'Not a URL template: https://example.com/x?q={/tags*}'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(`Not a URL template: ${value}`)
+    expect(throwing).toThrow(expected)
   })
 
   it.each(misplacedKeywordTemplates)('should throw for a keyword in %s', (value) => {
+    const expected = 'but base is only {/base*} right behind the host and tail only'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow('but base is only {/base*} right behind the host and tail only')
+    expect(throwing).toThrow(expected)
   })
 
   it.each(prefixedSchemeTemplates)(
-    'should throw for text in front of the scheme of %p',
-    (value) => {
+    'should throw for text in front of the scheme of $value',
+    ({ value, expected }) => {
       const throwing = () => parseTemplate(value)
 
-      expect(throwing).toThrow(`Not a URL template: ${value}`)
+      expect(throwing).toThrow(expected)
     },
   )
 
@@ -583,193 +477,40 @@ describe('parseTemplate', () => {
 
   it('should throw for a base behind a fixed host', () => {
     const value = 'https://example.com{/base*}/feed.php'
+    const expected =
+      'The template https://example.com{/base*}/feed.php writes {/base*} behind a host other than one placeholder, where no URL reads it'
     const throwing = () => parseTemplate(value)
 
-    expect(throwing).toThrow(
-      `The template ${value} writes {/base*} behind a host other than one placeholder, where no URL reads it`,
-    )
-  })
-})
-
-describe('build with a URI Template', () => {
-  const docs = defineTable([{ key: 'docs', main: 'https://example.com/docs{/path*}' }])
-  const feeds = defineTable([{ key: 'feed', main: 'https://{host}{/base*}/feed' }])
-
-  it('should write a list as segments behind a slash', () => {
-    const value = { path: ['guide', 'first steps'] }
-    const expected = 'https://example.com/docs/guide/first%20steps'
-
-    expect(docs.buildUrl('docs', value)).toBe(expected)
-  })
-
-  it('should read a string value of a list as segments joined by a slash', () => {
-    const value = { path: 'guide//setup' }
-    const expected = 'https://example.com/docs/guide/setup'
-
-    expect(docs.buildUrl('docs', value)).toBe(expected)
-  })
-
-  it('should build nothing for an empty list', () => {
-    const value = { path: [] }
-
-    expect(docs.buildUrl('docs', value)).toBeUndefined()
-  })
-
-  it('should build nothing for a missing value', () => {
-    const value = {}
-
-    expect(docs.buildUrl('docs', value)).toBeUndefined()
-  })
-
-  it('should write an empty base as nothing, its slash too', () => {
-    const value = {
-      host: 'example.com',
-      base: [],
-    }
-    const expected = 'https://example.com/feed'
-
-    expect(feeds.buildUrl('feed', value)).toBe(expected)
-  })
-
-  it('should write a missing base as an empty one', () => {
-    const value = { host: 'example.com' }
-    const expected = 'https://example.com/feed'
-
-    expect(feeds.buildUrl('feed', value)).toBe(expected)
-  })
-
-  it('should write a base as segments behind a slash', () => {
-    const value = {
-      host: 'example.com',
-      base: 'community/forum',
-    }
-    const expected = 'https://example.com/community/forum/feed'
-
-    expect(feeds.buildUrl('feed', value)).toBe(expected)
-  })
-
-  it('should write the query in the template order with its values encoded', () => {
-    const table = defineTable([
-      { key: 'search', main: 'https://example.com/feed?q={query}&alt=rss' },
-    ])
-    const value = { query: 'news&weather' }
-    const expected = 'https://example.com/feed?q=news%26weather&alt=rss'
-
-    expect(table.buildUrl('search', value)).toBe(expected)
-  })
-
-  it('should escape a caret in fixed text of a path as a parser does', () => {
-    const table = defineTable([{ key: 'feed', main: 'https://example.com/^rss/{name}.xml' }])
-    const value = { name: 'devarf' }
-    const expected = 'https://example.com/%5Erss/devarf.xml'
-
-    expect(table.buildUrl('feed', value)).toBe(expected)
-  })
-
-  it('should build a URL in lowercase from a template in capitals', () => {
-    const table = defineTable([{ key: 'feed', main: 'HTTPS://Example.com/{id}' }])
-    const value = { id: '1' }
-    const expected = 'https://example.com/1'
-
-    expect(table.buildUrl('feed', value)).toBe(expected)
-  })
-
-  it('should build no URL for a host value a parser reads as an address', () => {
-    const table = defineTable([{ key: 'shop', main: 'https://{host}/shop/{id}' }])
-    const value = {
-      host: '１２３４５',
-      id: '1',
-    }
-
-    expect(table.buildUrl('shop', value)).toBeUndefined()
-  })
-
-  it('should write a host value in lowercase', () => {
-    const table = defineTable([{ key: 'user', main: '{scheme}://{user}.example.com/feed' }])
-    const value = {
-      scheme: 'http',
-      user: 'Alice',
-    }
-    const expected = 'http://alice.example.com/feed'
-
-    expect(table.buildUrl('user', value)).toBe(expected)
-  })
-
-  it('should leave out an optional value of null', () => {
-    const table = defineTable([{ key: 'feed', main: 'https://example.com/feed{?page}' }])
-    const value = { page: null }
-    const expected = 'https://example.com/feed'
-
-    // @ts-expect-error: This is for testing purposes.
-    expect(table.buildUrl('feed', value)).toBe(expected)
-  })
-
-  it('should leave out a name of a map that holds nothing', () => {
-    const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
-    const value = { query: { tag: undefined, lang: 'en' } }
-    const expected = 'https://example.com/search?lang=en'
-
-    // @ts-expect-error: This is for testing purposes.
-    expect(table.buildUrl('search', value)).toBe(expected)
-  })
-
-  it('should write a map without a prototype as a map', () => {
-    const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
-    const value = { query: Object.assign(Object.create(null), { tag: 'news' }) }
-    const expected = 'https://example.com/search?tag=news'
-
-    expect(table.buildUrl('search', value)).toBe(expected)
-  })
-
-  it('should write the numbers of a list as their text', () => {
-    const table = defineTable([{ key: 'items', main: 'https://example.com/items?ids={ids}' }])
-    const value = { ids: [1, 2] }
-    const expected = 'https://example.com/items?ids=1,2'
-
-    // @ts-expect-error: This is for testing purposes.
-    expect(table.buildUrl('items', value)).toBe(expected)
-  })
-
-  it.each(encodedBuildCases)('should build $expected', ({ main, value, expected }) => {
-    const table = defineTable([{ key: 'feed', main }])
-
-    expect(table.buildUrl('feed', value)).toBe(expected)
-  })
-
-  it.each(strictBuildCases)('should build $expected strictly', ({ main, value, expected }) => {
-    const table = defineTable([{ key: 'feed', main }])
-
-    expect(table.buildUrl('feed', value, { encoding: 'strict' })).toBe(expected)
-  })
-
-  it('should escape every semicolon of a value under the semicolon mark', () => {
-    const table = defineTable([{ key: 'search', main: 'https://example.com/search?q={term}' }], {
-      lenient: { semicolon: true },
-    })
-    const value = { term: 'a;b;c' }
-    const expected = 'https://example.com/search?q=a%3Bb%3Bc'
-
-    expect(table.buildUrl('search', value)).toBe(expected)
+    expect(throwing).toThrow(expected)
   })
 })
 
 describe('isTypedValue', () => {
-  it('should take text, a list of text and a map of text or lists', () => {
-    const value = ['news', ['news', 'sports'], { tag: 'news', lang: ['en', 'de'] }]
+  const cutEmoji = '😀'.slice(0, 1)
 
-    expect(value.every(isTypedValue)).toBe(true)
+  it('should take text, a list of text and a map of text or lists', () => {
+    const values = [
+      'news',
+      ['news', 'sports'],
+      {
+        tag: 'news',
+        lang: ['en', 'de'],
+      },
+    ]
+
+    expect(values.every(isTypedValue)).toBe(true)
   })
 
   it('should take a number and a boolean as text', () => {
-    const value = [5, true, [1, 2], { page: 2 }]
+    const values = [5, true, [1, 2], { page: 2 }]
 
-    expect(value.every(isTypedValue)).toBe(true)
+    expect(values.every(isTypedValue)).toBe(true)
   })
 
   it('should take no value', () => {
-    const value = [undefined, null, [undefined], { tag: null }]
+    const values = [undefined, null, [undefined], { tag: null }]
 
-    expect(value.every(isTypedValue)).toBe(true)
+    expect(values.every(isTypedValue)).toBe(true)
   })
 
   it('should refuse a list inside a list', () => {
@@ -791,13 +532,13 @@ describe('isTypedValue', () => {
   })
 
   it('should refuse text cut inside an emoji', () => {
-    const value = `news${'😀'.slice(0, 1)}`
+    const value = `news${cutEmoji}`
 
     expect(isTypedValue(value)).toBe(false)
   })
 
   it('should refuse a map name cut inside an emoji', () => {
-    const value = { [`news${'😀'.slice(0, 1)}`]: 'en' }
+    const value = { [`news${cutEmoji}`]: 'en' }
 
     expect(isTypedValue(value)).toBe(false)
   })
@@ -953,238 +694,602 @@ describe('toSlotText', () => {
   })
 })
 
-describe('read with a URI Template', () => {
-  const anyHost = { isAnyHost: true }
+describe('defineTable', () => {
+  const docs = defineTable([{ key: 'docs', main: 'https://example.com/docs{/path*}' }])
 
-  it('should read a list into its segments', () => {
-    const table = defineTable([{ key: 'labels', main: 'https://example.com/-{/labels*}/feed' }])
-    const value = 'https://example.com/-/news/local%20news/feed'
-    const expected = { labels: ['news', 'local news'] }
-    const match = table.readUrl(value)
+  describe('buildUrl', () => {
+    const encodedBuildCases: Array<BuildCase> = [
+      {
+        main: 'https://example.com/p/{id}',
+        value: { id: '😀' },
+        expected: 'https://example.com/p/%F0%9F%98%80',
+      },
+      {
+        main: 'https://example.com/p/{id}',
+        value: { id: 'caf%c3%a9' },
+        expected: 'https://example.com/p/caf%C3%A9',
+      },
+      {
+        main: 'https://{host}',
+        value: { host: 'example.com' },
+        expected: 'https://example.com',
+      },
+      {
+        main: 'https://example.com/page#!/vidéo/{id}',
+        value: { id: '5' },
+        expected: 'https://example.com/page#!/vid%C3%A9o/5',
+      },
+      {
+        main: 'https://example.com/page?café{id}',
+        value: { id: '5' },
+        expected: 'https://example.com/page?caf%C3%A95',
+      },
+      {
+        main: 'https://example.com/search?q=café-{term}',
+        value: { term: '1' },
+        expected: 'https://example.com/search?q=caf%C3%A9-1',
+      },
+      {
+        main: 'https://example.com/feed{?query*}',
+        value: { query: { 'a=b=c': '1' } },
+        expected: 'https://example.com/feed?a%3Db%3Dc=1',
+      },
+      {
+        main: 'https://example.com/go/{+url}',
+        value: { url: 'feed?next=/../x' },
+        expected: 'https://example.com/go/feed?next=/../x',
+      },
+    ]
+    const strictBuildCases: Array<BuildCase> = [
+      {
+        main: 'https://example.com/feed{?query*}',
+        value: { query: { 'a!b': 'x' } },
+        expected: 'https://example.com/feed?a%21b=x',
+      },
+      {
+        main: 'https://example.com/page?article{id}',
+        value: { id: 'a!b' },
+        expected: 'https://example.com/page?articlea%21b',
+      },
+    ]
+    const feeds = defineTable([{ key: 'feed', main: 'https://{host}{/base*}/feed' }])
 
-    expect(match?.values).toEqual(expected)
-  })
+    it('should write a list as segments behind a slash', () => {
+      const value = { path: ['guide', 'first steps'] }
+      const expected = 'https://example.com/docs/guide/first%20steps'
 
-  it('should read fixed text a parser escapes as exact', () => {
-    const table = defineTable([{ key: 'feed', main: 'https://example.com/^rss/{name}#a`b' }])
-    const value = 'https://example.com/%5Erss/devarf#a%60b'
-    const match = table.readUrl(value)
+      expect(docs.buildUrl('docs', value)).toBe(expected)
+    })
 
-    expect(match?.isExactMatch).toBe(true)
-  })
+    it('should read a string value of a list as segments joined by a slash', () => {
+      const value = { path: 'guide//setup' }
+      const expected = 'https://example.com/docs/guide/setup'
 
-  it('should read a host, a scheme and a query value', () => {
-    const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed?id={id}' }])
-    const value = 'http://example.org/feed?id=7'
-    const expected = {
-      scheme: 'http',
-      host: 'example.org',
-      id: '7',
-    }
-    const match = table.readUrl(value, anyHost)
+      expect(docs.buildUrl('docs', value)).toBe(expected)
+    })
 
-    expect(match?.values).toEqual(expected)
-  })
+    it('should build nothing for an empty list', () => {
+      const value = { path: [] }
 
-  it('should read nothing from a URL without a parameter the template sets', () => {
-    const table = defineTable([{ key: 'feed', main: 'https://example.com/feed?alt=rss' }])
-    const value = 'https://example.com/feed'
+      expect(docs.buildUrl('docs', value)).toBeUndefined()
+    })
 
-    expect(table.readUrl(value)).toBeUndefined()
-  })
+    it('should build nothing for a missing value', () => {
+      const value = {}
 
-  it('should read a base into its segments', () => {
-    const table = defineTable([{ key: 'feed', main: '{scheme}://{host}{/base*}/feed' }])
-    const value = 'https://example.org/community/forum/feed'
-    const expected = {
-      scheme: 'https',
-      host: 'example.org',
-      base: ['community', 'forum'],
-    }
-    const match = table.readUrl(value, anyHost)
+      expect(docs.buildUrl('docs', value)).toBeUndefined()
+    })
 
-    expect(match?.values).toEqual(expected)
-  })
+    it('should write an empty base as nothing, its slash too', () => {
+      const value = {
+        host: 'example.com',
+        base: [],
+      }
+      const expected = 'https://example.com/feed'
 
-  it('should read an empty base as no value', () => {
-    const table = defineTable([{ key: 'feed', main: '{scheme}://{host}{/base*}/feed' }])
-    const value = 'https://example.org/feed'
-    const expected = {
-      scheme: 'https',
-      host: 'example.org',
-    }
-    const match = table.readUrl(value, anyHost)
+      expect(feeds.buildUrl('feed', value)).toBe(expected)
+    })
 
-    expect(match?.values).toEqual(expected)
-  })
+    it('should write a missing base as an empty one', () => {
+      const value = { host: 'example.com' }
+      const expected = 'https://example.com/feed'
 
-  it('should read nothing from a URL with an empty list', () => {
-    const table = defineTable([{ key: 'docs', main: 'https://example.com/docs{/path*}' }])
-    const value = 'https://example.com/docs'
+      expect(feeds.buildUrl('feed', value)).toBe(expected)
+    })
 
-    expect(table.readUrl(value)).toBeUndefined()
-  })
+    it('should write a base as segments behind a slash', () => {
+      const value = {
+        host: 'example.com',
+        base: 'community/forum',
+      }
+      const expected = 'https://example.com/community/forum/feed'
 
-  it.each(longLoneValueCases)(
-    'should read a lone value past 1,000 characters of $main',
-    ({ main, value }) => {
+      expect(feeds.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should write the query in the template order with its values encoded', () => {
+      const table = defineTable([
+        { key: 'search', main: 'https://example.com/feed?q={query}&alt=rss' },
+      ])
+      const value = { query: 'news&weather' }
+      const expected = 'https://example.com/feed?q=news%26weather&alt=rss'
+
+      expect(table.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should escape a caret in fixed text of a path as a parser does', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/^rss/{name}.xml' }])
+      const value = { name: 'devarf' }
+      const expected = 'https://example.com/%5Erss/devarf.xml'
+
+      expect(table.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should build a URL in lowercase from a template in capitals', () => {
+      const table = defineTable([{ key: 'feed', main: 'HTTPS://Example.com/{id}' }])
+      const value = { id: '1' }
+      const expected = 'https://example.com/1'
+
+      expect(table.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should build no URL for a host value a parser reads as an address', () => {
+      const table = defineTable([{ key: 'shop', main: 'https://{host}/shop/{id}' }])
+      const value = {
+        host: '１２３４５',
+        id: '1',
+      }
+
+      expect(table.buildUrl('shop', value)).toBeUndefined()
+    })
+
+    it('should write a host value in lowercase', () => {
+      const table = defineTable([{ key: 'user', main: '{scheme}://{user}.example.com/feed' }])
+      const value = {
+        scheme: 'http',
+        user: 'Alice',
+      }
+      const expected = 'http://alice.example.com/feed'
+
+      expect(table.buildUrl('user', value)).toBe(expected)
+    })
+
+    it('should leave out an optional value of null', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed{?page}' }])
+      const value = { page: null }
+      const expected = 'https://example.com/feed'
+
+      // @ts-expect-error: This is for testing purposes.
+      expect(table.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should leave out a name of a map that holds nothing', () => {
+      const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
+      const value = {
+        query: {
+          tag: undefined,
+          lang: 'en',
+        },
+      }
+      const expected = 'https://example.com/search?lang=en'
+
+      // @ts-expect-error: This is for testing purposes.
+      expect(table.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should write a map without a prototype as a map', () => {
+      const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
+      const value = { query: Object.assign(Object.create(null), { tag: 'news' }) }
+      const expected = 'https://example.com/search?tag=news'
+
+      expect(table.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should write the numbers of a list as their text', () => {
+      const table = defineTable([{ key: 'items', main: 'https://example.com/items?ids={ids}' }])
+      const value = { ids: [1, 2] }
+      const expected = 'https://example.com/items?ids=1,2'
+
+      // @ts-expect-error: This is for testing purposes.
+      expect(table.buildUrl('items', value)).toBe(expected)
+    })
+
+    it.each(encodedBuildCases)('should build $expected', ({ main, value, expected }) => {
       const table = defineTable([{ key: 'feed', main }])
-      const expected = 'feed'
+
+      expect(table.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it.each(strictBuildCases)('should build $expected strictly', ({ main, value, expected }) => {
+      const table = defineTable([{ key: 'feed', main }])
+
+      expect(table.buildUrl('feed', value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should escape every semicolon of a value under the semicolon mark', () => {
+      const table = defineTable([{ key: 'search', main: 'https://example.com/search?q={term}' }], {
+        lenient: { semicolon: true },
+      })
+      const value = { term: 'a;b;c' }
+      const expected = 'https://example.com/search?q=a%3Bb%3Bc'
+
+      expect(table.buildUrl('search', value)).toBe(expected)
+    })
+  })
+
+  describe('readUrl', () => {
+    const longLoneValueCases: Array<UrlCase> = [
+      {
+        main: 'https://example.com/go/{+url}',
+        value: `https://example.com/go/https://example.org/${'a/'.repeat(600)}feed`,
+      },
+      {
+        main: 'https://example.com/search?url={url}',
+        value: `https://example.com/search?url=${'a'.repeat(1200)}`,
+      },
+      {
+        main: 'https://example.com/page{#rest}',
+        value: `https://example.com/page#${'a'.repeat(1200)}`,
+      },
+      {
+        main: 'https://example.com/x/{c}/{a}-{b}',
+        value: `https://example.com/x/${'c'.repeat(1200)}/1-2`,
+      },
+      {
+        main: 'https://example.com/x/{a}-{b}/{c}',
+        value: `https://example.com/x/1-2/${'c'.repeat(1200)}`,
+      },
+    ]
+    const longWrittenCases: Array<UrlCase> = [
+      {
+        main: 'https://example.com/search?q={a}-{b}',
+        value: `https://example.com/search?q=${'%C3%A9'.repeat(400)}-x`,
+      },
+      {
+        main: 'https://example.com/page?{a}-{b}',
+        value: `https://example.com/page?${'%C3%A9'.repeat(400)}-x`,
+      },
+      {
+        main: 'https://example.com/x/{+a}/y/{b}',
+        value: `https://example.com/x/${'%C3%A9'.repeat(400)}/y/b`,
+      },
+      {
+        main: 'https://example.com/page#!/{+a}/x/{b}',
+        value: `https://example.com/page#!/${'%C3%A9'.repeat(400)}/x/b`,
+      },
+    ]
+    const splitReadCases: Array<ReadCase> = [
+      {
+        main: 'https://example.com/search?q=pre{term}',
+        value: 'https://example.com/search?q=preprefix',
+        expected: { term: 'prefix' },
+      },
+      {
+        main: 'https://example.com/v{major}.{minor}',
+        value: 'https://example.com/v1.2',
+        expected: {
+          major: '1',
+          minor: '2',
+        },
+      },
+      {
+        main: 'https://example.com/proxy/{+url}',
+        value: 'https://example.com/PROXY/https://example.org/feed',
+        expected: { url: 'https://example.org/feed' },
+      },
+      {
+        main: 'https://example.com{/path*}/{year}-{month}.xml',
+        value: 'https://example.com/news/local/2024-05.xml',
+        expected: {
+          path: ['news', 'local'],
+          year: '2024',
+          month: '05',
+        },
+      },
+      {
+        main: 'https://example.com/go/{+url}/{year}-{month}.xml',
+        value: 'https://example.com/go/news/local/2024-05.xml',
+        expected: {
+          url: 'news/local',
+          year: '2024',
+          month: '05',
+        },
+      },
+      {
+        main: 'https://example.com/{year}-{month}+feed',
+        value: 'https://example.com/2024-05+feed',
+        expected: {
+          year: '2024',
+          month: '05',
+        },
+      },
+    ]
+    const unsplitReadCases: Array<UrlCase> = [
+      {
+        main: 'https://example.com/search?q=pre{term}',
+        value: 'https://example.com/search?q=pre',
+      },
+      {
+        main: 'https://example.com/v.{major}-{minor}',
+        value: 'https://example.com/vX1-2',
+      },
+      {
+        main: 'https://example.com/page#!/{+a}/x/{b}',
+        value: `https://example.com/page#!/${'a'.repeat(600)}/x/${'b'.repeat(600)}`,
+      },
+    ]
+    const decodedReadCases: Array<ReadCase> = [
+      {
+        main: 'https://example.com/search?q={term}',
+        value: 'https://example.com/search?q=%2541',
+        expected: { term: '%41' },
+      },
+      {
+        main: 'https://example.com/p/{id}',
+        value: 'https://example.com/p/a%252Fb',
+        expected: { id: 'a%2Fb' },
+      },
+      {
+        main: 'https://example.com/{+url}.rss',
+        value: 'https://example.com/%E0%A4%85.rss',
+        expected: { url: '%E0%A4%85' },
+      },
+      {
+        main: 'https://example.com/{+url}.rss',
+        value: 'https://example.com/%F0%9F%98%80.rss',
+        expected: { url: '%F0%9F%98%80' },
+      },
+      {
+        main: 'https://example.com/{+url}A.rss',
+        value: 'https://example.com/%EF%BF%BDA.rss',
+        expected: { url: '%EF%BF%BD' },
+      },
+      {
+        main: 'https://example.com/{+url}AB.rss',
+        value: 'https://example.com/%E0%41%42.rss',
+        expected: { url: '%E0' },
+      },
+      {
+        main: 'https://example.com/page#!/video/{id}',
+        value: 'https://example.com/page#!/video/100%25',
+        expected: { id: '100%' },
+      },
+    ]
+    const anyHost = { isAnyHost: true }
+    const fiveValueSegments = defineTable(
+      [{ key: 'feed', main: 'https://example.com/x/{a}-{b}-{c}-{d}-{e}.xml' }],
+      { checks: { a: wordRegex, b: wordRegex, c: wordRegex, d: wordRegex, e: wordRegex } },
+    )
+    const baseFeeds = defineTable([{ key: 'feed', main: '{scheme}://{host}{/base*}/feed' }])
+
+    it('should read a list into its segments', () => {
+      const table = defineTable([{ key: 'labels', main: 'https://example.com/-{/labels*}/feed' }])
+      const value = 'https://example.com/-/news/local%20news/feed'
+      const expected: NonNullable<typeof match>['values'] = { labels: ['news', 'local news'] }
       const match = table.readUrl(value)
 
-      expect(match?.key).toBe(expected)
-    },
-  )
+      expect(match?.values).toEqual(expected)
+    })
 
-  it.each(longWrittenCases)(
-    'should read escapes past 1,000 characters of $main as written',
-    ({ main, value }) => {
-      const table = defineTable([{ key: 'feed', main }])
+    it('should read fixed text a parser escapes as exact', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/^rss/{name}#a`b' }])
+      const value = 'https://example.com/%5Erss/devarf#a%60b'
       const match = table.readUrl(value)
 
       expect(match?.isExactMatch).toBe(true)
-    },
-  )
-
-  it('should keep the query of a URL out of a reserved value in front of a fixed query', () => {
-    const table = defineTable([{ key: 'proxy', main: 'https://example.com/p/{+url}?x=1' }])
-    const value = 'https://example.com/p/a?x=1&y=2'
-    const expected = { url: 'a' }
-    const match = table.readUrl(value)
-
-    expect(match?.values).toEqual(expected)
-  })
-
-  it.each(decodedReadCases)('should read $value decoded once', ({ main, value, expected }) => {
-    const table = defineTable([{ key: 'feed', main }])
-    const match = table.readUrl(value)
-
-    expect(match?.values).toEqual(expected)
-  })
-
-  it.each(splitReadCases)('should read $value as $main splits it', ({ main, value, expected }) => {
-    const table = defineTable([{ key: 'feed', main }])
-    const match = table.readUrl(value)
-
-    expect(match?.values).toEqual(expected)
-  })
-
-  it.each(unsplitReadCases)('should read nothing from a URL $main refuses', ({ main, value }) => {
-    const table = defineTable([{ key: 'feed', main }])
-
-    expect(table.readUrl(value)).toBeUndefined()
-  })
-
-  it('should read a fixed escape behind two values as written', () => {
-    const table = defineTable([{ key: 'feed', main: 'https://example.com/{a}/{b}/café' }])
-    const value = 'https://example.com/1/2/caf%C3%A9'
-    const match = table.readUrl(value)
-
-    expect(match?.isExactMatch).toBe(true)
-  })
-
-  it('should read the root of a site with no path as written', () => {
-    const table = defineTable([{ key: 'site', main: 'https://{host}' }], {
-      hosts: { exact: [exampleHostRegex] },
     })
-    const value = 'https://example.com/'
-    const match = table.readUrl(value)
 
-    expect(match?.isExactMatch).toBe(true)
-  })
+    it('should read a host, a scheme and a query value', () => {
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed?id={id}' }])
+      const value = 'http://example.org/feed?id=7'
+      const expected: NonNullable<typeof match>['values'] = {
+        scheme: 'http',
+        host: 'example.org',
+        id: '7',
+      }
+      const match = table.readUrl(value, anyHost)
 
-  it('should refuse a segment of five values that lacks its ending within a second', () => {
-    const value = `https://example.com/x/${'x-'.repeat(200)}x.xm`
-    const startedAt = performance.now()
+      expect(match?.values).toEqual(expected)
+    })
 
-    fiveValueSegments.readUrl(value)
+    it('should read nothing from a URL without a parameter the template sets', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed?alt=rss' }])
+      const value = 'https://example.com/feed'
 
-    expect(performance.now() - startedAt).toBeLessThan(1000)
-  })
+      expect(table.readUrl(value)).toBeUndefined()
+    })
 
-  it('should read a segment of five values with its ending escaped within a second', () => {
-    const value = `https://example.com/x/${'x-'.repeat(200)}x.%78ml`
-    const startedAt = performance.now()
+    it('should read a base into its segments', () => {
+      const value = 'https://example.org/community/forum/feed'
+      const expected: NonNullable<typeof match>['values'] = {
+        scheme: 'https',
+        host: 'example.org',
+        base: ['community', 'forum'],
+      }
+      const match = baseFeeds.readUrl(value, anyHost)
 
-    fiveValueSegments.readUrl(value)
+      expect(match?.values).toEqual(expected)
+    })
 
-    expect(performance.now() - startedAt).toBeLessThan(1000)
-  })
-})
+    it('should read an empty base as no value', () => {
+      const value = 'https://example.org/feed'
+      const expected: NonNullable<typeof match>['values'] = {
+        scheme: 'https',
+        host: 'example.org',
+      }
+      const match = baseFeeds.readUrl(value, anyHost)
 
-describe('defineTable with the URI Templates spelling', () => {
-  const table = defineTable([
-    { key: 'docs', main: 'https://example.com/docs{/path*}' },
-    { key: 'repo', main: 'https://example.com/{owner}{/tail*}' },
-    { key: 'search', main: 'https://example.com/search{?q}' },
-    { key: 'feed', main: 'https://example.com/feed?alt=rss{&page,limit}' },
-    { key: 'proxy', main: 'https://proxy.example.com/{+url}' },
-    { key: 'guide', main: 'https://guide.example.com/{page}{#section}' },
-    { key: 'find', main: 'https://find.example.com/{?q,query*}' },
-  ])
+      expect(match?.values).toEqual(expected)
+    })
 
-  it('should type a list as its segments', () => {
-    const value = 'https://example.com/docs/guide/setup'
-    const expected = ['guide', 'setup']
-    const match = table.readUrl(value)
-    const path: Array<string> | undefined = match?.key === 'docs' ? match.values.path : undefined
+    it('should read nothing from a URL with an empty list', () => {
+      const value = 'https://example.com/docs'
 
-    expect(path).toEqual(expected)
-  })
+      expect(docs.readUrl(value)).toBeUndefined()
+    })
 
-  it('should type a reserved value as a string under its name', () => {
-    const value = 'https://proxy.example.com/https://example.org/feed'
-    const expected = 'https://example.org/feed'
-    const match = table.readUrl(value)
-    const url: string | undefined = match?.key === 'proxy' ? match.values.url : undefined
+    it.each(longLoneValueCases)(
+      'should read a lone value past 1,000 characters of $main',
+      ({ main, value }) => {
+        const table = defineTable([{ key: 'feed', main }])
+        const expected = 'feed'
+        const match = table.readUrl(value)
 
-    expect(url).toBe(expected)
-  })
+        expect(match?.key).toBe(expected)
+      },
+    )
 
-  it('should type a passed query as a map that may be absent', () => {
-    const value = 'https://find.example.com/?q=feeds&tag=a&tag=b'
-    const expected = { tag: ['a', 'b'] }
-    const match = table.readUrl(value)
-    const query: UrlMap | undefined = match?.key === 'find' ? match.values.query : undefined
+    it.each(longWrittenCases)(
+      'should read escapes past 1,000 characters of $main as written',
+      ({ main, value }) => {
+        const table = defineTable([{ key: 'feed', main }])
+        const match = table.readUrl(value)
 
-    expect(query).toEqual(expected)
-  })
+        expect(match?.isExactMatch).toBe(true)
+      },
+    )
 
-  it('should type the whole fragment as a string under its name', () => {
-    const value = 'https://guide.example.com/setup#install'
-    const expected = 'install'
-    const match = table.readUrl(value)
-    const section: string | undefined = match?.key === 'guide' ? match.values.section : undefined
+    it('should keep the query of a URL out of a reserved value in front of a fixed query', () => {
+      const table = defineTable([{ key: 'proxy', main: 'https://example.com/p/{+url}?x=1' }])
+      const value = 'https://example.com/p/a?x=1&y=2'
+      const expected: NonNullable<typeof match>['values'] = { url: 'a' }
+      const match = table.readUrl(value)
 
-    expect(section).toBe(expected)
-  })
+      expect(match?.values).toEqual(expected)
+    })
 
-  it('should leave the open tail out of the values', () => {
-    const value = 'https://example.com/alice/repo/issues'
-    const expected = { owner: 'alice' }
-    const match = table.readUrl(value)
-    // @ts-expect-error: The open tail is no value.
-    const tail = match?.key === 'repo' ? match.values.tail : undefined
+    it.each(decodedReadCases)('should read $value decoded once', ({ main, value, expected }) => {
+      const table = defineTable([{ key: 'feed', main }])
+      const match = table.readUrl(value)
 
-    expect(match?.values).toEqual(expected)
-    expect(tail).toBeUndefined()
-  })
+      expect(match?.values).toEqual(expected)
+    })
 
-  it('should type a query name as a value that may be absent', () => {
-    const value = 'https://example.com/search'
-    const match = table.readUrl(value)
-    const values = match?.key === 'search' ? match.values : undefined
-    const expected: typeof values = {}
+    it.each(splitReadCases)(
+      'should read $value as $main splits it',
+      ({ main, value, expected }) => {
+        const table = defineTable([{ key: 'feed', main }])
+        const match = table.readUrl(value)
 
-    expect(values).toEqual(expected)
-  })
+        expect(match?.values).toEqual(expected)
+      },
+    )
 
-  it('should type each name of a query list as its own value', () => {
-    const value = 'https://example.com/feed?alt=rss&page=2'
-    const match = table.readUrl(value)
-    const values = match?.key === 'feed' ? match.values : undefined
-    const expected: typeof values = { page: '2' }
+    it.each(unsplitReadCases)('should read nothing from a URL $main refuses', ({ main, value }) => {
+      const table = defineTable([{ key: 'feed', main }])
 
-    expect(values).toEqual(expected)
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a fixed escape behind two values as written', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/{a}/{b}/café' }])
+      const value = 'https://example.com/1/2/caf%C3%A9'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read the root of a site with no path as written', () => {
+      const table = defineTable([{ key: 'site', main: 'https://{host}' }], {
+        hosts: { exact: [exampleHostRegex] },
+      })
+      const value = 'https://example.com/'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should refuse a segment of five values that lacks its ending within a second', () => {
+      const value = `https://example.com/x/${'x-'.repeat(200)}x.xm`
+      const limit = 1000
+
+      expect(timeRun(() => fiveValueSegments.readUrl(value))).toBeLessThan(limit)
+    })
+
+    it('should read a segment of five values with its ending escaped within a second', () => {
+      const value = `https://example.com/x/${'x-'.repeat(200)}x.%78ml`
+      const limit = 1000
+
+      expect(timeRun(() => fiveValueSegments.readUrl(value))).toBeLessThan(limit)
+    })
+
+    describe('typed values', () => {
+      const table = defineTable([
+        { key: 'docs', main: 'https://example.com/docs{/path*}' },
+        { key: 'repo', main: 'https://example.com/{owner}{/tail*}' },
+        { key: 'search', main: 'https://example.com/search{?q}' },
+        { key: 'feed', main: 'https://example.com/feed?alt=rss{&page,limit}' },
+        { key: 'proxy', main: 'https://proxy.example.com/{+url}' },
+        { key: 'guide', main: 'https://guide.example.com/{page}{#section}' },
+        { key: 'find', main: 'https://find.example.com/{?q,query*}' },
+      ])
+
+      it('should type a list as its segments', () => {
+        const value = 'https://example.com/docs/guide/setup'
+        const expected: Array<string> = ['guide', 'setup']
+        const match = table.readUrl(value)
+        const path: Array<string> | undefined =
+          match?.key === 'docs' ? match.values.path : undefined
+
+        expect(path).toEqual(expected)
+      })
+
+      it('should type a reserved value as a string under its name', () => {
+        const value = 'https://proxy.example.com/https://example.org/feed'
+        const expected = 'https://example.org/feed'
+        const match = table.readUrl(value)
+        const url: string | undefined = match?.key === 'proxy' ? match.values.url : undefined
+
+        expect(url).toBe(expected)
+      })
+
+      it('should type a passed query as a map that may be absent', () => {
+        const value = 'https://find.example.com/?q=feeds&tag=a&tag=b'
+        const expected: UrlMap = { tag: ['a', 'b'] }
+        const match = table.readUrl(value)
+        const query: UrlMap | undefined = match?.key === 'find' ? match.values.query : undefined
+
+        expect(query).toEqual(expected)
+      })
+
+      it('should type the whole fragment as a string under its name', () => {
+        const value = 'https://guide.example.com/setup#install'
+        const expected = 'install'
+        const match = table.readUrl(value)
+        const section: string | undefined =
+          match?.key === 'guide' ? match.values.section : undefined
+
+        expect(section).toBe(expected)
+      })
+
+      it('should leave the open tail out of the values', () => {
+        const value = 'https://example.com/alice/repo/issues'
+        const expected: NonNullable<typeof match>['values'] = { owner: 'alice' }
+        const match = table.readUrl(value)
+        // @ts-expect-error: The open tail is no value.
+        const tail = match?.key === 'repo' ? match.values.tail : undefined
+
+        expect(match?.values).toEqual(expected)
+        expect(tail).toBeUndefined()
+      })
+
+      it('should type a query name as a value that may be absent', () => {
+        const value = 'https://example.com/search'
+        const match = table.readUrl(value)
+        const values = match?.key === 'search' ? match.values : undefined
+        const expected: typeof values = {}
+
+        expect(values).toEqual(expected)
+      })
+
+      it('should type each name of a query list as its own value', () => {
+        const value = 'https://example.com/feed?alt=rss&page=2'
+        const match = table.readUrl(value)
+        const values = match?.key === 'feed' ? match.values : undefined
+        const expected: typeof values = { page: '2' }
+
+        expect(values).toEqual(expected)
+      })
+    })
   })
 })

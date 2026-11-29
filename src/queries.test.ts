@@ -15,8 +15,6 @@ import {
   writeQuery,
 } from './queries.js'
 
-const roundTripQueries = ['?', '??page=2', '?a=1&&b=2', '?a=1&', '?=1', '?a==1', '?a=1&amp;b=2']
-
 describe('toPair', () => {
   it('should split a pair at its first equals sign', () => {
     const value = 'id=5=7'
@@ -32,49 +30,73 @@ describe('toPair', () => {
 
   it('should give a bare name no value', () => {
     const value = 'rss'
-    const pair = toPair(value)
+    const expected: QueryPair = {
+      text: 'rss',
+      rawName: 'rss',
+      name: 'rss',
+    }
 
-    expect(pair.rawValue).toBeUndefined()
+    expect(toPair(value)).toEqual(expected)
   })
 
   it('should give a name behind an equals sign an empty value', () => {
     const value = 'rss='
-    const expected = ''
-    const pair = toPair(value)
+    const expected: QueryPair = {
+      text: 'rss=',
+      rawName: 'rss',
+      rawValue: '',
+      name: 'rss',
+    }
 
-    expect(pair.rawValue).toBe(expected)
+    expect(toPair(value)).toEqual(expected)
   })
 
   it('should read + in a name as a space', () => {
     const value = 'sort+by=date'
-    const expected = 'sort by'
-    const pair = toPair(value)
+    const expected: QueryPair = {
+      text: 'sort+by=date',
+      rawName: 'sort+by',
+      rawValue: 'date',
+      name: 'sort by',
+    }
 
-    expect(pair.name).toBe(expected)
+    expect(toPair(value)).toEqual(expected)
   })
 
   it('should read %20 in a name as a space', () => {
     const value = 'sort%20by=date'
-    const expected = 'sort by'
-    const pair = toPair(value)
+    const expected: QueryPair = {
+      text: 'sort%20by=date',
+      rawName: 'sort%20by',
+      rawValue: 'date',
+      name: 'sort by',
+    }
 
-    expect(pair.name).toBe(expected)
+    expect(toPair(value)).toEqual(expected)
   })
 
   it('should keep an escape that is no UTF-8 in a name as written', () => {
     const value = 'id%FF=5'
-    const expected = 'id%FF'
-    const pair = toPair(value)
+    const expected: QueryPair = {
+      text: 'id%FF=5',
+      rawName: 'id%FF',
+      rawValue: '5',
+      name: 'id%FF',
+    }
 
-    expect(pair.name).toBe(expected)
+    expect(toPair(value)).toEqual(expected)
   })
 
   it('should keep a question mark that opens a name', () => {
     const value = '?page=2'
-    const expected = '?page'
-    const pair = toPair(value)
+    const expected: QueryPair = {
+      text: '?page=2',
+      rawName: '?page',
+      rawValue: '2',
+      name: '?page',
+    }
 
-    expect(pair.name).toBe(expected)
+    expect(toPair(value)).toEqual(expected)
   })
 })
 
@@ -96,7 +118,7 @@ describe('appendValue', () => {
 describe('parseQuery', () => {
   it('should return a pair for each part between two ampersands', () => {
     const value = '?alt=rss&max-results=5'
-    const expected = ['alt=rss', 'max-results=5']
+    const expected: Array<string> = ['alt=rss', 'max-results=5']
     const texts = parseQuery(value).map((pair) => pair.text)
 
     expect(texts).toEqual(expected)
@@ -111,7 +133,7 @@ describe('parseQuery', () => {
 
   it('should return one empty pair for a bare question mark', () => {
     const value = '?'
-    const expected = ['']
+    const expected: Array<string> = ['']
     const texts = parseQuery(value).map((pair) => pair.text)
 
     expect(texts).toEqual(expected)
@@ -119,7 +141,7 @@ describe('parseQuery', () => {
 
   it('should keep an empty pair between two ampersands', () => {
     const value = '?a=1&&b=2'
-    const expected = ['a=1', '', 'b=2']
+    const expected: Array<string> = ['a=1', '', 'b=2']
     const texts = parseQuery(value).map((pair) => pair.text)
 
     expect(texts).toEqual(expected)
@@ -127,7 +149,7 @@ describe('parseQuery', () => {
 
   it('should drop one leading question mark only', () => {
     const value = '??page=2'
-    const expected = ['?page=2']
+    const expected: Array<string> = ['?page=2']
     const texts = parseQuery(value).map((pair) => pair.text)
 
     expect(texts).toEqual(expected)
@@ -135,7 +157,7 @@ describe('parseQuery', () => {
 
   it('should read a query written without its question mark', () => {
     const value = 'page=2&sort=date'
-    const expected = ['page=2', 'sort=date']
+    const expected: Array<string> = ['page=2', 'sort=date']
     const texts = parseQuery(value).map((pair) => pair.text)
 
     expect(texts).toEqual(expected)
@@ -143,6 +165,16 @@ describe('parseQuery', () => {
 })
 
 describe('writeQuery', () => {
+  const roundTripQueries: Array<string> = [
+    '?',
+    '??page=2',
+    '?a=1&&b=2',
+    '?a=1&',
+    '?=1',
+    '?a==1',
+    '?a=1&amp;b=2',
+  ]
+
   it('should write the pairs behind one question mark', () => {
     const value = [toPair('alt=rss'), toPair('max-results=5')]
     const expected = '?alt=rss&max-results=5'
@@ -157,10 +189,10 @@ describe('writeQuery', () => {
     expect(writeQuery(value)).toBe(expected)
   })
 
-  it.each(roundTripQueries)('should write %s back as it was read', (query) => {
-    const pairs = parseQuery(query)
+  it.each(roundTripQueries)('should write %s back as it was read', (value) => {
+    const pairs = parseQuery(value)
 
-    expect(writeQuery(pairs)).toBe(query)
+    expect(writeQuery(pairs)).toBe(value)
   })
 })
 
@@ -201,7 +233,7 @@ describe('readAmpersandEntities', () => {
 
   it('should read the name of a pair behind &amp; without its amp;', () => {
     const value = parseQuery('?a=1&amp;b=2')
-    const expected = ['a', 'b']
+    const expected: Array<string> = ['a', 'b']
     const names = readAmpersandEntities(value).map((pair) => pair.name)
 
     expect(names).toEqual(expected)
@@ -326,34 +358,42 @@ describe('cutHref', () => {
 
   it('should give an empty query for a URL without one', () => {
     const value = new URL('https://example.com/feed')
-    const expected = ''
-    const parts = cutHref(value)
+    const expected: HrefParts = {
+      search: '',
+      hash: '',
+    }
 
-    expect(parts.search).toBe(expected)
+    expect(cutHref(value)).toEqual(expected)
   })
 
   it('should give an empty fragment for a URL without one', () => {
     const value = new URL('https://example.com/feed?alt=rss')
-    const expected = ''
-    const parts = cutHref(value)
+    const expected: HrefParts = {
+      search: '?alt=rss',
+      hash: '',
+    }
 
-    expect(parts.hash).toBe(expected)
+    expect(cutHref(value)).toEqual(expected)
   })
 
   it('should keep a bare question mark as the query', () => {
     const value = new URL('https://example.com/feed?')
-    const expected = '?'
-    const parts = cutHref(value)
+    const expected: HrefParts = {
+      search: '?',
+      hash: '',
+    }
 
-    expect(parts.search).toBe(expected)
+    expect(cutHref(value)).toEqual(expected)
   })
 
   it('should keep a bare fragment mark as the fragment', () => {
     const value = new URL('https://example.com/feed?alt=rss#')
-    const expected = '#'
-    const parts = cutHref(value)
+    const expected: HrefParts = {
+      search: '?alt=rss',
+      hash: '#',
+    }
 
-    expect(parts.hash).toBe(expected)
+    expect(cutHref(value)).toEqual(expected)
   })
 
   it('should keep a second fragment mark in the fragment', () => {
@@ -380,7 +420,7 @@ describe('cutHref', () => {
 describe('readSemicolons', () => {
   it('should split a pair at its semicolons as written, an escaped one kept', () => {
     const value = [toPair('url=a%3Bb;title=c')]
-    const expected = ['url=a%3Bb', 'title=c']
+    const expected: Array<string> = ['url=a%3Bb', 'title=c']
     const texts = readSemicolons(value).map((pair) => pair.text)
 
     expect(texts).toEqual(expected)
