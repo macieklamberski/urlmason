@@ -2173,6 +2173,18 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
+    it('should return undefined when the URL writes the name of a parameter of the main URL in another case', () => {
+      const value = 'https://alice.example.org/rss.xml?ALT=rss'
+
+      expect(spellings.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined when the URL gives a parameter of the main URL twice', () => {
+      const value = 'https://alice.example.org/rss.xml?alt=rss&alt=rss'
+
+      expect(spellings.getMainUrl(value)).toBeUndefined()
+    })
+
     it('should return undefined for a value a parser would read as a dot segment', () => {
       const value = 'https://example.com/topics.rss?topic=..'
 
