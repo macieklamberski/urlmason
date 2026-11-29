@@ -352,7 +352,7 @@ A row holds its `key`, its `main` URL and its `aliases`. `isBuildOnly` marks a r
 Each lenient mark reads another spelling of a URL as its template's. A read that needed a mark is a lenient match and never an exact one, and `getMainUrl` writes the template's spelling, or for `case` the value in lowercase:
 
 - `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text or one value. Without it, `/feed/` reads only where a template or an alias writes `/feed/`.
-- `fixedCase` reads the fixed text of the templates, the path, query names and fixed values, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx` and `format=RSS` as `format=rss`. Without it, such a URL still reads, but isn't exact and gets no main URL, since a server can treat path letters as case-sensitive.
+- `fixedCase` reads the fixed text of the templates, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, such a URL still reads, but isn't exact and gets no main URL, since a server can treat path letters as case-sensitive.
 - `case` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`.
 - `semicolon` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
