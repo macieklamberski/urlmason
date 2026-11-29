@@ -43,7 +43,6 @@ import {
   encodeParserText,
   encodeReservedSlot,
   type FlagValueCheck,
-  isMultiSegment,
   isTypedValue,
   type ListSplit,
   mapTemplate,
@@ -611,17 +610,17 @@ const readRootedUrl = (url: string): RootedUrl | undefined => {
     return
   }
 
-  const segments = parsedUrl.pathname.replace(leadingSlashesRegex, '/').split('/')
+  const segments = parsedUrl.pathname.split('/')
   const baseLengths: Array<number> = []
   const maxBaseLength = Math.min(segments.length, maxBasePathSegments + 1)
 
   for (let baseLength = 1; baseLength <= maxBaseLength; baseLength++) {
-    const basePath = segments.slice(0, baseLength).join('/')
-
-    // A base that ends in a slash is the base in front of that slash.
-    if (!basePath.endsWith('/')) {
-      baseLengths.push(baseLength)
+    // A base stops in front of the first empty segment, as in `//forum` and `/a//forum`.
+    if (baseLength > 1 && !segments[baseLength - 1]) {
+      break
     }
+
+    baseLengths.push(baseLength)
   }
 
   lastRootedUrl = {
@@ -643,14 +642,10 @@ const toStandInUrl = (rootedUrl: RootedUrl, baseLength: number): string => {
   let standInUrl = standInUrls[baseLength]
 
   if (!standInUrl) {
-    // With no base, the path is read as the URL writes it, as a template may open on `//`.
-    const rest =
-      baseLength > 1
-        ? segments
-            .slice(baseLength)
-            .map((segment) => `/${segment}`)
-            .join('')
-        : parsedUrl.pathname
+    const rest = segments
+      .slice(baseLength)
+      .map((segment) => `/${segment}`)
+      .join('')
 
     standInUrl = toReadTableUrl(`${standInOrigin}${rest}${parsedUrl.search}${parsedUrl.hash}`)
     standInUrls[baseLength] = standInUrl
@@ -783,11 +778,11 @@ const compileRowTemplate = ({
       }
     : built
   const { scheme, host, path, isOpen, jobs, reservedNames, restName, listSplit } = parsed
-  // A list or a reserved value right behind the first slash writes a slash of its own in front.
+  // A path that opens on a value reads as written, so the empty segment of `//12` is never
+  // collapsed into the value.
   const [lead, firstName] = path.split(placeholderRegex)
-  const isSlashOwned =
-    firstName !== undefined && (isMultiSegment(firstName) || reservedNames.includes(firstName))
-  const isSlashWritten = lead.startsWith('//') || (lead === '/' && isSlashOwned)
+  const isValueFirst = firstName !== undefined && !fixedPathTextRegex.test(lead)
+  const isSlashWritten = lead.startsWith('//') || isValueFirst
 
   validateListSplit(key, listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
 
@@ -1129,15 +1124,15 @@ const compileRowTemplate = ({
     const counts = [...segments.keys()]
 
     for (const count of hasListCheck ? counts.reverse() : counts) {
-      const list = segments
-        .slice(0, count)
-        .filter((segment) => segment)
-        .map(decodePercent)
+      const listSegments = segments.slice(0, count)
       const reserved = `${writtenPath.slice(writtenStarts[count], end)}${rest}`
 
-      if (list.length === 0 || !reserved) {
+      // An empty segment stays in the reserved value, as `/b` of `a//b`.
+      if (listSegments.length === 0 || listSegments.includes('') || !reserved) {
         continue
       }
+
+      const list = listSegments.map(decodePercent)
 
       const candidate = { ...params, [split.list]: list, [split.reserved]: reserved }
 
