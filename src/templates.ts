@@ -33,12 +33,16 @@ import {
   type TemplateNames,
   validateAdjacentValues,
   validateBasePlacement,
+  validateDotSegments,
   validateExpressions,
   validateFragment,
+  validateHostLabels,
   validateHostText,
   validateKeywords,
+  validateListPairs,
   validateOptionalPlacement,
   validateParamNames,
+  validatePrototypeNames,
   validateQueryPlaceholders,
   validateQueryValueNames,
   validateReservedNames,
@@ -277,7 +281,7 @@ export const dotSegmentRegex = /^(?:\.|%2e){1,2}$/i
 
 // The characters that end a host in a URL.
 const hostDelimiterRegex = /[/?#@\\]/
-const nonAsciiLabelRegex = /\P{ASCII}/u
+export const nonAsciiLabelRegex = /\P{ASCII}/u
 const loneSurrogateRegex = /\p{Cs}/u
 
 // The folder a site sits in, `{/base*}` behind the host.
@@ -982,6 +986,9 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   // A parser writes a scheme in lowercase, and a placeholder keeps its name as written.
   const scheme = givenScheme.startsWith('{') ? givenScheme : givenScheme.toLowerCase()
   const host = toAsciiHost(givenHost)
+
+  validateHostLabels(template, host)
+
   const jobs = toJobs(scheme, host)
   const reservedNames = [...givenPath.matchAll(reservedRegex)].map(([, name]) => name)
   const split = listSplitRegex.exec(givenPath)
@@ -1046,12 +1053,15 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 
   validateQueryValueNames(names)
   validateParamNames(template, paramNames)
+  validatePrototypeNames(names)
 
   const plainPath = givenPath.replace(reservedRegex, '{$1}')
   const path = isOpen ? plainPath.slice(0, -openTailSuffix.length) : plainPath
 
   validateReservedNames(names)
   validateAdjacentValues(template)
+  validateDotSegments(template, path)
+  validateListPairs(template, path)
 
   // The folder right behind the host and the tail at the end of the path are the only places the
   // keywords sit.

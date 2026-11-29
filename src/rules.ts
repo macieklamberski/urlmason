@@ -3,8 +3,10 @@ import locales from './locales.json' with { type: 'json' }
 import { entityPrefix } from './queries.js'
 import {
   basePlaceholder,
+  dotSegmentRegex,
   isMultiSegment,
   type ListSplit,
+  nonAsciiLabelRegex,
   openTailName,
   openTailSuffix,
   type ParsedTemplate,
@@ -46,11 +48,16 @@ export type CheckNames = {
   caseNames: Array<string>
 }
 
-// A template whose list names every other template of the table must write as a list too.
+// A template whose names every other template of the table must write in the same shape: its
+// placeholders, a list as `name*`, the query names a URL may carry and the passed query.
 export type NamedTemplate = {
   key: string
   names: Array<string>
+  optionalNames?: Array<string>
+  passedName?: string
 }
+
+type NameShape = keyof typeof locales.nameShapes
 
 // The names of the folder behind the host and of the tail at the end of the path.
 const keywords = ['base', 'tail']
@@ -195,6 +202,56 @@ export const validateHostText = (template: string, host: string): void => {
   }
 }
 
+// Punycode encodes a label outside ASCII whole, so a label that also holds a value has no form a
+// parsed URL spells.
+export const validateHostLabels = (template: string, host: string): void => {
+  const isUnspelled = host.split('.').some((label) => {
+    return label.includes('{') && nonAsciiLabelRegex.test(label)
+  })
+
+  if (isUnspelled) {
+    throw new Error(t(locales.errors.nonAsciiValueLabel, { template }))
+  }
+}
+
+// A parser resolves a `.` or `..` segment away, so a URL that writes one is read as another path.
+export const validateDotSegments = (template: string, path: string): void => {
+  const segment = splitPath(path).find((segment) => dotSegmentRegex.test(segment))
+
+  if (segment !== undefined) {
+    throw new Error(t(locales.errors.dotSegment, { template, segment }))
+  }
+}
+
+// Two lists with only values between them, as `{/a*}/{v}{/b*}`, are split by a guess no check
+// settles. The base is read apart from the rest of the path, so it may sit in front of a list.
+export const validateListPairs = (template: string, path: string): void => {
+  let previous: string | undefined
+  let text = ''
+
+  for (const [index, piece] of path.split(placeholderRegex).entries()) {
+    if (index % 2 === 0) {
+      text += piece
+
+      continue
+    }
+
+    if (!isMultiSegment(piece) || `{/${piece}}` === basePlaceholder) {
+      continue
+    }
+
+    if (previous !== undefined && !text.replaceAll('/', '')) {
+      const first = `{/${previous}}`
+      const second = `{/${piece}}`
+
+      throw new Error(t(locales.errors.adjacentLists, { template, first, second }))
+    }
+
+    previous = piece
+    text = ''
+  }
+}
+
 // A template is a scheme, a host and a path with its query, and its optional names close it.
 export const validateTemplateMatch: ValidateTemplateMatch = (template, base, match) => {
   if (!match || base.includes('{?') || base.includes('{&')) {
@@ -233,7 +290,8 @@ export const validateOptionalPlacement = (
 }
 
 // A placeholder names a parameter only in a flag, as `?article{id}`, and never one with a value,
-// as `?{name}=1`, or one written escaped, as `?%7Bname%7D`.
+// as `?{name}=1`, or one written escaped, as `?%7Bname%7D`. A list in the query is built joined by
+// commas and read back as one value.
 export const validateQueryPlaceholders = (
   template: string,
   nameFlags: Array<string>,
@@ -246,7 +304,9 @@ export const validateQueryPlaceholders = (
   // An escaped brace decodes to a placeholder the template does not write, as `%7Bid%7D`.
   const isEscapedPlaceholder = decodedCount !== countPlaceholders(search ?? '')
 
-  if (isEscapedPlaceholder || valueEntries.some(([name]) => name.includes('{'))) {
+  const hasNamedValue = valueEntries.some(([name]) => name.includes('{'))
+
+  if (isEscapedPlaceholder || hasNamedValue || search?.includes('{/')) {
     throwInvalidTemplate(template)
   }
 }
@@ -267,6 +327,18 @@ export const validateParamNames = (template: string, paramNames: Array<string>):
 
   if (names.some((name, index) => names.indexOf(name) !== index)) {
     throwInvalidTemplate(template)
+  }
+}
+
+// A name `Object.prototype` holds, as `constructor`, is found on every object of values, so a read
+// never takes it and a build given no value writes the member the object inherits.
+export const validatePrototypeNames = (names: TemplateNames): void => {
+  const name = [...names.placeholderNames, ...names.reservedNames, ...names.queryValueNames].find(
+    (name) => Object.hasOwn(Object.prototype, name),
+  )
+
+  if (name !== undefined) {
+    throw new Error(t(locales.errors.prototypeName, { template: names.template, name }))
   }
 }
 
@@ -427,18 +499,42 @@ export const validateCaseMark = (
   }
 }
 
-// A name written as a list in one template and as one value in another builds the list joined
-// in the one-value slot, as `/events,RSS/RSS` from values read beside the list.
+// A name written as a list or a map in one template and as one value in another builds the list
+// joined in the one-value slot, as `/events,RSS/RSS` from values read beside the list.
 export const validateListNames = (templates: Array<NamedTemplate>): void => {
-  const listNames = templates.flatMap((template) => {
-    return template.names.filter(isMultiSegment).map(toBareName)
-  })
+  const shapes: Record<string, NameShape> = {}
 
   for (const template of templates) {
-    const name = template.names.find((name) => listNames.includes(name))
+    const namedShapes = [
+      ...template.names.map((name): [string, NameShape] => {
+        return [toBareName(name), isMultiSegment(name) ? 'list' : 'value']
+      }),
+      ...(template.optionalNames ?? []).map((name): [string, NameShape] => [name, 'value']),
+    ]
 
-    if (name) {
-      throw new Error(t(locales.errors.mixedListName, { key: template.key, name }))
+    if (template.passedName !== undefined) {
+      namedShapes.push([template.passedName, 'map'])
+    }
+
+    for (const [name, shape] of namedShapes) {
+      const otherShape = shapes[name]
+
+      if (otherShape === undefined) {
+        shapes[name] = shape
+
+        continue
+      }
+
+      if (otherShape !== shape) {
+        throw new Error(
+          t(locales.errors.mixedListName, {
+            key: template.key,
+            name,
+            shape: locales.nameShapes[shape],
+            otherShape: locales.nameShapes[otherShape],
+          }),
+        )
+      }
     }
   }
 }

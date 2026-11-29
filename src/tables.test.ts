@@ -874,6 +874,10 @@ const looseChecks = defineTable([{ key: 'item', main: 'https://example.com/items
   checks: { id: /^\d+|x$/ },
 })
 
+const lineChecks = defineTable([{ key: 'item', main: 'https://example.com/item?id={id}' }], {
+  checks: { id: /^\d+$/m },
+})
+
 const threeValuePages = defineTable([
   { key: 'page', main: 'https://example.com/y/{a}-{b}-{c}/feed' },
 ])
@@ -5918,6 +5922,12 @@ describe('defineTable', () => {
       expect(looseChecks.readUrl(value)).toBeUndefined()
     })
 
+    it('should hold a check with the m flag to the whole value', () => {
+      const value = 'https://example.com/item?id=12%0Aabc'
+
+      expect(lineChecks.readUrl(value)).toBeUndefined()
+    })
+
     it('should read 1,000 characters of three values in a segment 20 times within 200 ms', () => {
       const value = `https://example.com/y/${'a-'.repeat(499)}a/b/feed`
       const startedAt = performance.now()
@@ -7741,6 +7751,19 @@ describe('defineTable', () => {
 
       expect(throwing).toThrow(
         'The page row writes path as one value, which another template writes as a list',
+      )
+    })
+
+    it('should throw for a name written as a list in one row and as a query name in another', () => {
+      const throwing = () => {
+        return defineTable([
+          { key: 'events', main: 'https://example.com/list{/path*}/RSS' },
+          { key: 'search', main: 'https://example.com/search{?path}' },
+        ])
+      }
+
+      expect(throwing).toThrow(
+        'The search row writes path as one value, which another template writes as a list',
       )
     })
 

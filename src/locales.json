@@ -13,7 +13,7 @@
     "misplacedReserved": "The template {{template}} writes {{expression}} outside its path, or beside a list or an open tail",
     "uncheckedListSplit": "The {{key}} row writes {{list}} in front of {{reserved}} with a check on neither, so the two are split by a guess",
     "semicolonInQuery": "The {{key}} row writes ; in its query, which the semicolon mark reads as a separator",
-    "mixedListName": "The {{key}} row writes {{name}} as one value, which another template writes as a list",
+    "mixedListName": "The {{key}} row writes {{name}} as {{shape}}, which another template writes as {{otherShape}}",
     "unbalancedBrace": "The template {{template}} writes a brace outside a complete expression",
     "adjacentValues": "The template {{template}} writes {{expression}}, two values with no fixed text between them, so the two are split by a guess",
     "misplacedKeyword": "The template {{template}} writes {{expression}}, but base is only {/base*} right behind the host and tail only {/tail*} at the end of the path",
@@ -21,6 +21,15 @@
     "misplacedBase": "The template {{template}} writes {/base*} behind a host other than one placeholder, where no URL reads it",
     "checkRegexGroup": "The check of {{name}} is a pattern with a backreference or a named group, which points at another group once joined with other patterns",
     "unknownCaseName": "The case mark names {{name}}, a value no template of the table writes",
-    "unknownRowCheckName": "The {{key}} row checks {{name}}, a value none of its templates writes"
+    "unknownRowCheckName": "The {{key}} row checks {{name}}, a value none of its templates writes",
+    "nonAsciiValueLabel": "The template {{template}} writes a host label with a value and text outside ASCII, which no URL reads",
+    "dotSegment": "The template {{template}} writes the segment {{segment}}, which a URL parser resolves away",
+    "adjacentLists": "The template {{template}} writes {{first}} and {{second}} with no fixed text between them, so the two are split by a guess",
+    "prototypeName": "The template {{template}} writes {{name}}, a name every object already holds"
+  },
+  "nameShapes": {
+    "value": "one value",
+    "list": "a list",
+    "map": "a map"
   }
 }

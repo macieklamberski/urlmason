@@ -289,6 +289,49 @@ describe('parseTemplate', () => {
     )
   })
 
+  it('should throw for a host label with a value and text outside ASCII', () => {
+    const value = 'https://{blog}-bücher.example/feed'
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).toThrow(
+      `The template ${value} writes a host label with a value and text outside ASCII, which no URL reads`,
+    )
+  })
+
+  it('should throw for a fixed dot segment', () => {
+    const value = 'https://example.com/x/../{id}'
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).toThrow(
+      `The template ${value} writes the segment .., which a URL parser resolves away`,
+    )
+  })
+
+  it('should throw for two lists with only a value between them', () => {
+    const value = 'https://example.com{/a*}/{v}{/b*}'
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).toThrow(
+      `The template ${value} writes {/a*} and {/b*} with no fixed text between them, so the two are split by a guess`,
+    )
+  })
+
+  it('should throw for a name every object holds', () => {
+    const value = 'https://example.com/u/{constructor}'
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).toThrow(
+      `The template ${value} writes constructor, a name every object already holds`,
+    )
+  })
+
+  it('should throw for a list in the query', () => {
+    const value = 'https://example.com/x?q={/tags*}'
+    const throwing = () => parseTemplate(value)
+
+    expect(throwing).toThrow(`Not a URL template: ${value}`)
+  })
+
   it('should throw for a base behind a fixed host', () => {
     const value = 'https://example.com{/base*}/feed.php'
     const throwing = () => parseTemplate(value)
