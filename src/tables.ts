@@ -2069,13 +2069,15 @@ const createTable = <const Row extends UrlRow>({
   // The first template that takes the URL decides. A value a check refuses passes the URL on only
   // to a template of the same shape, as a row for another value of `format`, and a parameter that
   // names a feed the template doesn't know to every later one. Under `isFallThrough` both do.
+  // A template the trailing slash mark lets read the URL decides unless a template of its shape
+  // takes the URL with the slash as written, as `/p{id}/` does `/p1/` behind `/p{id}`.
   const findTemplate = (
     tableUrl: TableUrl,
     isWwwOptional: boolean,
-    isSlashLoose: boolean,
     origin?: ReadOrigin,
   ): TakenTemplate | undefined => {
     let refused: TakenTemplate | undefined
+    let slashRead: TakenTemplate | undefined
     let checkRefusedShape: string | undefined
 
     for (const template of inReadOrder) {
@@ -2083,8 +2085,17 @@ const createTable = <const Row extends UrlRow>({
         continue
       }
 
+      if (slashRead && slashRead.template.shape !== template.shape) {
+        continue
+      }
+
       const templateUrl = toTemplateUrl(template, tableUrl)
-      const read = template.readParams(templateUrl, isWwwOptional, isSlashLoose, origin)
+      const spelledRead = template.readParams(templateUrl, isWwwOptional, false, origin)
+      let read = spelledRead
+
+      if (!read && template.isSlashFree && !slashRead) {
+        read = template.readParams(templateUrl, isWwwOptional, true, origin)
+      }
 
       if (!read) {
         continue
@@ -2123,14 +2134,21 @@ const createTable = <const Row extends UrlRow>({
       const isCheckRefused = template.toRefusal(params) !== undefined
 
       if (!isCheckRefused && !hasUnlistedSelector(template, templateUrl, isWwwOptional)) {
-        return {
+        const taken: TakenTemplate = {
           template,
           params,
           lowercaseNames,
           tableUrl: templateUrl,
           isWwwOptional,
-          isMarkNeeded: isPipeRead || read.isCaseBlind,
+          isMarkNeeded: isPipeRead || read.isCaseBlind || !spelledRead,
         }
+
+        if (spelledRead) {
+          return taken
+        }
+
+        slashRead = taken
+        continue
       }
 
       if (isCheckRefused && !options.isFallThrough && !checkRefusedShape) {
@@ -2148,7 +2166,7 @@ const createTable = <const Row extends UrlRow>({
       }
     }
 
-    return refused
+    return slashRead ?? refused
   }
 
   const readRawParams = ({
@@ -2177,26 +2195,6 @@ const createTable = <const Row extends UrlRow>({
     return template.readRawParams(tableUrl, isWwwOptional, params, lowercaseNames, true)
   }
 
-  const hasSlashMark = compiled.some((template) => template.isSlashFree)
-
-  // A URL with the slash a template writes reads by that template, so the trailing slash mark
-  // reads one with the other slash only where no template takes it as written.
-  const findSpelledTemplate = (
-    tableUrl: TableUrl,
-    isWwwOptional: boolean,
-    origin?: ReadOrigin,
-  ): TakenTemplate | undefined => {
-    const found = findTemplate(tableUrl, isWwwOptional, false, origin)
-
-    if (found?.params || !hasSlashMark) {
-      return found
-    }
-
-    const loose = findTemplate(tableUrl, isWwwOptional, true, origin)
-
-    return loose?.params ? { ...loose, isMarkNeeded: true } : (found ?? loose)
-  }
-
   const readTableTemplate = (
     tableUrl: TableUrl,
     origin?: ReadOrigin,
@@ -2204,7 +2202,7 @@ const createTable = <const Row extends UrlRow>({
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
       options.isWwwTenant && isHostPathTaken(asGivenRegex, tableUrl)
-        ? findSpelledTemplate(tableUrl, false, origin)
+        ? findTemplate(tableUrl, false, origin)
         : undefined
 
     if (asGiven) {
@@ -2212,7 +2210,7 @@ const createTable = <const Row extends UrlRow>({
     }
 
     if (isHostPathTaken(optionalWwwRegex, tableUrl)) {
-      return findSpelledTemplate(tableUrl, true, origin)
+      return findTemplate(tableUrl, true, origin)
     }
   }
 

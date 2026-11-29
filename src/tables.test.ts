@@ -4882,6 +4882,36 @@ describe('defineTable', () => {
 
       expect(rowSlashed.getMainUrl(value)).toBe(expected)
     })
+
+    describe('on a row read before a row that takes the slash as written', () => {
+      const feedPaths = defineTable(
+        [
+          {
+            key: 'posts',
+            main: '{scheme}://{host}{/base*}/feed/rss/',
+            lenient: { trailingSlash: true },
+          },
+          { key: 'page', main: '{scheme}://{host}{/base*}/feed{/path*}' },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+
+      it('should read the URL by the row read first', () => {
+        const value = 'https://example.com/feed/rss'
+        const expected = 'posts'
+        const match = feedPaths.readUrl(value)
+
+        expect(match?.key).toBe(expected)
+      })
+
+      it('should read the URL by the row read first on any host', () => {
+        const value = 'https://example.org/feed/rss'
+        const expected = 'posts'
+        const match = feedPaths.readUrl(value, anyHostOptions)
+
+        expect(match?.key).toBe(expected)
+      })
+    })
   })
 
   describe('with the fixed case mark', () => {
@@ -9284,6 +9314,38 @@ describe('defineTable', () => {
       }
 
       expect(fallThroughRowChecked.buildUrl('channel', value)).toBeUndefined()
+    })
+
+    describe('with the trailing slash mark', () => {
+      const slashPages = defineTable(
+        [
+          { key: 'newest', main: 'https://example.com/newest' },
+          { key: 'home', main: 'https://example.com{/tail*}' },
+        ],
+        { isFallThrough: true, lenient: { trailingSlash: true } },
+      )
+
+      it('should read a URL with the other slash by an earlier row before a later exact row', () => {
+        const value = 'https://example.com/newest/'
+        const expected = 'newest'
+        const match = slashPages.readUrl(value)
+
+        expect(match?.key).toBe(expected)
+      })
+
+      it('should mark a URL an earlier row reads with the other slash as lenient', () => {
+        const value = 'https://example.com/newest/'
+        const match = slashPages.readUrl(value)
+
+        expect(match?.isLenientMatch).toBe(true)
+      })
+
+      it('should mark a URL an earlier row reads with its own slash as exact', () => {
+        const value = 'https://example.com/newest'
+        const match = slashPages.readUrl(value)
+
+        expect(match?.isExactMatch).toBe(true)
+      })
     })
 
     it('should read 300 rows that all refuse a value within a second', () => {
