@@ -25,6 +25,11 @@ const wordRegex = /^[\w-]+$/
 const lettersRegex = /^[a-z]+$/
 const nonEmptyRegex = /^.+$/
 const exampleSubdomainRegex = /^.+\.example\.com$/
+const blogHostRegex = /^blog\.example\.com$/
+const apexHostRegex = /^example\.com$/
+const letterHostRegex = /^\p{L}+\.example$/u
+const letterSetHostRegex = /^[\p{L}--[x]]+\.example$/v
+const doubledLetterHostRegex = /^(a)\1\.example$/
 
 const playerRows: Array<PlayerRow> = [
   {
@@ -5664,6 +5669,17 @@ describe('defineTable', () => {
 
       expect(domainFeeds.readUrl(value)).toBeUndefined()
     })
+
+    it('should read a tenant domain in front of fixed host labels', () => {
+      const value = 'https://example.org.example.com/feed'
+      const expected = { domain: 'example.org' }
+      const table = defineTable([{ key: 'feed', main: 'https://{domain}.example.com/feed' }], {
+        hosts: { tenant: ['example.org'] },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
   })
 
   describe('with a value that would move or break the URL', () => {
@@ -8732,6 +8748,9 @@ describe('defineTable', () => {
         { key: 'profile', main: 'https://blog.example.com/{username}' },
       ]
       const apexRows: Array<UrlRow> = [{ key: 'profile', main: 'https://example.com/{username}' }]
+      const wwwSubdomainRows: Array<UrlRow> = [
+        { key: 'profile', main: 'https://www.blog.example.com/{username}' },
+      ]
       const subdomainHosts = { exact: ['blog.example.com'] }
       const bothSubdomainHosts = { exact: ['blog.example.com', 'www.blog.example.com'] }
 
@@ -8740,6 +8759,47 @@ describe('defineTable', () => {
         const table = defineTable(hostRows, { hosts: subdomainHosts, isFallThrough: true })
 
         expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should return undefined for www in front of a subdomain host a pattern lists', () => {
+        const value = 'https://www.blog.example.com/alice'
+        const table = defineTable(hostRows, {
+          hosts: { exact: [blogHostRegex] },
+          isFallThrough: true,
+        })
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should return undefined for www in front of a subdomain host a function lists', () => {
+        const value = 'https://www.blog.example.com/alice'
+        const table = defineTable(hostRows, {
+          hosts: { exact: [(host) => host === 'blog.example.com'] },
+          isFallThrough: true,
+        })
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should read www in front of an apex host a pattern lists', () => {
+        const value = 'https://www.example.com/alice'
+        const expected = 'profile'
+        const table = defineTable(hostRows, {
+          hosts: { exact: [apexHostRegex] },
+          isFallThrough: true,
+        })
+        const match = table.readUrl(value)
+
+        expect(match?.key).toBe(expected)
+      })
+
+      it('should read the www subdomain host a row writes where the list names it without www', () => {
+        const value = 'https://www.blog.example.com/alice'
+        const expected = 'profile'
+        const table = defineTable(wwwSubdomainRows, { hosts: subdomainHosts, isFallThrough: true })
+        const match = table.readUrl(value)
+
+        expect(match?.key).toBe(expected)
       })
 
       it('should read www in front of a subdomain host where the list names it', () => {
@@ -9056,6 +9116,58 @@ describe('defineTable', () => {
       const value = 'https://alice.example.de/jobs/feed'
 
       expect(checkedExact.readUrl(value)).toBeUndefined()
+    })
+  })
+
+  describe('with a host pattern the joined host pattern cannot hold', () => {
+    const feedRows: Array<UrlRow> = [{ key: 'feed', main: 'https://{host}/feed' }]
+
+    it('should read a host a pattern with the u flag takes', () => {
+      const value = 'https://abc.example/feed'
+      const expected: Record<string, string> = { host: 'abc.example' }
+      const table = defineTable(feedRows, { hosts: { exact: [letterHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a host a pattern with the u flag refuses', () => {
+      const value = 'https://42.example/feed'
+      const table = defineTable(feedRows, { hosts: { exact: [letterHostRegex] } })
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a host a pattern with the v flag takes', () => {
+      const value = 'https://abc.example/feed'
+      const expected: Record<string, string> = { host: 'abc.example' }
+      const table = defineTable(feedRows, { hosts: { exact: [letterSetHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a host a pattern with a backreference takes', () => {
+      const value = 'https://aa.example/feed'
+      const expected: Record<string, string> = { host: 'aa.example' }
+      const table = defineTable(feedRows, { hosts: { exact: [doubledLetterHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a tenant under a domain a pattern with the u flag takes', () => {
+      const value = 'https://alice.abc.example/feed'
+      const expected = {
+        blog: 'alice',
+        domain: 'abc.example',
+      }
+      const table = defineTable([{ key: 'feed', main: 'https://{blog}.{domain}/feed' }], {
+        hosts: { tenant: [letterHostRegex] },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
     })
   })
 
