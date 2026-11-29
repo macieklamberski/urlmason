@@ -1,0 +1,79 @@
+import { escapeRegex } from 'trousse'
+import { singleEscapeRegex } from './escapes.js'
+
+// A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
+export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
+const hexLetterRegex = /[a-f]/i
+
+// The alternatives of a pattern outside any group or class, as `^\d+$` and `^x$` of `^\d+$|^x$`.
+export const splitAlternatives = (source: string): Array<string> => {
+  const alternatives: Array<string> = []
+  let alternative = ''
+  let depth = 0
+  let isInClass = false
+
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index]
+    // An escape is taken whole, so `\|` and `\(` stay text.
+    const piece = character === '\\' ? source.slice(index, index + 2) : character
+
+    index += piece.length - 1
+
+    if (character === '|' && depth === 0 && !isInClass) {
+      alternatives.push(alternative)
+      alternative = ''
+
+      continue
+    }
+
+    alternative += piece
+
+    if (isInClass) {
+      isInClass = character !== ']'
+
+      continue
+    }
+
+    if (character === '[') {
+      isInClass = true
+    }
+
+    if (character === '(') {
+      depth += 1
+    }
+
+    if (character === ')') {
+      depth -= 1
+    }
+  }
+
+  return [...alternatives, alternative]
+}
+
+// A part of at most `maxLength` characters up to the end, or up to the next of the stops.
+export const toLengthGuard = (maxLength: number, stops?: string): string => {
+  if (!stops) {
+    return `(?=[^]{0,${maxLength}}$)`
+  }
+
+  return `(?=[^${stops}]{0,${maxLength}}(?:[${stops}]|$))`
+}
+
+// A hex digit of an escape in either case, as RFC 3986 reads `%c3` and `%C3` as one escape.
+const toHexDigitSource = (digit: string): string => {
+  return hexLetterRegex.test(digit) ? `[${digit.toUpperCase()}${digit.toLowerCase()}]` : digit
+}
+
+// Fixed text as a pattern that takes each of its escapes in either case of hex.
+export const toLiteralSource = (text: string): string => {
+  return text
+    .split(singleEscapeRegex)
+    .map((piece, index) => {
+      if (index % 2 === 0) {
+        return escapeRegex(piece)
+      }
+
+      return `%${toHexDigitSource(piece[1])}${toHexDigitSource(piece[2])}`
+    })
+    .join('')
+}

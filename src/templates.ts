@@ -17,19 +17,6 @@ import {
   trimArray,
 } from 'trousse'
 import {
-  appendValue,
-  encodeText,
-  entityPrefix,
-  isNamed,
-  nonAsciiRegex,
-  parseQuery,
-  type QueryPair,
-  toFlagNames,
-  toPair,
-  toSearchParams,
-  writeQuery,
-} from './queries.js'
-import {
   type TemplateNameLists,
   validateAdjacentValues,
   validateBasePlacement,
@@ -52,12 +39,40 @@ import {
   validateTemplateMatch,
 } from './rules.js'
 import type { UrlEncoding, UrlLenient, UrlMap, UrlValue, UrlValues } from './types.js'
+import {
+  encodeDecoded,
+  encodeStrictValue,
+  singleEscapeRegex,
+  toPercentEscape,
+} from './utils/escapes.js'
+import { nonAsciiLabelRegex } from './utils/hosts.js'
+import {
+  decodePath,
+  dotSegmentRegex,
+  toSegments,
+  toWrittenOffset,
+  trailingSlashRegex,
+} from './utils/paths.js'
+import {
+  appendValue,
+  encodeText,
+  entityPrefix,
+  isNamed,
+  nonAsciiRegex,
+  parseQuery,
+  type QueryPair,
+  toFlagNames,
+  toPair,
+  toSearchParams,
+  writeBase,
+  writeQuery,
+} from './utils/queries.js'
+import { toLengthGuard, toLiteralSource } from './utils/regexes.js'
+import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
 
 export type TextPart = Exclude<TemplatePart, 'host'>
-
-export type MapText = (text: string) => string
 
 // The pattern of a value, and of one character of it where a value can sit behind fixed text.
 type Capture = {
@@ -250,8 +265,6 @@ export type CompileOptions = {
 
 // A list holds the slash in front of it, `{/name*}`, which the name leaves out.
 export const placeholderRegex = /\{\/?(\w+\*?)\}/g
-export const trailingSlashRegex = /\/$/
-const asciiUpperCaseRegex = /[A-Z]+/g
 
 // A host ends where a path, a query or a list starts, as `{host}{/base*}`.
 const templateRegex =
@@ -264,9 +277,6 @@ const reservedRegex = /\{\+(\w+)\}/g
 const listSplitRegex = /\{\/(?<list>\w+)\*\}\/\{\+(?<reserved>\w+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentSuffixRegex = /\{#(\w+)\}$/
-const tripletRegex = /^%[0-9a-f]{2}$/i
-// An escape, kept by `split`.
-export const singleEscapeRegex = /(%[0-9a-f]{2})/i
 // The ASCII characters outside RFC 6570's unreserved and reserved sets, but the control ones.
 const unreservedOtherRegex = /[^\w\-.~:/?#[\]@!$&'()*+,;=\P{ASCII}\p{Cc}]/gu
 // The printable ASCII characters a URL parser escapes in each part, by the URL standard's path,
@@ -280,21 +290,11 @@ const hashRegex = /#/
 // A placeholder as written, kept by `split`.
 const placeholderTextRegex = /(\{\/?\w+\*?\})/
 const strayPercentRegex = /%(?![0-9a-f]{2})/gi
-// A run of escapes, as `%E0%A4%85`, kept by `split`.
-const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
-const hexLetterRegex = /[a-f]/i
-// The characters `encodeURIComponent` leaves that RFC 6570 encodes outside the unreserved set.
-const subDelimiterRegex = /[!'()*]/g
-// A scheme and host with no path, where a parser reads the path `/` before a query.
-const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
 const ownGroupRegex = /^p\d+$/
 const wholePlaceholderRegex = /^\{(\w+)\}$/
-// A `.` or `..` segment is resolved away by a parser, so a URL holding one names another path.
-export const dotSegmentRegex = /^(?:\.|%2e){1,2}$/i
 
 // The characters that end a host in a URL.
 const hostDelimiterRegex = /[/?#@\\]/
-export const nonAsciiLabelRegex = /\P{ASCII}/u
 const loneSurrogateRegex = /\p{Cs}/u
 
 // The folder a site sits in, `{/base*}` behind the host.
@@ -318,15 +318,6 @@ const shortMultiSegmentCapture = '[^/]+(?:/[^/]+)*?'
 export const sharedPartMaxLength = 1000
 // A URL read as written spells a character of its decoded text in up to nine, as `%E2%80%A8`.
 const writtenPartMaxLength = sharedPartMaxLength * 9
-
-// A part of at most `maxLength` characters up to the end, or up to the next of the stops.
-export const toLengthGuard = (maxLength: number, stops?: string): string => {
-  if (!stops) {
-    return `(?=[^]{0,${maxLength}}$)`
-  }
-
-  return `(?=[^${stops}]{0,${maxLength}}(?:[${stops}]|$))`
-}
 
 // The parts of a template a value stops at: each host label, path segment, query value, flag name
 // and fragment segment.
@@ -386,12 +377,6 @@ export const toBareName = (placeholder: string): string => {
   return isMultiSegment(placeholder) ? placeholder.slice(0, -1) : placeholder
 }
 
-// A text with its ASCII letters in lowercase, as the value case mark lowercases a value whose other
-// letters are percent escapes.
-export const toAsciiLowerCaseText = (text: string): string => {
-  return text.replace(asciiUpperCaseRegex, (letters) => letters.toLowerCase())
-}
-
 // A value as its group reads it. The path is matched with a decoded `%` and `/` written as `%25`
 // and `%2F`, so a value there decodes once more, and a list is cut at the slashes left.
 const toGroupValue = (captured: Captured, value: string): UrlValue => {
@@ -425,11 +410,6 @@ const toJobs = (scheme: string, host: string): TemplateJobs => {
 
 const isEmptyList = (placeholder: string): boolean => {
   return emptyListNames.includes(placeholder)
-}
-
-// A path a list or a string of segments names, as `['forum']` or `/forum/`, without empty ones.
-export const toSegments = (value: string | Array<string> | undefined): Array<string> => {
-  return (isString(value) ? value.split('/') : (value ?? [])).filter((segment) => segment)
 }
 
 // A map as the names and values it holds, one after another, as `['lang', 'en']`.
@@ -566,54 +546,6 @@ export const toValueText = (value: UrlValue): string => {
   return Array.isArray(value) ? value.join('/') : value
 }
 
-// The bytes of the UTF-8 sequence a first byte opens, and 0 for a byte that opens none.
-const toSequenceLength = (byte: number): number => {
-  if (byte < 0x80) {
-    return 1
-  }
-
-  if (byte >= 0xc2 && byte < 0xe0) {
-    return 2
-  }
-
-  if (byte >= 0xe0 && byte < 0xf0) {
-    return 3
-  }
-
-  return byte >= 0xf0 && byte < 0xf5 ? 4 : 0
-}
-
-// A run of escapes with each character it holds written by `encode`. An escape that decodes to no
-// character, as `%E0%A4` of a cut-off `अ`, stays as written, as `{+x}` keeps it.
-const encodeEscapeRun = (run: string, encode: MapText): string => {
-  let written = ''
-  let index = 0
-
-  while (index < run.length) {
-    const unit = toDecodedUnit(run, index)
-    // decodePercent keeps an escape that opens no character as written.
-    const decoded = decodePercent(unit)
-
-    written += decoded === unit ? unit : encode(decoded)
-    index += unit.length
-  }
-
-  return written
-}
-
-// A value with its valid escapes decoded and written again by `encode`, so `Hello%21` and
-// `Hello!` are one value, and a URL read and built again is the URL it was.
-const encodeDecoded = (value: string, encode: MapText): string => {
-  return value
-    .split(escapeRunRegex)
-    .map((piece, index) => (index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode)))
-    .join('')
-}
-
-const toPercentEscape = (character: string): string => {
-  return `%${character.charCodeAt(0).toString(16).toUpperCase()}`
-}
-
 const respelledRegexes: Record<TextPart, RegExp> = {
   path: pathRespelledRegex,
   query: queryRespelledRegex,
@@ -684,33 +616,6 @@ export const encodeLiteral = (text: string, part: TextPart): string => {
     .join('')
 }
 
-// A value as RFC 6570 writes it: every character outside the unreserved set encoded, `%` too.
-const encodeStrictValue = (value: string): string => {
-  return encodeURIComponent(value).replace(subDelimiterRegex, toPercentEscape)
-}
-
-// A query name or value spelled strictly. A `+` stays, since a server may read it as a space.
-const encodeStrictQueryText = (text: string): string => {
-  return text
-    .split('+')
-    .map((piece) => encodeDecoded(piece, encodeStrictValue))
-    .join('+')
-}
-
-// A query pair spelled strictly, its name and value split at the first `=`, as a server reads it.
-export const toStrictPair = (pair: QueryPair): QueryPair => {
-  const separator = pair.text.indexOf('=')
-
-  if (separator === -1) {
-    return toPair(encodeStrictQueryText(pair.text))
-  }
-
-  const name = encodeStrictQueryText(pair.text.slice(0, separator))
-  const value = encodeStrictQueryText(pair.text.slice(separator + 1))
-
-  return toPair(`${name}=${value}`)
-}
-
 // A value as RFC 6570 writes a reserved one: the reserved characters and every escape kept, so a
 // URL stays a URL, and everything else outside the unreserved set encoded. A pretty one encodes
 // only a stray `%` and what a parser escapes in the part.
@@ -740,93 +645,6 @@ export const encodeReservedSlot = (value: UrlValue, isStrict: boolean, part: Tex
   const items = isPlainObject(value) ? toMapItems(value) : coerceArray(value)
 
   return items.map((item) => encodeReservedValue(item, isStrict, part)).join(',')
-}
-
-// A path decoded segment by segment, so `%40` and `@` compare equal. A decoded `%` and `/` are
-// written back as `%25` and `%2F`, so `%252F` stays apart from `%2F` and no segment splits.
-const decodeComparableSegment = (segment: string): string => {
-  return decodePercent(segment).replaceAll('%', '%25').replaceAll('/', '%2F')
-}
-
-export const decodePath = (path: string): string => {
-  if (!path.includes('%')) {
-    return path
-  }
-
-  return path.split('/').map(decodeComparableSegment).join('/')
-}
-
-// The text at an index of a segment that decodes on its own: a character, or the escapes of one.
-const toDecodedUnit = (segment: string, index: number): string => {
-  const triplet = segment.slice(index, index + 3)
-
-  if (!tripletRegex.test(triplet)) {
-    return segment[index]
-  }
-
-  const length = toSequenceLength(Number.parseInt(triplet.slice(1), 16)) * 3
-  const sequence = segment.slice(index, index + length)
-  const decoded = decodePercent(sequence)
-
-  // An escape that opens no character of its own is kept as written, alone.
-  return length === 0 || decoded === sequence || [...decoded].length > 1 ? triplet : sequence
-}
-
-// The length as written of the first characters of a decoded segment, or undefined where they
-// end inside a character as written, as between the two escapes of `é`.
-const toWrittenLength = (segment: string, length: number): number | undefined => {
-  if (!segment.includes('%')) {
-    return length
-  }
-
-  let written = 0
-  let decoded = 0
-
-  while (decoded < length && written < segment.length) {
-    const unit = toDecodedUnit(segment, written)
-
-    decoded += decodeComparableSegment(unit).length
-    written += unit.length
-  }
-
-  if (decoded !== length) {
-    return
-  }
-
-  return written
-}
-
-// Where an offset in a decoded path sits in the path as written.
-export const toWrittenOffset = (path: string, offset: number): number | undefined => {
-  // A path without an escape is written as it decodes.
-  if (!path.includes('%')) {
-    return offset
-  }
-
-  let written = 0
-  let decoded = 0
-
-  for (const segment of path.split('/')) {
-    const decodedLength = decodeComparableSegment(segment).length
-
-    if (offset <= decoded + decodedLength) {
-      const length = toWrittenLength(segment, offset - decoded)
-
-      if (length === undefined) {
-        return
-      }
-
-      return written + length
-    }
-
-    written += segment.length + 1
-    decoded += decodedLength + 1
-  }
-}
-
-// A query on a host with no path sits behind the slash of its root, as `example.com/?rss`.
-export const writeBase = (base: string, pairs: Array<QueryPair>): string => {
-  return pairs.length > 0 && pathlessBaseRegex.test(base) ? `${base}/` : base
 }
 
 // A template text with each placeholder and each piece of text around one written anew. A list
@@ -861,25 +679,6 @@ const toLaterSource = ({ unit }: Capture, separator: string): string | undefined
 
   // Text free of the fixed text, then an end no longer than it, which can be the fixed text.
   return `(?:(?!${escapeRegex(separator)})${unit})*${unit}{1,${separator.length}}`
-}
-
-// A hex digit of an escape in either case, as RFC 3986 reads `%c3` and `%C3` as one escape.
-const toHexDigitSource = (digit: string): string => {
-  return hexLetterRegex.test(digit) ? `[${digit.toUpperCase()}${digit.toLowerCase()}]` : digit
-}
-
-// Fixed text as a pattern that takes each of its escapes in either case of hex.
-const toLiteralSource = (text: string): string => {
-  return text
-    .split(singleEscapeRegex)
-    .map((piece, index) => {
-      if (index % 2 === 0) {
-        return escapeRegex(piece)
-      }
-
-      return `%${toHexDigitSource(piece[1])}${toHexDigitSource(piece[2])}`
-    })
-    .join('')
 }
 
 // A placeholder becomes the capture, the text around it a literal, decoded for a path so an

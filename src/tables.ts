@@ -1,7 +1,6 @@
 import {
   decodePercent,
   escapeRegex,
-  getRegistrableDomain,
   isAnyOf,
   isFunction,
   isHostOf,
@@ -19,26 +18,7 @@ import {
 } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
 import {
-  appendValue,
-  cutHref,
-  decodeQueryValue,
-  entityPrefix,
-  isEntityPair,
-  isNamed,
-  parseQuery,
-  type QueryPair,
-  readAmpersandEntities,
-  readSemicolons,
-  readUrlQuery,
-  toFlagNames,
-  toPair,
-  toUrlQuery,
-  type UrlQuery,
-  writeQuery,
-} from './queries.js'
-import {
   type CheckNames,
-  groupReferenceRegex,
   validateCaseMark,
   validateCheckNames,
   validateCheckRegexAnchors,
@@ -55,40 +35,29 @@ import {
   basePlaceholder,
   type CompiledTemplate,
   compileTemplate,
-  decodePath,
-  dotSegmentRegex,
   encodeLiteral,
   encodeReservedSlot,
   type FlagValueCheck,
   isMultiSegment,
   isTypedValue,
   type ListSplit,
-  type MapText,
   mapTemplate,
   openTailName,
   type ParsedTemplate,
   parseTemplate,
   placeholderRegex,
   sharedPartMaxLength,
-  singleEscapeRegex,
   splitPath,
   type TemplateJobs,
   type TemplatePart,
   type TemplateRead,
   type TextPart,
   toAsciiHost,
-  toAsciiLowerCaseText,
   toBareName,
-  toLengthGuard,
   toRegexSource,
-  toSegments,
   toSlotText,
-  toStrictPair,
   toValueParts,
   toValueText,
-  toWrittenOffset,
-  trailingSlashRegex,
-  writeBase,
 } from './templates.js'
 import type {
   UrlBuildOptions,
@@ -105,6 +74,37 @@ import type {
   UrlValue,
   UrlValues,
 } from './types.js'
+import { isUtf8Text, toDecodedText, toLowerCaseValue } from './utils/escapes.js'
+import { isApexHost } from './utils/hosts.js'
+import {
+  decodePath,
+  dotSegmentRegex,
+  toSegments,
+  toWrittenOffset,
+  trailingSlashRegex,
+} from './utils/paths.js'
+import {
+  appendValue,
+  cutHref,
+  decodeQueryValue,
+  entityPrefix,
+  isEntityPair,
+  isNamed,
+  parseQuery,
+  type QueryPair,
+  readAmpersandEntities,
+  readSemicolons,
+  readUrlQuery,
+  toFlagNames,
+  toPair,
+  toStrictPair,
+  toUrlQuery,
+  type UrlQuery,
+  writeBase,
+  writeQuery,
+} from './utils/queries.js'
+import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
+import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 
 // One URL of a row: its main one or an alias.
 type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
@@ -345,47 +345,9 @@ const maxBasePathSegments = 8
 const anyDomainSource = '[^./]+(?:\\.[^./]+)+'
 const anyHostSource = '[^/]+'
 
-const textEncoder = new TextEncoder()
-const textDecoder = new TextDecoder()
-const strictTextDecoder = new TextDecoder('utf-8', { fatal: true })
-
 // A placeholder in a template's shape: its name left out, its reach over several segments kept.
 const toShapePlaceholder = (_: string, name: string): string => {
   return name.endsWith('*') ? '{*}' : '{}'
-}
-
-// The bytes a text writes, each escape as its byte.
-const toTextBytes = (text: string): Uint8Array => {
-  const bytes = text.split(singleEscapeRegex).flatMap((piece, index) => {
-    return index % 2 === 1 ? [Number.parseInt(piece.slice(1), 16)] : [...textEncoder.encode(piece)]
-  })
-
-  return new Uint8Array(bytes)
-}
-
-// Text decoded to the bytes it writes and read as UTF-8, so a byte no character holds reads as
-// U+FFFD, as `URLSearchParams` decodes it, and `%E9` and `%EF%BF%BD` read the same.
-const toDecodedText = (text: string): string => {
-  return textDecoder.decode(toTextBytes(text))
-}
-
-// Whether every escape of a text decodes to a UTF-8 character.
-const isUtf8Text = (text: string): boolean => {
-  try {
-    strictTextDecoder.decode(toTextBytes(text))
-
-    return true
-  } catch {
-    return false
-  }
-}
-
-// A value in lowercase, with its percent escapes as written.
-const toLowerCaseValue = (value: string): string => {
-  return value
-    .split(singleEscapeRegex)
-    .map((piece, index) => (index % 2 === 1 ? piece : piece.toLowerCase()))
-    .join('')
 }
 
 // A value with its ASCII letters in lowercase, as a rewrite lowercases a URL whose other letters
@@ -729,51 +691,6 @@ const toEntrySource = (entry: HostEntry): string => {
   return `(?:${alternatives.join('|')})`
 }
 
-// The alternatives of a pattern outside any group or class, as `^\d+$` and `^x$` of `^\d+$|^x$`.
-const splitAlternatives = (source: string): Array<string> => {
-  const alternatives: Array<string> = []
-  let alternative = ''
-  let depth = 0
-  let isInClass = false
-
-  for (let index = 0; index < source.length; index++) {
-    const character = source[index]
-    // An escape is taken whole, so `\|` and `\(` stay text.
-    const piece = character === '\\' ? source.slice(index, index + 2) : character
-
-    index += piece.length - 1
-
-    if (character === '|' && depth === 0 && !isInClass) {
-      alternatives.push(alternative)
-      alternative = ''
-
-      continue
-    }
-
-    alternative += piece
-
-    if (isInClass) {
-      isInClass = character !== ']'
-
-      continue
-    }
-
-    if (character === '[') {
-      isInClass = true
-    }
-
-    if (character === '(') {
-      depth += 1
-    }
-
-    if (character === ')') {
-      depth -= 1
-    }
-  }
-
-  return [...alternatives, alternative]
-}
-
 // The host strings as a parsed URL spells them, so one written in Unicode or capitals matches.
 const toAsciiHosts = (hosts: UrlHosts | undefined): UrlHosts | undefined => {
   if (!hosts) {
@@ -813,11 +730,6 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
 
     start = dot === -1 ? -1 : dot + 1
   }
-}
-
-// A host that is its own registrable domain, as `example.com` and not `blog.example.com`.
-const isApexHost = (host: string): boolean => {
-  return getRegistrableDomain(`https://${host}`) === host
 }
 
 // Whether a host, with or without `www`, is an exact host, one label under a tenant domain, or a
