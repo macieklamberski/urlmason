@@ -16,6 +16,9 @@ export type UrlLenient = {
   semicolonSeparator?: boolean | undefined
   // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
   pipeEscape?: boolean | undefined
+  // `www` in front of a tenant label read as that tenant, as `www.alice.example.com` for
+  // `alice.example.com`. The main URL writes the host without `www`.
+  tenantWww?: boolean | undefined
 }
 
 export type UrlRow<Key extends string = string> = {
@@ -84,9 +87,6 @@ export type UrlTableOptions = {
   hosts?: UrlHosts | undefined
   // Whether `www` can be a tenant, so `www.example.com` matches a `{user}.example.com` row.
   isWwwTenant?: boolean | undefined
-  // Whether `www` in front of a tenant label is dropped, so `www.alice.example.com` matches as
-  // `alice.example.com`.
-  isWwwTenantPrefix?: boolean | undefined
   // A check per placeholder name: a function, as `{ locale: isLocale }`, or a pattern anchored at
   // both ends with no `g` or `y` flag, as `{ id: /^\d+$/ }`. A URL whose value fails its check is
   // neither built nor read.

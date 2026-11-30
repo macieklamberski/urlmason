@@ -833,7 +833,7 @@ describe('defineTable', () => {
       { key: 'blog', main: '{scheme}://{blog}.{domain}/blog/feed' },
       { key: 'mirror', main: '{scheme}://{host}/mirror/feed' },
     ],
-    { hosts: { exact: ['Example.org'], tenant: ['example.com'] }, isWwwTenantPrefix: true },
+    { hosts: { exact: ['Example.org'], tenant: ['example.com'] }, lenient: { tenantWww: true } },
   )
 
   const checkedPages = defineTable(
@@ -1248,7 +1248,7 @@ describe('defineTable', () => {
       { key: 'posts', main: '{scheme}://{host}/rss' },
       { key: 'about', main: '{scheme}://{blog}.{tld}/about' },
     ],
-    { hosts: { tenant: [isCheckedDomain] }, isWwwTenantPrefix: true },
+    { hosts: { tenant: [isCheckedDomain] }, lenient: { tenantWww: true } },
   )
 
   const checkedExact = defineTable([{ key: 'jobs', main: '{scheme}://{host}/jobs/feed' }], {
@@ -5895,6 +5895,107 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with www in front of a tenant label', () => {
+    const value = 'https://www.alice.example.com/feed'
+    const mainUrl = 'https://alice.example.com/feed'
+    const lenient = { tenantWww: true }
+
+    const tenantWwwCases: Array<HostReadCase> = [
+      {
+        main: 'https://{user}.example.com/feed',
+        options: { ...tenantDomains, lenient },
+        value,
+        expected: { user: 'alice' },
+      },
+      {
+        main: 'https://{user}.{domain}/feed',
+        options: { ...tenantDomains, lenient },
+        value,
+        expected: { user: 'alice', domain: 'example.com' },
+      },
+      {
+        main: 'https://{host}/feed',
+        options: { hosts: { tenant: ['example.com'], subdomain: ['example.com'] }, lenient },
+        value,
+        expected: { host: 'alice.example.com' },
+      },
+      {
+        main: 'https://{user}.example.com/feed',
+        options: { ...tenantDomains, isWwwTenant: true, lenient },
+        value,
+        expected: { user: 'alice' },
+      },
+    ]
+
+    it.each(tenantWwwCases)('should read $value on $main', ({ main, options, expected }) => {
+      const table = defineTable([{ key: 'feed', main }], options)
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+      expect(match?.isExactMatch).toBe(false)
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it.each(tenantWwwCases)('should write $value on $main without www', ({ main, options }) => {
+      const table = defineTable([{ key: 'feed', main }], options)
+
+      expect(table.getMainUrl(value)).toBe(mainUrl)
+    })
+
+    it('should read a tenant www behind www where www can be a tenant', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://{user}.example.com/feed' }], {
+        ...tenantDomains,
+        isWwwTenant: true,
+        lenient,
+      })
+      const value = 'https://www.www.example.com/feed'
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual({ user: 'www' })
+      expect(table.getMainUrl(value)).toBe('https://www.example.com/feed')
+    })
+
+    it('should read a tenant before a host under a subdomain entry', () => {
+      const table = defineTable(
+        [
+          { key: 'blog', main: '{scheme}://{blog}.{domain}/feed' },
+          { key: 'platform', main: '{scheme}://{host}/feed' },
+        ],
+        {
+          hosts: { tenant: ['example.com'], subdomain: ['example.com'] },
+          lenient,
+          isFallThrough: true,
+        },
+      )
+
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe('blog')
+    })
+
+    it('should keep www in front of a host that is no tenant', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://{host}/feed' }], {
+        hosts: { tenant: ['example.com'], subdomain: ['example.com'] },
+        lenient,
+      })
+      const value = 'https://www.a.b.example.com/feed'
+
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual({ host: 'www.a.b.example.com' })
+    })
+
+    it('should read www in front of a tenant label as a whole host without the mark', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://{host}/feed' }], {
+        hosts: { tenant: ['example.com'], subdomain: ['example.com'] },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual({ host: 'www.alice.example.com' })
+      expect(match?.isExactMatch).toBe(true)
+    })
+  })
+
   describe('with hosts that rule a URL out', () => {
     const isExampleOrg = (host: string): boolean => {
       return host === 'example.org'
@@ -5903,7 +6004,7 @@ describe('defineTable', () => {
     const listedHostReadCases: Array<HostReadCase> = [
       {
         main: 'https://{user}.example.com/feed',
-        options: { ...tenantDomains, isWwwTenantPrefix: true },
+        options: { ...tenantDomains, lenient: { tenantWww: true } },
         value: 'https://www.alice.example.com/feed',
         expected: { user: 'alice' },
       },
@@ -5967,7 +6068,7 @@ describe('defineTable', () => {
       },
       {
         main: 'https://{host}/feed',
-        options: { hosts: { tenant: ['example.org'] }, isWwwTenantPrefix: true },
+        options: { hosts: { tenant: ['example.org'] } },
         value: 'https://www.www.blog.example.org/feed',
       },
     ]
@@ -9946,13 +10047,13 @@ describe('defineTable', () => {
       expect(checkedTenants.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for www in front of the domain under a www tenant prefix', () => {
+    it('should return undefined for www in front of the domain under the tenant www mark', () => {
       const value = 'https://www.example.co.uk/rss'
 
       expect(checkedTenants.readUrl(value)).toBeUndefined()
     })
 
-    it('should read www in front of a tenant under a www tenant prefix', () => {
+    it('should read www in front of a tenant under the tenant www mark', () => {
       const value = 'https://www.alice.example.co.uk/rss'
       const expected = 'posts'
       const match = checkedTenants.readUrl(value)
