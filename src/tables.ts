@@ -4,6 +4,7 @@ import {
   decodePercent,
   endsWithAnyOf,
   escapeRegex,
+  execOn,
   isAnyOf,
   isFunction,
   isHostOf,
@@ -1425,7 +1426,7 @@ const compileRowTemplate = ({
         continue
       }
 
-      const queryMatch = toRawRegex(param.rawRegex).exec(rawValue ?? '')
+      const queryMatch = execOn(toRawRegex(param.rawRegex), rawValue)
 
       if (!queryMatch) {
         return
