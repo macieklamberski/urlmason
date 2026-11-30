@@ -21,8 +21,13 @@ jobs:
       ref: ${{ inputs.branch }}
     secrets: inherit
 
+  package:
+    uses: ./.github/workflows/package.yml
+    with:
+      ref: ${{ inputs.branch }}
+
   release:
-    needs: [test]
+    needs: [test, package]
     permissions:
       contents: write
       issues: write
