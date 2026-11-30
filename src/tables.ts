@@ -980,14 +980,21 @@ const compileRowTemplate = ({
   const rawOptions = { pathPattern: rawPathSource, flags: 'd' }
   const rawAsGivenRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: false })
   const rawOptionalWwwRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: true })
-  // A URL respelled under the slash run mark takes a run of slashes for each slash.
-  const rawRunOptions = { pathPattern: compiled.rawRunPathSource, flags: 'd' }
-  const rawRunAsGivenRegex = isSlashRun
-    ? toHostPathRegex({ ...rawRunOptions, isWwwOptional: false })
-    : rawAsGivenRegex
-  const rawRunOptionalWwwRegex = isSlashRun
-    ? toHostPathRegex({ ...rawRunOptions, isWwwOptional: true })
-    : rawOptionalWwwRegex
+  // A loose read takes fixed text of the path written with escapes, built the first time one runs.
+  const escapedRegexes: Record<string, RegExp> = {}
+  const toEscapedRegex = (isWwwOptional: boolean, isRun: boolean, isCaseFree: boolean): RegExp => {
+    const key = `${isWwwOptional}${isRun}${isCaseFree}`
+
+    if (!escapedRegexes[key]) {
+      escapedRegexes[key] = toHostPathRegex({
+        pathPattern: compiled.toEscapedPathSource(isRun, isCaseFree),
+        flags: isCaseFree ? 'di' : 'd',
+        isWwwOptional,
+      })
+    }
+
+    return escapedRegexes[key]
+  }
   // A path that ends open takes any slash behind it, and an empty path is the root a URL always
   // has.
   const hasSlash = path && !isOpenEnded ? path.endsWith('/') : undefined
@@ -1410,15 +1417,8 @@ const compileRowTemplate = ({
       return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
     }
     const spelledRegex = isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex
-    const runRegex = isWwwOptional ? rawRunOptionalWwwRegex : rawRunAsGivenRegex
-    const regex = toRawRegex(isRespelled ? runRegex : spelledRegex)
-    const givenPath = isLoose
-      ? tableUrl.path
-          .split('/')
-          .map((segment) => compiled.encodeValue(segment, 'path'))
-          .join('/')
-      : url.pathname
-    const pathname = isRespelled ? respellSlash(givenPath) : givenPath
+    const regex = isLoose ? toEscapedRegex(isWwwOptional, isRespelled, isCaseFree) : spelledRegex
+    const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
     const match = regex.exec(`${url.hostname}${pathname}`)
     const rawParams: RawParams = {}
 

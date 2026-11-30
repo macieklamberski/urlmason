@@ -61,7 +61,7 @@ import {
   writeBase,
   writeQuery,
 } from './utils/queries.js'
-import { toLengthGuard, toLiteralSource } from './utils/regexes.js'
+import { toEscapedLiteralSource, toLengthGuard, toLiteralSource } from './utils/regexes.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
@@ -206,9 +206,9 @@ export type CompiledTemplate = {
   // read as `tail`, and the path as the template writes it, for a URL read in its own spelling.
   readPathSource: string
   rawPathSource: string
-  // The path as written with a run of slashes for each slash, under the slash run mark, else the
-  // path as written.
-  rawRunPathSource: string
+  // The path as written with each fixed character but a slash also taken as its escape, for a
+  // loose read, with a run of slashes for each slash under the slash run mark.
+  toEscapedPathSource: (isRun: boolean, isCaseFree: boolean) => string
   // Every placeholder is captured as `p{index}`, so a match is read back to its values.
   captureIn: CaptureIn
   getCaptured: (group: string) => Captured
@@ -253,6 +253,8 @@ type RegexSourceOptions = {
   capture: Capture
   captures?: Record<string, string>
   mapLiteral?: MapText
+  // The pattern of a piece of fixed text, as written.
+  toFixedSource?: MapText
   patterns?: Record<string, string>
   // The values that take the least text, so the one behind takes all that is left.
   shortNames?: Array<string>
@@ -347,7 +349,12 @@ export const toValueParts = (parsed: ParsedTemplate): Array<string> => {
 
 // A path or a fragment with a segment of several values that lacks the fixed text ending it is
 // refused before any split of that segment is tried.
-const toEndingGuard = (text: string, mapLiteral: MapText, isSlashRun = false): string => {
+const toEndingGuard = (
+  text: string,
+  mapLiteral: MapText,
+  isSlashRun = false,
+  toFixedSource: MapText = escapeRegex,
+): string => {
   const hasSharedSegment = splitPath(text).some((segment) => {
     return [...segment.matchAll(placeholderRegex)].length > 1
   })
@@ -357,7 +364,7 @@ const toEndingGuard = (text: string, mapLiteral: MapText, isSlashRun = false): s
     return ''
   }
 
-  return `(?=[^]*${toRunSource(ending, escapeRegex, isSlashRun)}$)`
+  return `(?=[^]*${toRunSource(ending, toFixedSource, isSlashRun)}$)`
 }
 
 // Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.
@@ -694,12 +701,13 @@ export const toRegexSource = ({
   capture,
   captures = {},
   mapLiteral = (literal) => literal,
+  toFixedSource = toLiteralSource,
   patterns = {},
   shortNames = [],
   isSlashRun = false,
 }: RegexSourceOptions): string => {
   const toLiteral = (literal: string): string => {
-    return toRunSource(literal, toLiteralSource, isSlashRun)
+    return toRunSource(literal, toFixedSource, isSlashRun)
   }
   const pieces = text
     .split(placeholderRegex)
@@ -1237,7 +1245,7 @@ export const compileTemplate = ({
   const isOpenEnded = isOpen || restName !== undefined
   const encodePathLiteral: MapText = (literal) => encodeLiteral(literal, 'path')
   // A template with no path is a site, which a URL names with or without the slash of its root.
-  const toRawPathSource = (isRun: boolean): string => {
+  const toRawPathSource = (isRun: boolean, toFixedSource?: MapText): string => {
     if (!path) {
       return '/?'
     }
@@ -1248,15 +1256,21 @@ export const compileTemplate = ({
       capture: writtenPathCapture,
       captures: toPathCaptures(isRun),
       mapLiteral: encodePathLiteral,
+      toFixedSource,
       patterns: writtenSplitPatterns,
       shortNames: reservedNames,
       isSlashRun: isRun,
     })
-    const endingGuard = isOpenEnded ? '' : toEndingGuard(path, encodePathLiteral, isRun)
+    const endingGuard = isOpenEnded
+      ? ''
+      : toEndingGuard(path, encodePathLiteral, isRun, toFixedSource)
 
     return `${endingGuard}${rawPathGuard}${source}`
   }
   const rawPathSource = toRawPathSource(false)
+  const toEscapedPathSource: CompiledTemplate['toEscapedPathSource'] = (isRun, isCaseFree) => {
+    return toRawPathSource(isRun && isSlashRun, (text) => toEscapedLiteralSource(text, isCaseFree))
+  }
   const readEndingGuard = isOpenEnded
     ? ''
     : toEndingGuard(path.replace(trailingSlashRegex, ''), decodePath, isSlashRun)
@@ -1731,7 +1745,7 @@ export const compileTemplate = ({
     nameFlags,
     readPathSource,
     rawPathSource,
-    rawRunPathSource: isSlashRun ? toRawPathSource(true) : rawPathSource,
+    toEscapedPathSource,
     captureIn,
     getCaptured,
     read,
