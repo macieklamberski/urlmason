@@ -2660,12 +2660,22 @@ const createTable = <const Row extends UrlRow>({
       const basePath = toSegments(readOptions.base)
       let baseLength = basePath.length + 1
 
-      // Under the slash run mark the base given can hold a run of slashes in the URL.
-      if (isSlashRun) {
-        baseLength =
-          baseLengths.find((length) => {
-            return toSegments(segments.slice(1, length)).length === basePath.length
-          }) ?? baseLength
+      // Under the slash run mark the base given can hold a run of slashes in the URL, so it ends
+      // behind as many segments as it has, the empty ones skipped.
+      if (isSlashRun && basePath.length > 0) {
+        let count = 0
+
+        for (let index = 1; index < segments.length; index++) {
+          if (segments[index]) {
+            count += 1
+          }
+
+          if (count === basePath.length) {
+            baseLength = index + 1
+
+            break
+          }
+        }
       }
 
       // Whole segments are compared, so the base `/forum` is no base of `/forums`.
