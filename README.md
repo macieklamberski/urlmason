@@ -473,7 +473,7 @@ Returns the row a URL is and its values, or `undefined`. A value reads decoded, 
 <details>
 <summary>When a read is exact</summary>
 
-A platform can answer any other spelling with another feed. A URL on `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is.
+A platform can answer any other spelling with another feed. A URL on `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with a doubled slash in front of the path, fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}`, or a parameter given twice with one value. Its main URL writes the template's spelling, its values as a pretty build writes them.
 
 </details>
 

@@ -141,6 +141,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     // The values of a URL as it spells them, read only from a URL written as the template is, or in
     // a spelling a mark covers, then written in the template's spelling. A respelled read also takes
     // the other trailing slash where the mark covers it, and a case-free one fixed text in any case.
+    // A loose read takes the URL as the decoded read took it: the doubled slash in front of the path
+    // collapsed, each escape in its pretty spelling and a pair given twice with one value.
     readRawParams: (
       tableUrl: TableUrl,
       isWwwOptional: boolean,
@@ -148,6 +150,7 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
       lowercaseNames: Array<string>,
       isRespelled: boolean,
       isCaseFree: boolean,
+      isLoose: boolean,
     ) => RawRead | undefined
     // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
     // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
@@ -225,6 +228,9 @@ type RawRead = {
   // Whether the URL has the other trailing slash or fixed text in another case, which a main URL
   // writes as the template does.
   isRespelled: boolean
+  // Whether only a loose read took the URL, which is then not written as the row writes it, and
+  // which a main URL writes as the template does.
+  isLoose: boolean
 }
 
 // A URL a template writes from raw values, before its query, with its pairs in the template order.
@@ -1338,14 +1344,33 @@ const compileRowTemplate = ({
     lowercaseNames,
     isRespelled,
     isCaseFree,
+    isLoose,
   ) => {
     const { url } = tableUrl
-    const { pairs } = readQuery(tableUrl)
+    const givenPairs = readQuery(tableUrl).pairs
+    // A `+` in a query value is a space, as the decoded read takes it.
+    const pairs = isLoose
+      ? givenPairs.map((pair) => {
+          if (pair.rawValue === undefined) {
+            return pair
+          }
+
+          const value = compiled.encodeValue(pair.rawValue.replaceAll('+', '%20'), 'query')
+
+          return toPair(`${pair.rawName}=${value}`)
+        })
+      : givenPairs
     const toRawRegex = (rawRegex: RegExp): RegExp => {
       return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
     }
     const regex = toRawRegex(isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex)
-    const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
+    const givenPath = isLoose
+      ? tableUrl.path
+          .split('/')
+          .map((segment) => compiled.encodeValue(segment, 'path'))
+          .join('/')
+      : url.pathname
+    const pathname = isRespelled ? respellSlash(givenPath) : givenPath
     const match = regex.exec(`${url.hostname}${pathname}`)
     const rawParams: RawParams = {}
 
@@ -1374,7 +1399,10 @@ const compileRowTemplate = ({
         return isCaseFree ? isAnyOf(rawName, spellings) : spellings.includes(rawName)
       }
 
-      return named.length < 2 && named.every(isSpelled)
+      const isOnce =
+        named.length < 2 || (isLoose && named.every((pair) => pair.rawValue === named[0].rawValue))
+
+      return isOnce && named.every(isSpelled)
     }
 
     // The value of a pair the read lowercased, written in lowercase in the pair too.
@@ -1526,6 +1554,7 @@ const compileRowTemplate = ({
       pairs: respelledPairs,
       hash,
       isRespelled,
+      isLoose,
     }
   }
 
@@ -2094,6 +2123,7 @@ const createTable = <const Row extends UrlRow>({
       return false
     }
 
+    // A loose read, so an escape or a doubled slash in front of the path never lets the case in.
     const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
       const read = template.readRawParams(
         tableUrl,
@@ -2102,6 +2132,7 @@ const createTable = <const Row extends UrlRow>({
         lowercaseNames,
         isRespelled,
         isCaseFree,
+        true,
       )
 
       return read !== undefined
@@ -2251,27 +2282,25 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
-    const rawRead = template.readRawParams(
-      tableUrl,
-      isWwwOptional,
-      params,
-      lowercaseNames,
-      false,
-      false,
-    )
+    const readAs = (isRespelled: boolean, isCaseFree: boolean, isLoose: boolean) => {
+      return template.readRawParams(
+        tableUrl,
+        isWwwOptional,
+        params,
+        lowercaseNames,
+        isRespelled,
+        isCaseFree,
+        isLoose,
+      )
+    }
+    // Every URL the decoded read takes is read loosely, so it has a main URL, and is not exact.
+    const rawRead = readAs(false, false, false) ?? readAs(false, false, true)
 
     if (rawRead || !(template.isSlashFree || hasFixedCaseMark)) {
       return rawRead
     }
 
-    return template.readRawParams(
-      tableUrl,
-      isWwwOptional,
-      params,
-      lowercaseNames,
-      true,
-      hasFixedCaseMark,
-    )
+    return readAs(true, hasFixedCaseMark, true)
   }
 
   const readTableTemplate = (
@@ -2635,7 +2664,8 @@ const createTable = <const Row extends UrlRow>({
       values,
       row: copyRow(row),
       isAliasMatch: found.template.isAlias,
-      isExactMatch: rawRead !== undefined && !isLenientMatch && !isSchemeRewritten,
+      isExactMatch:
+        rawRead !== undefined && !rawRead.isLoose && !isLenientMatch && !isSchemeRewritten,
       isLenientMatch,
     })
   }
@@ -2694,9 +2724,9 @@ const createTable = <const Row extends UrlRow>({
       return true
     }
 
-    // A respelled URL is written from its values, as an alias is, so the main URL has the slash and
-    // the fixed text its template writes.
-    if (!template.isAlias && !rawRead.isRespelled) {
+    // A respelled or loosely read URL is written from its values, as an alias is, so the main URL
+    // has the slash, the fixed text and the one copy of each pair its template writes.
+    if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose) {
       const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
 
       if (hasReserved) {
