@@ -7167,6 +7167,20 @@ describe('defineTable', () => {
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
+    it('should move an escaped plus from the query to the path as an escape', () => {
+      const value = 'https://example.com/forum/topic/show?id=c%2B%2B'
+      const expected = 'https://example.com/forum/topics/c%2B%2B'
+
+      expect(moves.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should move a plus from the query to the path as a space', () => {
+      const value = 'https://example.com/forum/topic/show?id=a+b'
+      const expected = 'https://example.com/forum/topics/a%20b'
+
+      expect(moves.getMainUrl(value)).toBe(expected)
+    })
+
     it('should move an escaped value from the query to the path in strict encoding', () => {
       const value = 'https://example.com/forum/topic/show?id=4024228%3ATopic%3A55004'
       const expected = 'https://example.com/forum/topics/4024228%3ATopic%3A55004'

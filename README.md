@@ -333,7 +333,7 @@ Builds come in two spellings, picked per call with `{ encoding }`:
 <details>
 <summary>Main URLs under each encoding</summary>
 
-`getMainUrl` takes the same option. Pretty keeps each value as the URL spelled it, and strict builds the main URL from the values it reads, so a strict main URL equals a strict build of the same values. A value that moves to another part of the URL, as from the query into the path, is written as a pretty build writes it there, so `?id=a%3Ab` moves into the path as `/a:b`.
+`getMainUrl` takes the same option. Pretty keeps each value as the URL spelled it, and strict builds the main URL from the values it reads, so a strict main URL equals a strict build of the same values. A value that moves to another part of the URL, as from the query into the path, is written as a pretty build writes it there, so `?id=a%3Ab` moves into the path as `/a:b`. A plus moves into a path as `%2B`, so `?cat=c%2B%2B` gives `/c%2B%2B`, since a server can read a raw `+` there as a space.
 
 </details>
 
