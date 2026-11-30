@@ -1,5 +1,6 @@
 import { composeQuery, decodeFormPart, isAnyOf } from 'trousse'
 import { encodeDecoded, encodeStrictValue } from './escapes.js'
+import { toLowerCaseText } from './texts.js'
 
 // One pair of a query: the text between two `&`, written back as it is.
 export type QueryPair = {
@@ -57,8 +58,13 @@ export const encodeText = (text: string): string => {
   return pair.slice(pair.indexOf('=') + 1).replace(nonAsciiRegex, encodeURIComponent)
 }
 
+// Whether a query name is one of the names in any case.
+export const isNameOf = (name: string, names: string | Array<string>): boolean => {
+  return isAnyOf(name, names, toLowerCaseText)
+}
+
 export const isNamed = (pair: QueryPair, names: string | Array<string>): boolean => {
-  return isAnyOf(pair.name, names)
+  return isNameOf(pair.name, names)
 }
 
 export const toPair = (text: string): QueryPair => {

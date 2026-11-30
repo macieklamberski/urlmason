@@ -90,6 +90,7 @@ import {
   entityPrefix,
   isEntityPair,
   isNamed,
+  isNameOf,
   parseQuery,
   type QueryPair,
   readAmpersandEntities,
@@ -103,7 +104,7 @@ import {
   writeQuery,
 } from './utils/queries.js'
 import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
-import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
+import { type MapText, toAsciiLowerCaseText, toLowerCaseText } from './utils/texts.js'
 
 // One URL of a row: its main one or an alias.
 type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
@@ -1389,14 +1390,12 @@ const compileRowTemplate = ({
     // differently from server to server. `id%FF` and `id%EF%BF%BD` are one name to a server that
     // reads an escape no UTF-8 holds as U+FFFD.
     const isGivenOnce = (name: string, spellings: Array<string>): boolean => {
-      const named = pairs.filter((pair) =>
-        isLooseMatch(toDecodedText(pair.name), toDecodedText(name)),
-      )
+      const named = pairs.filter((pair) => isNameOf(toDecodedText(pair.name), toDecodedText(name)))
 
       const isSpelled = (pair: QueryPair): boolean => {
         const rawName = toUpperCaseEscapes(pair.rawName)
 
-        return isCaseFree ? isAnyOf(rawName, spellings) : spellings.includes(rawName)
+        return isCaseFree ? isNameOf(rawName, spellings) : spellings.includes(rawName)
       }
 
       const isOnce =
@@ -1777,7 +1776,7 @@ const compileRowTemplate = ({
     if (
       param &&
       singleEscapeRegex.test(pair.rawName) &&
-      !isAnyOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
+      !isNameOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
     ) {
       return
     }
@@ -2063,7 +2062,7 @@ const createTable = <const Row extends UrlRow>({
       .flatMap((candidate) => candidate.fixedQuery)
       .filter(([name, value]) => {
         return !template.fixedQuery.some(([ownName, ownValue]) => {
-          return isAnyOf(name, ownName) && isAnyOf(value, ownValue)
+          return isNameOf(name, ownName) && isAnyOf(value, ownValue, toLowerCaseText)
         })
       })
       .map(([name]) => name)
@@ -2096,8 +2095,8 @@ const createTable = <const Row extends UrlRow>({
     const openNames = [...template.valueNames, ...template.optionalNames]
 
     return [...readQuery(tableUrl).searchParams].some(([name, value]) => {
-      const isSelectorName = isAnyOf(name, names)
-      const isOpenName = isAnyOf(name, openNames)
+      const isSelectorName = isNameOf(name, names)
+      const isOpenName = isNameOf(name, openNames)
 
       if (!isSelectorName || isOpenName) {
         return false
@@ -2105,7 +2104,7 @@ const createTable = <const Row extends UrlRow>({
 
       // A fixed value is read in any case, as the template reads it.
       return !rowFixedQuery.some(([fixedName, fixedValue]) => {
-        return isAnyOf(name, fixedName) && isAnyOf(value, fixedValue)
+        return isNameOf(name, fixedName) && isAnyOf(value, fixedValue, toLowerCaseText)
       })
     })
   }
@@ -2797,7 +2796,7 @@ const createTable = <const Row extends UrlRow>({
     // A parameter the main URL sets, given twice, is read differently from server to server.
     const isMainPairTwice = main.ownNames.some((name) => {
       return (
-        !isAnyOf(name, template.ownNames) && pairs.filter((pair) => isNamed(pair, name)).length > 1
+        !isNameOf(name, template.ownNames) && pairs.filter((pair) => isNamed(pair, name)).length > 1
       )
     })
 

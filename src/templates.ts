@@ -6,7 +6,6 @@ import {
   escapeRegex,
   execOn,
   getQueryParamValues,
-  isAnyOf,
   isBoolean,
   isHttpUrl,
   isNullish,
@@ -52,6 +51,7 @@ import {
   encodeText,
   entityPrefix,
   isNamed,
+  isNameOf,
   nonAsciiRegex,
   parseQuery,
   type QueryPair,
@@ -1099,7 +1099,7 @@ export const compileTemplate = ({
   const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
   // A pair under a name the template takes is no flag, as `print` of `?p{id}&print`.
   const matchFlagPattern = (flag: CompiledNameFlag, name: string): RegExpExecArray | undefined => {
-    if (isAnyOf(name, takenNames)) {
+    if (isNameOf(name, takenNames)) {
       return
     }
 
@@ -1332,7 +1332,7 @@ export const compileTemplate = ({
     for (const [name, value] of searchParams) {
       const isFlag = !value && readFlagName(name, values) !== undefined
 
-      if (isAnyOf(name, takenNames) || isFlag) {
+      if (isNameOf(name, takenNames) || isFlag) {
         continue
       }
 
@@ -1626,7 +1626,7 @@ export const compileTemplate = ({
 
       for (const [name, item] of toMapEntries(map)) {
         // A name the template writes itself would not read back into the map.
-        if (isAnyOf(name, takenNames)) {
+        if (isNameOf(name, takenNames)) {
           return
         }
 
