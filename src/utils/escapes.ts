@@ -68,9 +68,8 @@ export const toDecodedUnit = (segment: string, index: number): string => {
 // A run of escapes with each unreserved or non-ASCII character it holds written by `encode`. RFC
 // 3986 makes an escape the same as its character only for those, so `%2B` stays, since a server
 // reads `c%2B%2B` and `c++` as different paths. An escape that decodes to no character, as `%E0%A4`
-// of a cut-off `अ`, stays as written, as `{+x}` keeps it. With `isEveryDecoded`, every character
-// is written by `encode`.
-const encodeEscapeRun = (run: string, encode: MapText, isEveryDecoded: boolean): string => {
+// of a cut-off `अ`, stays as written, as `{+x}` keeps it.
+const encodeEscapeRun = (run: string, encode: MapText): string => {
   let written = ''
   let index = 0
 
@@ -78,7 +77,7 @@ const encodeEscapeRun = (run: string, encode: MapText, isEveryDecoded: boolean):
     const unit = toDecodedUnit(run, index)
     // decodePercent keeps an escape that opens no character as written.
     const decoded = decodePercent(unit)
-    const isKept = decoded === unit || (!isEveryDecoded && otherAsciiRegex.test(decoded))
+    const isKept = decoded === unit || otherAsciiRegex.test(decoded)
 
     // A kept escape of a character is written in uppercase hex, as `encode` writes one.
     const keptUnit = decoded === unit ? unit : unit.toUpperCase()
@@ -92,13 +91,12 @@ const encodeEscapeRun = (run: string, encode: MapText, isEveryDecoded: boolean):
 
 // A value with its valid escapes of unreserved and non-ASCII characters decoded and written again
 // by `encode`, so `%7E` and `~` are one value while `Hello%21` stays, and a URL read and built
-// again is the URL it was. With `isEveryDecoded`, every escape is decoded, for a loose read that
-// matches a URL as its template writes it, so `topic%3A12` reads as `topic:12`.
-export const encodeDecoded = (value: string, encode: MapText, isEveryDecoded = false): string => {
+// again is the URL it was.
+export const encodeDecoded = (value: string, encode: MapText): string => {
   return value
     .split(escapeRunRegex)
     .map((piece, index) => {
-      return index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode, isEveryDecoded)
+      return index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode)
     })
     .join('')
 }

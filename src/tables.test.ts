@@ -5160,6 +5160,13 @@ describe('defineTable', () => {
       expect(fixedCased.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write a fixed query value escaped in another case in the case of its template', () => {
+      const value = 'https://example.com/search?q=Hello%21&format=%52SS'
+      const expected = 'https://example.com/search?q=Hello%21&format=rss'
+
+      expect(fixedCased.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read fixed text in another case as lenient', () => {
       const value = 'https://example.com/3751/Rss.aspx'
       const match = fixedCased.readUrl(value)
@@ -7367,6 +7374,7 @@ describe('defineTable', () => {
       { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
       { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
       { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+      { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
     ])
 
     it('should not mark fixed text of a query value written with an escape as exact', () => {
@@ -7386,6 +7394,27 @@ describe('defineTable', () => {
     it('should write fixed text of a main URL query value as its template writes it', () => {
       const value = 'https://example.com/rss?type=post&q=by%3Aalice%20sort%3Atime'
       const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write fixed text of a query value with an escape in lowercase hex as its template writes it', () => {
+      const value = 'https://example.com/rss?type=post&q=by%3aalice%20sort%3atime'
+      const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped reserved character of a query value beside an escaped fixed value', () => {
+      const value = 'https://example.com/search?q=Hello%21&alt=%72ss'
+      const expected = 'https://example.com/search?q=Hello%21&alt=rss'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped equals sign of a query value beside an escaped fixed value', () => {
+      const value = 'https://example.com/search?q=a%3Db&alt=%72ss'
+      const expected = 'https://example.com/search?q=a%3Db&alt=rss'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })

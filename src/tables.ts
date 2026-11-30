@@ -1408,9 +1408,7 @@ const compileRowTemplate = ({
             return pair
           }
 
-          const value = compiled.encodeValue(pair.rawValue.replaceAll('+', '%20'), 'query', true)
-
-          return toPair(`${pair.rawName}=${value}`)
+          return toPair(`${pair.rawName}=${pair.rawValue.replaceAll('+', '%20')}`)
         })
       : givenPairs
     const toRawRegex = (rawRegex: RegExp): RegExp => {
@@ -1500,7 +1498,8 @@ const compileRowTemplate = ({
         continue
       }
 
-      const queryMatch = execOn(toRawRegex(param.rawRegex), rawValue)
+      const valueRegex = isLoose ? param.toEscapedRawRegex(isCaseFree) : toRawRegex(param.rawRegex)
+      const queryMatch = execOn(valueRegex, rawValue)
 
       if (!queryMatch) {
         return

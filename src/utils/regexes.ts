@@ -85,9 +85,14 @@ const toEscapeSource = (character: string): string => {
   return `%${toHexDigitSource(hex[0])}${toHexDigitSource(hex[1])}`
 }
 
-// Fixed text as a pattern that also takes each character but a slash as its escape. A case free
-// one takes a letter's escape in either case too, as `%54` and `%74` for `t`.
-export const toEscapedLiteralSource = (text: string, isCaseFree: boolean): string => {
+// Fixed text as a pattern that also takes each character as its escape, a slash only with
+// `isSlashEscapable`, since a path reads `%2F` as no separator. A case free one takes a letter's
+// escape in either case too, as `%54` and `%74` for `t`.
+export const toEscapedLiteralSource = (
+  text: string,
+  isCaseFree: boolean,
+  isSlashEscapable: boolean,
+): string => {
   return text
     .split(singleEscapeRegex)
     .map((piece, index) => {
@@ -97,7 +102,7 @@ export const toEscapedLiteralSource = (text: string, isCaseFree: boolean): strin
 
       return [...piece]
         .map((character) => {
-          if (character === '/') {
+          if (character === '/' && !isSlashEscapable) {
             return character
           }
 
