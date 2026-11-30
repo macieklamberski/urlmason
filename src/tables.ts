@@ -129,6 +129,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     asGivenRegex: RegExp
     optionalWwwRegex: RegExp
     hostHint?: HostHint
+    // Whether the template reads a URL on a host, as a read gates the host.
+    takesHost: (hostname: string) => boolean
     // The values of a URL the template takes, read as given or with an optional `www`, and with the
     // other trailing slash where its mark covers the template. A row read on the stand-in host gets
     // the scheme, host and base the URL is read under.
@@ -1070,6 +1072,35 @@ const compileRowTemplate = ({
   // A row whose host is one placeholder, on a table without hosts, serves any site, so nothing in
   // its URL names the platform, and only an any-host read takes it.
   const doesClaimUrls = jobs.hostName === undefined || hasHosts
+  // The host as given and with an optional `www`, compiled on the first host asked about.
+  let hostRegexes: Array<RegExp> | undefined
+  const takesHost: RowTemplate['takesHost'] = (hostname) => {
+    hostRegexes ??= [false, true].map((isWwwOptional) => {
+      return toHostPathRegex({ isWwwOptional, pathPattern: '', flags: 'i' })
+    })
+
+    if (!doesClaimUrls || !hostRegexes.some((regex) => regex.test(hostname))) {
+      return false
+    }
+
+    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
+    // so the host is checked as `readMatch` checks it.
+    const isPageWww = Boolean(options.isFallThrough) && hostname.startsWith('www.')
+    const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
+
+    if (!(hasHostCheck || isPageWww) || !isHostRead) {
+      return true
+    }
+
+    if (jobs.parentName === undefined) {
+      return isListedHost(hostname, options)
+    }
+
+    // The tenant domain is the host behind the labels the template writes in front of it.
+    const labelCount = host.split('.').indexOf(`{${jobs.parentName}}`)
+
+    return isListedIn(hostname.split('.').slice(labelCount).join('.'), options.hosts?.tenant)
+  }
   // The segments in front of whatever ends the path open.
   const openDepth = splitPath(path).length - (restName === undefined ? 0 : 1)
   // A reserved value is read as the URL spells it, so a URL it holds stays that URL: the text its
@@ -1833,6 +1864,7 @@ const compileRowTemplate = ({
     asGivenRegex,
     optionalWwwRegex,
     hostHint: toHostHint(),
+    takesHost,
     readParams,
     readRawParams,
     hasNonUtf8Value,
@@ -2986,6 +3018,19 @@ const createTable = <const Row extends UrlRow>({
   // The table for one page: the scheme, a host of one placeholder and the tenant domain under
   // `hosts.tenant` come from the page URL, as `example.co.uk` for `alice.example.co.uk`. A value
   // the caller passes wins, so a caller passes the `base` the page names.
+  // Whether a URL is on a host some row reads, after the same `www` a read drops in front of a
+  // tenant label, whatever its path.
+  const isOwnHost: UrlTable<Key, Row>['isOwnHost'] = (url) => {
+    const givenUrl = readTableUrl(url)
+    const tableUrl = givenUrl && dropTenantWww(givenUrl, options)
+
+    if (!tableUrl || !canTakeHost(tableUrl.hostname)) {
+      return false
+    }
+
+    return claimed.some((candidate) => candidate.takesHost(tableUrl.hostname))
+  }
+
   const forSite: UrlTable<Key, Row>['forSite'] = (url) => {
     const parsedUrl = parseUrl(url)
 
@@ -3012,6 +3057,7 @@ const createTable = <const Row extends UrlRow>({
       buildUrls: (key, values, buildOptions) => buildUrls(key, values, buildOptions),
       readUrl,
       getMainUrl,
+      isOwnHost,
       forSite,
     },
     checkNames,

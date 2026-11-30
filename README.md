@@ -504,6 +504,10 @@ Builds every spelling the values fill of the first row that has one: its main UR
 
 Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. It reads only the table's own hosts, as `readUrl` does without `isAnyHost`, so an alias whose host is one placeholder, on a table with no `hosts`, gets no main URL.
 
+### `table.isOwnHost(url)`
+
+Returns whether a URL is on a host the table reads, whatever its path: a host `hosts` lists or a row writes, with `www` in front where a read takes it. It answers as `readUrl`'s host check does, so the apex of a tenant domain is no host of the table unless `www` can be a tenant, and `www` in front of a tenant label is one only under `tenantWww`. A host of one placeholder, on a table with no `hosts`, a build-only row's host and a URL that doesn't parse all return `false`.
+
 ### `table.forSite(url)`
 
 Returns `buildUrl` and `buildUrls` with the scheme, a host of one placeholder and the last label of a host of several filled from a page's URL, whatever their names.

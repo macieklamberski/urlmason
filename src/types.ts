@@ -249,5 +249,8 @@ export type UrlTable<Key extends string, Row> = {
   // The URL written as its row's main URL, a main URL as itself, or undefined for a URL the table
   // does not hold or cannot rewrite safely.
   getMainUrl: (url: string, options?: UrlWriteOptions) => string | undefined
+  // Whether a URL is on a host a row reads: a host `hosts` lists or a row writes, whatever the
+  // path. A host of one placeholder on a table without `hosts` is no host of the table.
+  isOwnHost: (url: string) => boolean
   forSite: (url: string) => Pick<UrlTable<Key, Row>, 'buildUrl' | 'buildUrls'> | undefined
 }
