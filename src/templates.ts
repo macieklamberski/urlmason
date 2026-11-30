@@ -151,6 +151,7 @@ type QueryRegexOptions = {
 type FragmentRegexOptions = {
   capture: Capture
   mapLiteral: MapText
+  toFixedSource?: MapText
   patterns: Record<string, string>
   maxLength: number
   flags: string
@@ -230,6 +231,9 @@ export type CompiledTemplate = {
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
   // The fragment as written, for a URL read in its own spelling.
   rawFragmentRegex?: RegExp
+  // The fragment as written with each fixed character but a slash also taken as its escape, for
+  // a loose read.
+  toEscapedFragmentRegex: (isCaseFree: boolean) => RegExp | undefined
   // The match of the first flag that takes a pair with no value under the name: its pattern takes
   // the name, no other part of the template names it, and the checks pass the values it holds.
   readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
@@ -1319,6 +1323,7 @@ export const compileTemplate = ({
   const toFragmentRegex = ({
     capture,
     mapLiteral,
+    toFixedSource,
     patterns,
     maxLength,
     flags,
@@ -1333,6 +1338,7 @@ export const compileTemplate = ({
       capture,
       captures: fragmentCaptures,
       mapLiteral,
+      toFixedSource,
       patterns,
       shortNames: fragmentReservedNames,
     })
@@ -1340,7 +1346,9 @@ export const compileTemplate = ({
       fragmentReservedNames.length > 1 || hasValueBehindReserved(fragment, fragmentReservedNames)
     const guard = isShared ? toLengthGuard(maxLength) : ''
 
-    return new RegExp(`^${guard}${toEndingGuard(fragment, mapLiteral)}${source}$`, flags)
+    const endingGuard = toEndingGuard(fragment, mapLiteral, false, toFixedSource)
+
+    return new RegExp(`^${guard}${endingGuard}${source}$`, flags)
   }
   const fragmentRegex = toFragmentRegex({
     capture: pathCapture,
@@ -1349,13 +1357,29 @@ export const compileTemplate = ({
     maxLength: sharedPartMaxLength,
     flags: 'di',
   })
-  const rawFragmentRegex = toFragmentRegex({
+  const rawFragmentOptions: FragmentRegexOptions = {
     capture: writtenPathCapture,
     mapLiteral: (literal) => encodeLiteral(literal, 'fragment'),
     patterns: writtenSplitPatterns,
     maxLength: writtenPartMaxLength,
     flags: 'd',
-  })
+  }
+  const rawFragmentRegex = toFragmentRegex(rawFragmentOptions)
+  // A fragment value stops at a slash as a path segment does, so `%2F` is no fixed slash.
+  const escapedFragmentRegexes: Record<string, RegExp | undefined> = {}
+  const toEscapedFragmentRegex: CompiledTemplate['toEscapedFragmentRegex'] = (isCaseFree) => {
+    const key = `${isCaseFree}`
+
+    if (!escapedFragmentRegexes[key]) {
+      escapedFragmentRegexes[key] = toFragmentRegex({
+        ...rawFragmentOptions,
+        toFixedSource: (text) => toEscapedLiteralSource(text, isCaseFree, false),
+        flags: isCaseFree ? 'di' : 'd',
+      })
+    }
+
+    return escapedFragmentRegexes[key]
+  }
 
   const readFragment: CompiledTemplate['readFragment'] = (hash, known) => {
     const match = fragmentRegex?.exec(decodePath(hash))
@@ -1779,6 +1803,7 @@ export const compileTemplate = ({
     fill,
     readFragment,
     rawFragmentRegex,
+    toEscapedFragmentRegex,
     readFlagName,
     claimFlags,
     orderPairs,

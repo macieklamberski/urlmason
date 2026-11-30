@@ -1569,7 +1569,10 @@ const compileRowTemplate = ({
     const { rawFragmentRegex } = compiled
 
     if (rawFragmentRegex) {
-      const fragmentMatch = toRawRegex(rawFragmentRegex).exec(url.hash.slice(1))
+      const fragmentRegex = isLoose
+        ? compiled.toEscapedFragmentRegex(isCaseFree)
+        : toRawRegex(rawFragmentRegex)
+      const fragmentMatch = fragmentRegex?.exec(url.hash.slice(1))
 
       if (!fragmentMatch) {
         return
