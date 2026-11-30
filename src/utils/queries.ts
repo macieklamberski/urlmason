@@ -57,8 +57,14 @@ export const encodeText = (text: string): string => {
   return pair.slice(pair.indexOf('=') + 1).replace(nonAsciiRegex, encodeURIComponent)
 }
 
+// Whether a query name is one of the names in any case, its spaces kept: a server keeps them, so
+// `alt ` from `alt+` is never `alt`.
+export const isNameOf = (name: string, names: string | Array<string>): boolean => {
+  return isAnyOf(name, names, (text) => text.toLowerCase())
+}
+
 export const isNamed = (pair: QueryPair, names: string | Array<string>): boolean => {
-  return isAnyOf(pair.name, names)
+  return isNameOf(pair.name, names)
 }
 
 export const toPair = (text: string): QueryPair => {

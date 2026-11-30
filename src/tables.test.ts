@@ -1679,11 +1679,42 @@ describe('defineTable', () => {
       expect(match?.isAliasMatch).toBe(true)
     })
 
-    it('should not mark a URL with an own parameter given again with + as exact', () => {
+    it('should read a name holding + beside an own parameter as a parameter of its own', () => {
       const value = 'https://example.com/items?id=7&id+=8'
+      const expected = { id: '7' }
       const match = moved.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
+      expect(match?.values).toEqual(expected)
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read a selector name holding + as a parameter no row names', () => {
+      const table = defineTable([
+        {
+          key: 'posts',
+          main: 'https://{blog}.example.com/feed',
+          aliases: ['https://{blog}.example.com/feed?alt=atom'],
+        },
+        { key: 'rss', main: 'https://{blog}.example.com/feed?alt=rss' },
+      ])
+      const value = 'https://a.example.com/feed?alt+=rss'
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe('posts')
+      expect(match?.isAliasMatch).toBe(false)
+    })
+
+    it('should return undefined for a selector value holding + that no row sets', () => {
+      const table = defineTable([
+        {
+          key: 'posts',
+          main: 'https://{blog}.example.com/feed',
+          aliases: ['https://{blog}.example.com/feed?alt=atom'],
+        },
+        { key: 'rss', main: 'https://{blog}.example.com/feed?alt=rss' },
+      ])
+
+      expect(table.readUrl('https://a.example.com/feed?alt=atom+')).toBeUndefined()
     })
   })
 
@@ -2211,16 +2242,18 @@ describe('defineTable', () => {
       expect(unsorted.buildUrl('search', params)).toBe(expected)
     })
 
-    it('should return undefined for an alias with an own parameter given again with +', () => {
+    it('should keep a name holding + beside an own parameter of an alias', () => {
       const value = 'https://example.com/tags.rss?tag=news&tag+=art'
+      const expected = 'https://feeds.example.com/tags.rss?tag=news&tag+=art'
 
-      expect(spellings.getMainUrl(value)).toBeUndefined()
+      expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for an alias with an own parameter given again with %20', () => {
+    it('should keep a name holding %20 beside an own parameter of an alias', () => {
       const value = 'https://example.com/tags.rss?tag=news&tag%20=art'
+      const expected = 'https://feeds.example.com/tags.rss?tag=news&tag%20=art'
 
-      expect(spellings.getMainUrl(value)).toBeUndefined()
+      expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
     it('should keep the order of parameters under one name', () => {
@@ -5473,13 +5506,14 @@ describe('defineTable', () => {
       expect(paged.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for a main URL with an own parameter given again with +', () => {
+    it('should drop a name holding + beside an own parameter the list leaves out', () => {
       const table = defineTable([
         { key: 'posts', main: 'https://example.com/posts.xml?id={id}{&page}' },
       ])
       const value = 'https://example.com/posts.xml?id=7&id+=8&ref=home'
+      const expected = 'https://example.com/posts.xml?id=7'
 
-      expect(table.getMainUrl(value)).toBeUndefined()
+      expect(table.getMainUrl(value)).toBe(expected)
     })
 
     it('should drop every parameter for an empty list', () => {
@@ -8691,6 +8725,12 @@ describe('defineTable', () => {
       const options = { base: '/forum' }
 
       expect(boards.readUrl(value, options)).toBeUndefined()
+    })
+
+    it('should return undefined for a base segment that differs by a space', () => {
+      const value = 'https://example.org/community%20/viewtopic.php?t=5'
+
+      expect(boards.readUrl(value, communityBase)).toBeUndefined()
     })
 
     it('should return undefined for a value its check refuses under a base', () => {
