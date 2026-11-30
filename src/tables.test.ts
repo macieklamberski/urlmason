@@ -5743,6 +5743,26 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should read a run of slashes inside a base given deeper than eight segments', () => {
+      const value = 'https://example.com/a/b/c/d//e/f/g/h/i/release-news?format=feed&type=rss'
+      const expected: ReadValues<typeof pages> = {
+        scheme: 'https',
+        host: 'example.com',
+        base: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'],
+        page: 'release-news',
+      }
+      const match = pages.readUrl(value, { base: 'a/b/c/d/e/f/g/h/i' })
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes inside a base given deeper than eight segments as lenient', () => {
+      const value = 'https://example.com/a/b/c/d//e/f/g/h/i/release-news?format=feed&type=rss'
+      const match = pages.readUrl(value, { base: 'a/b/c/d/e/f/g/h/i' })
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
     it('should read a run of slashes as lenient', () => {
       const value = 'https://example.com/news//world'
       const match = tags.readUrl(value)
