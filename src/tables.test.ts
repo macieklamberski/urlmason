@@ -1479,6 +1479,20 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should not mark a name the URL gives twice with one value as exact', () => {
+      const value = 'https://example.com/team?id=51333&id=51333'
+      const match = teams.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should write a name the URL gives twice with one value once in the main URL', () => {
+      const value = 'https://example.com/team?id=51333&id=51333'
+      const expected = 'https://example.com/team?id=51333'
+
+      expect(teams.getMainUrl(value)).toBe(expected)
+    })
+
     it('should return undefined for a name the URL gives two values', () => {
       const value = 'https://example.com/team?id=51333&id=51334'
 
@@ -6526,6 +6540,29 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should not mark a doubled slash in front of fixed text as exact', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }])
+      const value = 'https://example.com//feed/12'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should write a doubled slash in front of fixed text as one slash in the main URL', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }])
+      const value = 'https://example.com//feed/12'
+      const expected = 'https://example.com/feed/12'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return undefined for a doubled slash in front of fixed text in another case', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }])
+      const value = 'https://example.com//Feed/12'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should return undefined for a doubled slash in front of a value', () => {
       const table = defineTable([{ key: 'item', main: 'https://example.com/{id}' }])
       const value = 'https://example.com//12'
@@ -6545,6 +6582,70 @@ describe('defineTable', () => {
       const value = 'https://example.com//12'
 
       expect(table.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
+  })
+
+  describe('with fixed text written with an escape', () => {
+    const escapedFixed = defineTable([
+      {
+        key: 'posts',
+        main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+        aliases: ['https://example.com/rss?q=by:{user}'],
+      },
+      {
+        key: 'files',
+        main: 'https://example.com/files/{project}/rss',
+        aliases: ['https://example.com/files/{project}/rss?path=/'],
+      },
+      { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+    ])
+
+    it('should not mark fixed text of a query value written with an escape as exact', () => {
+      const value = 'https://example.com/rss?q=by%3Aalice'
+      const match = escapedFixed.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should write fixed text of an alias query value as the main URL writes it', () => {
+      const value = 'https://example.com/rss?q=by%3Aalice'
+      const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write fixed text of a main URL query value as its template writes it', () => {
+      const value = 'https://example.com/rss?type=post&q=by%3Aalice%20sort%3Atime'
+      const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a fixed value of an alias as the main URL writes it', () => {
+      const value = 'https://example.com/files/app/rss?path=%2F'
+      const expected = 'https://example.com/files/app/rss'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write fixed text of a path as its template writes it', () => {
+      const value = 'https://example.com/topic%3A12/feed'
+      const expected = 'https://example.com/topic:12/feed'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a plus sign in a query value as a space in the main URL', () => {
+      const value = 'https://example.com/rss?q=by%3Aalice+bob'
+      const expected = 'https://example.com/rss?type=post&q=by:alice%20bob%20sort:time'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return undefined for fixed text written with an escape in another case', () => {
+      const value = 'https://example.com/rss?q=BY%3Aalice'
+
+      expect(escapedFixed.readUrl(value)).toBeUndefined()
     })
   })
 
