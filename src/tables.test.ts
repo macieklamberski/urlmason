@@ -2909,16 +2909,30 @@ describe('defineTable', () => {
       { key: 'search', main: 'https://example.com/search?q={query}' },
     ])
 
-    it('should write an escaped path value as the characters it stands for', () => {
-      const value = { title: 'Hello%21' }
-      const expected = 'https://example.com/notes/Hello!'
+    it('should write an escaped unreserved path value as the characters it stands for', () => {
+      const value = { title: '%7Ealice' }
+      const expected = 'https://example.com/notes/~alice'
 
       expect(notes.buildUrl('note', value)).toBe(expected)
     })
 
-    it('should write an escaped query value as the characters it stands for', () => {
+    it('should keep an escaped reserved character in a path value as an escape', () => {
+      const value = { title: 'c%2B%2B' }
+      const expected = 'https://example.com/notes/c%2B%2B'
+
+      expect(notes.buildUrl('note', value)).toBe(expected)
+    })
+
+    it('should keep an escaped sub-delimiter in a path value as an escape', () => {
+      const value = { title: 'Hello%21' }
+      const expected = 'https://example.com/notes/Hello%21'
+
+      expect(notes.buildUrl('note', value)).toBe(expected)
+    })
+
+    it('should keep an escaped reserved character in a query value as an escape', () => {
       const value = { query: 'a%2Cb' }
-      const expected = 'https://example.com/search?q=a,b'
+      const expected = 'https://example.com/search?q=a%2Cb'
 
       expect(notes.buildUrl('search', value)).toBe(expected)
     })
@@ -7360,9 +7374,29 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write fixed text of a path as its template writes it', () => {
-      const value = 'https://example.com/topic%3A12/feed'
+    it('should write fixed text of a path with an escaped unreserved character as its template writes it', () => {
+      const value = 'https://example.com/%74opic:12/feed'
       const expected = 'https://example.com/topic:12/feed'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return no main URL for fixed text of a path with an escaped reserved character', () => {
+      const value = 'https://example.com/topic%3A12/feed'
+
+      expect(escapedFixed.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should read fixed text of a path with an escaped reserved character as not exact', () => {
+      const value = 'https://example.com/topic%3A12/feed'
+      const match = escapedFixed.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should keep an escaped reserved character of a path value in the main URL of a loose read', () => {
+      const value = 'https://example.com/files/c%2B%2B/rss?path=%2F'
+      const expected = 'https://example.com/files/c%2B%2B/rss'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })

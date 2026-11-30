@@ -327,7 +327,7 @@ Values side by side can be split in many ways, and the limit keeps a crafted URL
 
 Builds come in two spellings, picked per call with `{ encoding }`:
 
-- **`pretty`, the default,** decodes a value's valid escapes, then writes every character the part allows, so `Ann Lee!` builds `/@Ann%20Lee!/feed`. An escape that decodes to no character, as `%E0%A4` of a cut-off `अ`, stays as written, so a URL read and built again is the URL it was.
+- **`pretty`, the default,** decodes a value's escapes of unreserved and non-ASCII characters, then writes every character the part allows, so `Ann Lee!` builds `/@Ann%20Lee!/feed`. An escape of any other character stays, in uppercase hex, since RFC 3986 makes `c%2B%2B` and `c++` two paths and a server can read them as two. So does an escape that decodes to no character, as `%E0%A4` of a cut-off `अ`.
 - **`strict`** writes a value as RFC 6570 does, encoding everything outside the unreserved characters, so the same value builds `/@Ann%20Lee%21/feed`.
 
 <details>
@@ -476,7 +476,7 @@ Returns the row a URL is and its values, or `undefined`. A value reads decoded, 
 <details>
 <summary>When a read is exact</summary>
 
-A platform can answer any other spelling with another feed. A URL on `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}`, or a parameter given twice with one value. Its main URL writes the template's spelling, its values as a pretty build writes them.
+A platform can answer any other spelling with another feed. A URL on `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}` or `/%74opic` for `/topic`, or a parameter given twice with one value. Its main URL writes the template's spelling and keeps each value as the URL spelled it, so `/c%2B%2B` stays `/c%2B%2B`. In a path, fixed text with an escaped reserved character, such as `topic%3A12` for `topic:{id}`, reads but gets no main URL, since RFC 3986 makes those two paths.
 
 </details>
 

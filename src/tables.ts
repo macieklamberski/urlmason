@@ -1401,7 +1401,7 @@ const compileRowTemplate = ({
             return pair
           }
 
-          const value = compiled.encodeValue(pair.rawValue.replaceAll('+', '%20'), 'query')
+          const value = compiled.encodeValue(pair.rawValue.replaceAll('+', '%20'), 'query', true)
 
           return toPair(`${pair.rawName}=${value}`)
         })
