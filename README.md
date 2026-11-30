@@ -364,7 +364,7 @@ RFC 6570 defines how a template builds a URL. Reading one back is urlmason's own
 
 An empty value builds no URL in a host label, a path segment, a fixed query value, a flag or a `{+x}`, and neither does a list with no item, so a missing value never builds a URL that names nothing. A list leaves its empty items out, so `['a', '', 'b']` builds `/a/b` in `{/p*}` and `a,b` in `{p}`, and a string given to a list is read as segments joined by `/`.
 
-An empty path segment is never read as a value. A doubled slash at the start of a path reads as one in front of fixed text, so `example.com//feed/12` reads as `/feed/{id}`, and reads nothing in front of a value, so `example.com//12` reads no `/{id}`. A `{+x}` keeps an empty segment as written, and a base or a list never holds one.
+An empty path segment is never read as a value. A URL reads only the slashes its template writes, so `example.com//feed/12` reads no `/feed/{id}` and `example.com//12` no `/{id}`, while `https://example.net/{/tags*}` reads the `//news` it builds. The `slashRun` mark reads a run of slashes as one. A `{+x}` keeps an empty segment as written, and a base or a list never holds one.
 
 </details>
 
@@ -425,6 +425,7 @@ const table = defineTable(rows, {
     ampersandEntity: true,
     pipeEscape: true,
     tenantWww: true,
+    slashRun: true,
   },
   // A rewrite keeps no query parameter the row does not name.
   isQueryKept: false,
@@ -451,13 +452,14 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, which changes how [a strict build writes `|`](#reserved-values-and-lists-in-front-of-them).
 - `tenantWww` reads `www` in front of a tenant label as that tenant, so `www.alice.example.com` reads as `alice.example.com` and the main URL drops `www`. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant. Without it, `www.alice.example.com` reads only on a row that takes it as a whole host.
+- `slashRun` reads one or more slashes for each slash a template writes in its path, at its start, between segments and between the items of a list, so `//feed/12` and `/feed//12` read as `/feed/{id}` and the main URL writes `/feed/12`. A template that writes `//` itself, as `https://example.net/{/tags*}`, reads `//news` as exact and `/news` and `///news` as lenient, and a `{+x}` keeps a run in its value as written. Without it, a URL reads only the slashes its template writes, so `example.com//feed` reads no `/feed`.
 
 <details>
 <summary>How lenient marks combine</summary>
 
-`trailingSlash` and `pipeEscape` also go on one row, and a row's mark wins over the table's, so `{ trailingSlash: false }` turns it off there. A mark that changes nothing, as `valueCase` on a value already in lowercase, leaves the read exact.
+`trailingSlash`, `pipeEscape` and `slashRun` also go on one row, and a row's mark wins over the table's, so `{ trailingSlash: false }` turns it off there. A row's `slashRun` covers only the path its template writes, so a run inside a base reads under the table's mark, as `/en//announcements` for the base `['en', 'announcements']`. A mark that changes nothing, as `valueCase` on a value already in lowercase, leaves the read exact.
 
-Under `trailingSlash`, a row reads the other slash in its turn, so `/feed/rss/` reads `/feed/rss` before a later `/feed{/path*}` does. Only a template of its shape that writes the URL's slash goes ahead of it, as `/p{id}/` does for `/p1/` behind `/p{id}`.
+Under `trailingSlash` and `slashRun` together, a run of slashes at the end of a path reads as the template's trailing slash or none, so `/feed//` reads as `/feed` and `getMainUrl` writes `/feed`. Under `trailingSlash`, a row reads the other slash in its turn, so `/feed/rss/` reads `/feed/rss` before a later `/feed{/path*}` does. Only a template of its shape that writes the URL's slash goes ahead of it, as `/p{id}/` does for `/p1/` behind `/p{id}`.
 
 A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`.
 
@@ -474,7 +476,7 @@ Returns the row a URL is and its values, or `undefined`. A value reads decoded, 
 <details>
 <summary>When a read is exact</summary>
 
-A platform can answer any other spelling with another feed. A URL on `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with a doubled slash in front of the path, fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}`, or a parameter given twice with one value. Its main URL writes the template's spelling, its values as a pretty build writes them.
+A platform can answer any other spelling with another feed. A URL on `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}`, or a parameter given twice with one value. Its main URL writes the template's spelling, its values as a pretty build writes them.
 
 </details>
 

@@ -19,6 +19,9 @@ export type UrlLenient = {
   // `www` in front of a tenant label read as that tenant, as `www.alice.example.com` for
   // `alice.example.com`. The main URL writes the host without `www`.
   tenantWww?: boolean | undefined
+  // One or more slashes read for each slash the path writes, as `/a//b` for `/a/b`. Without it a
+  // URL reads only the slashes the template writes. The main URL writes the template's slashes.
+  slashRun?: boolean | undefined
 }
 
 export type UrlRow<Key extends string = string> = {
@@ -39,9 +42,9 @@ export type UrlRow<Key extends string = string> = {
   // also gets every value the row read or is built from, as `(date, { host }) => …`. A check left
   // undefined is no check.
   checks?: Record<string, UrlRowCheck | undefined> | undefined
-  // The row's trailing slash and pipe escape marks over the table's, so
+  // The row's trailing slash, pipe escape and slash run marks over the table's, so
   // `{ trailingSlash: false }` turns it off.
-  lenient?: Pick<UrlLenient, 'trailingSlash' | 'pipeEscape'> | undefined
+  lenient?: Pick<UrlLenient, 'trailingSlash' | 'pipeEscape' | 'slashRun'> | undefined
 }
 
 // Names and their values, as `{ lang: 'en' }`. A slot of one value builds it as `lang,en`, a list

@@ -5589,6 +5589,483 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with the slash run mark', () => {
+    const pages = defineTable(
+      [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+      { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+    )
+    const plainPages = defineTable(
+      [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+      { hosts: { exact: ['example.com'] } },
+    )
+    const tags = defineTable([{ key: 'tags', main: 'https://example.com{/tags*}' }], {
+      lenient: { slashRun: true },
+    })
+    const items = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }], {
+      lenient: { slashRun: true },
+    })
+
+    it('should read a run of slashes inside a list as one slash', () => {
+      const value = 'https://example.com/news//world'
+      const expected: ReadValues<typeof tags> = { tags: ['news', 'world'] }
+      const match = tags.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes in front of a list as one slash', () => {
+      const value = 'https://example.com//news/world'
+      const expected: ReadValues<typeof tags> = { tags: ['news', 'world'] }
+      const match = tags.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes inside a list in front of a reserved value', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'proxy',
+            main: 'https://example.com/proxy{/options*}/{+source}',
+            checks: { source: sourceRegex },
+          },
+        ],
+        { lenient: { slashRun: true } },
+      )
+      const value = 'https://example.com/proxy/a//b/https://example.org/c'
+      const expected: ReadValues<typeof table> = {
+        options: ['a', 'b'],
+        source: 'https://example.org/c',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes in front of fixed text as one slash', () => {
+      const value = 'https://example.com//feed/12'
+      const expected: ReadValues<typeof items> = { id: '12' }
+      const match = items.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes between fixed text and a value as one slash', () => {
+      const value = 'https://example.com/feed///12'
+      const expected: ReadValues<typeof items> = { id: '12' }
+      const match = items.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes in front of a value behind an empty base', () => {
+      const value = 'https://example.com//release-news?format=feed&type=rss'
+      const expected: ReadValues<typeof pages> = {
+        scheme: 'https',
+        host: 'example.com',
+        page: 'release-news',
+      }
+      const match = pages.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes as a trailing slash the template writes', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed/' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/feed//'
+      const expected = 'feed'
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    })
+
+    it('should keep a run of slashes inside a reserved value', () => {
+      const table = defineTable([{ key: 'proxy', main: 'https://example.com/proxy/{+url}' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/proxy/https://example.org//a'
+      const expected: ReadValues<typeof table> = { url: 'https://example.org//a' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes behind a base on any host', () => {
+      const value = 'https://example.com/announcements//release-news?format=feed&type=rss'
+      const expected: ReadValues<typeof pages> = {
+        scheme: 'https',
+        host: 'example.com',
+        base: ['announcements'],
+        page: 'release-news',
+      }
+      const match = pages.readUrl(value, anyHostOptions)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes in front of a path on any host', () => {
+      const value = 'https://example.com//release-news?format=feed&type=rss'
+      const expected: ReadValues<typeof pages> = {
+        scheme: 'https',
+        host: 'example.com',
+        page: 'release-news',
+      }
+      const match = pages.readUrl(value, anyHostOptions)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes inside a base on any host', () => {
+      const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
+      const expected: ReadValues<typeof pages> = {
+        scheme: 'https',
+        host: 'example.com',
+        base: ['en', 'announcements'],
+        page: 'release-news',
+      }
+      const match = pages.readUrl(value, anyHostOptions)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes inside a base given', () => {
+      const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
+      const expected: ReadValues<typeof pages> = {
+        scheme: 'https',
+        host: 'example.com',
+        base: ['en', 'announcements'],
+        page: 'release-news',
+      }
+      const match = pages.readUrl(value, { base: 'en/announcements' })
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes as lenient', () => {
+      const value = 'https://example.com/news//world'
+      const match = tags.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should not read a run of slashes as exact', () => {
+      const value = 'https://example.com/news//world'
+      const match = tags.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should not read a run of slashes in front of fixed text as exact', () => {
+      const value = 'https://example.com//feed/12'
+      const match = items.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should read a run of slashes inside a base on any host as lenient', () => {
+      const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
+      const match = pages.readUrl(value, anyHostOptions)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should read one slash between list items as exact', () => {
+      const value = 'https://example.com/news/world'
+      const match = tags.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should write a main URL with one slash for a run inside a list', () => {
+      const value = 'https://example.com/news//world'
+      const expected = 'https://example.com/news/world'
+
+      expect(tags.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a main URL with one slash for a run in front of fixed text', () => {
+      const value = 'https://example.com//feed/12'
+      const expected = 'https://example.com/feed/12'
+
+      expect(items.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a main URL with one slash for a run in front of a value', () => {
+      const value = 'https://example.com//release-news?format=feed&type=rss'
+      const expected = 'https://example.com/release-news?format=feed&type=rss'
+
+      expect(pages.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build one slash between list items', () => {
+      const value = { tags: ['news', 'world'] }
+      const expected = 'https://example.com/news/world'
+
+      expect(tags.buildUrl('tags', value)).toBe(expected)
+    })
+
+    it('should read a fixed doubled slash as exact', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com//{id}' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com//12'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read 200 kB of slashes inside a list within a second', () => {
+      const value = `https://example.com/a${'/'.repeat(200000)}b`
+
+      expect(timeRun(() => tags.readUrl(value))).toBeLessThan(1000)
+    })
+
+    it('should read 200 kB of slashes on any host within a second', () => {
+      const value = `https://example.com/a${'/'.repeat(200000)}b?format=feed&type=rss`
+
+      expect(timeRun(() => pages.readUrl(value, anyHostOptions))).toBeLessThan(1000)
+    })
+
+    describe('with the trailing slash mark too', () => {
+      const bothMarks = {
+        slashRun: true,
+        trailingSlash: true,
+      }
+      const feeds = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
+        lenient: bothMarks,
+      })
+      const slashedFeeds = defineTable([{ key: 'feed', main: 'https://example.com/feed/' }], {
+        lenient: bothMarks,
+      })
+
+      it('should read a run of slashes where the template writes no trailing slash', () => {
+        const value = 'https://example.com/feed//'
+        const expected = 'feed'
+        const match = feeds.readUrl(value)
+
+        expect(match?.key).toBe(expected)
+      })
+
+      it('should read a run of slashes where the template writes no trailing slash as lenient', () => {
+        const value = 'https://example.com/feed//'
+        const match = feeds.readUrl(value)
+
+        expect(match?.isLenientMatch).toBe(true)
+      })
+
+      it('should not read a run of slashes where the template writes no trailing slash as exact', () => {
+        const value = 'https://example.com/feed//'
+        const match = feeds.readUrl(value)
+
+        expect(match?.isExactMatch).toBe(false)
+      })
+
+      it('should write a main URL without a trailing slash for a run of three slashes', () => {
+        const value = 'https://example.com/feed///'
+        const expected = 'https://example.com/feed'
+
+        expect(feeds.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write a main URL with the trailing slash for a run of three slashes', () => {
+        const value = 'https://example.com/feed///'
+        const expected = 'https://example.com/feed/'
+
+        expect(slashedFeeds.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should return undefined for a run of slashes under the slash run mark alone', () => {
+        const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
+          lenient: { slashRun: true },
+        })
+        const value = 'https://example.com/feed//'
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should return undefined for a run of slashes under the trailing slash mark alone', () => {
+        const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
+          lenient: { trailingSlash: true },
+        })
+        const value = 'https://example.com/feed//'
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should return undefined for a run of slashes as a trailing slash under the trailing slash mark alone', () => {
+        const table = defineTable([{ key: 'feed', main: 'https://example.com/feed/' }], {
+          lenient: { trailingSlash: true },
+        })
+        const value = 'https://example.com/feed//'
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+    })
+
+    describe('on a row that turns the mark off', () => {
+      const offRows = defineTable(
+        [
+          {
+            key: 'page',
+            main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss',
+            lenient: { slashRun: false },
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+      )
+
+      it('should return undefined for a run of slashes in front of a value', () => {
+        const value = 'https://example.com//release-news?format=feed&type=rss'
+
+        expect(offRows.readUrl(value)).toBeUndefined()
+      })
+
+      it('should read a run of slashes inside a base on any host', () => {
+        const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
+        const expected: ReadValues<typeof offRows> = {
+          scheme: 'https',
+          host: 'example.com',
+          base: ['en', 'announcements'],
+          page: 'release-news',
+        }
+        const match = offRows.readUrl(value, anyHostOptions)
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should read a run of slashes inside a base given', () => {
+        const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
+        const expected: ReadValues<typeof offRows> = {
+          scheme: 'https',
+          host: 'example.com',
+          base: ['en', 'announcements'],
+          page: 'release-news',
+        }
+        const match = offRows.readUrl(value, { base: 'en/announcements' })
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should read a run of slashes inside a base as lenient', () => {
+        const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
+        const match = offRows.readUrl(value, anyHostOptions)
+
+        expect(match?.isLenientMatch).toBe(true)
+      })
+
+      it('should return undefined for a run of slashes behind a base on any host', () => {
+        const value = 'https://example.com/en//release-news?format=feed&type=rss'
+
+        expect(offRows.readUrl(value, anyHostOptions)).toBeUndefined()
+      })
+    })
+
+    describe('on a template that writes a doubled slash in front of a list', () => {
+      const leadingTags = defineTable([{ key: 'tags', main: 'https://example.net/{/tags*}' }], {
+        lenient: { slashRun: true },
+      })
+
+      it('should build a list behind the first slash', () => {
+        const value = { tags: ['news'] }
+        const expected = 'https://example.net//news'
+
+        expect(leadingTags.buildUrl('tags', value)).toBe(expected)
+      })
+
+      it('should read a list behind the first slash as built', () => {
+        const value = 'https://example.net//news'
+        const expected: ReadValues<typeof leadingTags> = { tags: ['news'] }
+        const match = leadingTags.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should read a list behind the first slash as exact', () => {
+        const value = 'https://example.net//news'
+        const match = leadingTags.readUrl(value)
+
+        expect(match?.isExactMatch).toBe(true)
+      })
+
+      it('should read a list behind three slashes', () => {
+        const value = 'https://example.net///news'
+        const expected: ReadValues<typeof leadingTags> = { tags: ['news'] }
+        const match = leadingTags.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should not read a list behind three slashes as exact', () => {
+        const value = 'https://example.net///news'
+        const match = leadingTags.readUrl(value)
+
+        expect(match?.isExactMatch).toBe(false)
+      })
+
+      it('should read a list behind one slash', () => {
+        const value = 'https://example.net/news'
+        const expected: ReadValues<typeof leadingTags> = { tags: ['news'] }
+        const match = leadingTags.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should not read a list behind one slash as exact', () => {
+        const value = 'https://example.net/news'
+        const match = leadingTags.readUrl(value)
+
+        expect(match?.isExactMatch).toBe(false)
+      })
+
+      it('should write a main URL with the doubled slash for a list behind three slashes', () => {
+        const value = 'https://example.net///news'
+        const expected = 'https://example.net//news'
+
+        expect(leadingTags.getMainUrl(value)).toBe(expected)
+      })
+    })
+
+    describe('without the mark', () => {
+      it('should return undefined for a doubled slash in front of fixed text', () => {
+        const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }])
+        const value = 'https://example.com//feed'
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should return undefined for a run of slashes inside a list', () => {
+        const table = defineTable([{ key: 'tags', main: 'https://example.com{/tags*}' }])
+        const value = 'https://example.com/news//world'
+
+        expect(table.readUrl(value)).toBeUndefined()
+      })
+
+      it('should read a doubled slash its template builds', () => {
+        const table = defineTable([{ key: 'tags', main: 'https://example.net/{/tags*}' }])
+        const value = { tags: ['news'] }
+        const expected: ReadValues<typeof table> = { tags: ['news'] }
+        const url = table.buildUrl('tags', value) ?? ''
+        const match = table.readUrl(url)
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should return undefined for a run of slashes in front of a value', () => {
+        const value = 'https://example.com//release-news?format=feed&type=rss'
+
+        expect(plainPages.readUrl(value)).toBeUndefined()
+      })
+
+      it('should return undefined for a run of slashes behind a base on any host', () => {
+        const value = 'https://example.com/announcements//release-news?format=feed&type=rss'
+
+        expect(plainPages.readUrl(value, anyHostOptions)).toBeUndefined()
+      })
+    })
+  })
+
   describe('with kept parameters', () => {
     it('should keep a listed parameter and drop any other on an alias', () => {
       const value = 'https://example.com/posts.xml?v=2&max-results=5&utm_source=feed'
@@ -6784,29 +7261,11 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a doubled slash in front of fixed text that writes one slash', () => {
+    it('should return undefined for a doubled slash in front of fixed text and a value', () => {
       const table = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }])
       const value = 'https://example.com//feed/12'
-      const expected: ReadValues<typeof table> = { id: '12' }
-      const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
-    })
-
-    it('should not mark a doubled slash in front of fixed text as exact', () => {
-      const table = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }])
-      const value = 'https://example.com//feed/12'
-      const match = table.readUrl(value)
-
-      expect(match?.isExactMatch).toBe(false)
-    })
-
-    it('should write a doubled slash in front of fixed text as one slash in the main URL', () => {
-      const table = defineTable([{ key: 'item', main: 'https://example.com/feed/{id}' }])
-      const value = 'https://example.com//feed/12'
-      const expected = 'https://example.com/feed/12'
-
-      expect(table.getMainUrl(value)).toBe(expected)
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a doubled slash in front of fixed text in another case', () => {
@@ -8930,16 +9389,10 @@ describe('defineTable', () => {
       expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
 
-    it('should read a doubled slash behind the base in front of fixed text', () => {
+    it('should return undefined for a doubled slash behind the base in front of fixed text', () => {
       const value = 'https://example.org/community//explore'
-      const expected: ReadValues<typeof boards> = {
-        scheme: 'https',
-        host: 'example.org',
-        base: ['community'],
-      }
-      const match = boards.readUrl(value, anyHostOptions)
 
-      expect(match?.values).toEqual(expected)
+      expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
 
     it('should keep the scheme and host of a URL while a check reads another table', () => {

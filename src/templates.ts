@@ -206,6 +206,9 @@ export type CompiledTemplate = {
   // read as `tail`, and the path as the template writes it, for a URL read in its own spelling.
   readPathSource: string
   rawPathSource: string
+  // The path as written with a run of slashes for each slash, under the slash run mark, else the
+  // path as written.
+  rawRunPathSource: string
   // Every placeholder is captured as `p{index}`, so a match is read back to its values.
   captureIn: CaptureIn
   getCaptured: (group: string) => Captured
@@ -252,6 +255,9 @@ type RegexSourceOptions = {
   patterns?: Record<string, string>
   // The values that take the least text, so the one behind takes all that is left.
   shortNames?: Array<string>
+  // Whether each run of slashes the text writes takes one or more slashes, under the slash run
+  // mark.
+  isSlashRun?: boolean
 }
 
 type CompileOptions = {
@@ -263,6 +269,9 @@ type CompileOptions = {
   lenient?: Pick<UrlLenient, 'semicolonSeparator' | 'ampersandEntity' | 'valueCase'>
   // Whether the checks pass a value a flag's name holds, beside the values read so far.
   isFlagValueChecked?: FlagValueCheck
+  // Whether the slash run mark covers the template, so a decoded read takes a run of slashes for
+  // each slash of the path.
+  isSlashRun?: boolean
 }
 
 // A list holds the slash in front of it, `{/name*}`, which the name leaves out.
@@ -293,6 +302,7 @@ const hashRegex = /#/
 const placeholderTextRegex = /(\{\/?\w+\*?\})/
 const strayPercentRegex = /%(?![0-9a-f]{2})/gi
 const wholePlaceholderRegex = /^\{(\w+)\}$/
+const slashRunRegex = /\/+/
 
 // The characters that end a host in a URL.
 const hostDelimiterRegex = /[/?#@\\]/
@@ -310,10 +320,12 @@ export const openTailSuffix = '{/tail*}'
 const emptyListNames = ['base*', `${openTailName}*`]
 const captureGroupPrefix = 'p'
 const multiSegmentCapture = '[^/]+(?:/[^/]+)*'
+const runMultiSegmentCapture = '[^/]+(?:/+[^/]+)*'
 // A reserved value takes the least text that lets the rest of the template read.
 const reservedCapture = '[^]+?'
 // A list in front of a reserved value takes the fewest segments, the first split to try.
 const shortMultiSegmentCapture = '[^/]+(?:/[^/]+)*?'
+const shortRunMultiSegmentCapture = '[^/]+(?:/+[^/]+)*?'
 // Two values side by side make a pattern retry every split of the text they share, so a part of a
 // URL holding two or more is read only up to this length. No real path segment comes near it.
 export const sharedPartMaxLength = 1000
@@ -334,7 +346,7 @@ export const toValueParts = (parsed: ParsedTemplate): Array<string> => {
 
 // A path or a fragment with a segment of several values that lacks the fixed text ending it is
 // refused before any split of that segment is tried.
-const toEndingGuard = (text: string, mapLiteral: MapText): string => {
+const toEndingGuard = (text: string, mapLiteral: MapText, isSlashRun = false): string => {
   const hasSharedSegment = splitPath(text).some((segment) => {
     return [...segment.matchAll(placeholderRegex)].length > 1
   })
@@ -344,7 +356,12 @@ const toEndingGuard = (text: string, mapLiteral: MapText): string => {
     return ''
   }
 
-  return `(?=[^]*${escapeRegex(ending)}$)`
+  return `(?=[^]*${toRunSource(ending, escapeRegex, isSlashRun)}$)`
+}
+
+// Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.
+const toRunSource = (text: string, toSource: MapText, isSlashRun: boolean): string => {
+  return isSlashRun ? text.split(slashRunRegex).map(toSource).join('/+') : toSource(text)
 }
 
 // A text split at its placeholders holds one between each two pieces of fixed text.
@@ -678,7 +695,11 @@ export const toRegexSource = ({
   mapLiteral = (literal) => literal,
   patterns = {},
   shortNames = [],
+  isSlashRun = false,
 }: RegexSourceOptions): string => {
+  const toLiteral = (literal: string): string => {
+    return toRunSource(literal, toLiteralSource, isSlashRun)
+  }
   const pieces = text
     .split(placeholderRegex)
     .map((piece, index) => (index % 2 === 1 ? piece : mapLiteral(piece)))
@@ -694,9 +715,10 @@ export const toRegexSource = ({
 
   // A segment of several values is read once, in a lookahead, so a failing part behind it retries
   // none of its splits. A slash count keeps a pattern that takes a slash inside the segment, so a
-  // segment holding or behind a list or a reserved value, where the count is unknown, stays open.
+  // segment holding or behind a list or a reserved value, where the count is unknown, stays open,
+  // and so does every segment under the slash run mark.
   let isSegmentOpen = false
-  let isCountKnown = true
+  let isCountKnown = !isSlashRun
   let slashCount = 0
   let openCount = 0
   const closeSegment = (): string => {
@@ -719,9 +741,7 @@ export const toRegexSource = ({
       if (index % 2 === 0) {
         const firstSlash = piece.indexOf('/')
         const isClosing = isSegmentOpen && firstSlash !== -1
-        const closing = isClosing
-          ? `${toLiteralSource(piece.slice(0, firstSlash))}${closeSegment()}`
-          : ''
+        const closing = isClosing ? `${toLiteral(piece.slice(0, firstSlash))}${closeSegment()}` : ''
         const rest = isClosing ? piece.slice(firstSlash) : piece
         const slash = rest.lastIndexOf('/')
 
@@ -733,11 +753,11 @@ export const toRegexSource = ({
           (slash === -1 && index > 0) ||
           countSegmentValues(index) < 2
         ) {
-          return `${closing}${toLiteralSource(rest)}`
+          return `${closing}${toLiteral(rest)}`
         }
 
-        const head = toLiteralSource(rest.slice(0, slash + 1))
-        const tail = toLiteralSource(rest.slice(slash + 1))
+        const head = toLiteral(rest.slice(0, slash + 1))
+        const tail = toLiteral(rest.slice(slash + 1))
         const guard = toLengthGuard(capture.segmentMaxLength, '/')
 
         isSegmentOpen = isCountKnown && !hasCapture(index)
@@ -767,12 +787,16 @@ export const toRegexSource = ({
         pattern === undefined ? undefined : capture.unit,
       )
 
-      // A list holds the slash in front of it, so a list that may be empty leaves out both.
+      // A list holds the slash in front of it, so a list that may be empty leaves out both. Under
+      // the slash run mark the slash joins a slash the text in front ends in, as `/{/tags*}`.
       if (!isMultiSegment(piece)) {
         return captureSource
       }
 
-      return isEmptyList(piece) ? `(?:/${captureSource})?` : `/${captureSource}`
+      const isJoined = isSlashRun && pieces[index - 1].endsWith('/')
+      const slash = isJoined ? '' : toLiteral('/')
+
+      return isEmptyList(piece) ? `(?:${slash}${captureSource})?` : `${slash}${captureSource}`
     })
     .join('')
 
@@ -979,6 +1003,7 @@ export const compileTemplate = ({
   writtenSplitPatterns = splitPatterns,
   lenient = {},
   isFlagValueChecked = () => true,
+  isSlashRun = false,
 }: CompileOptions): CompiledTemplate => {
   const { scheme, host, path, isOpen, names, reservedNames, restName } = parsed
   const captured: Array<Captured> = []
@@ -1178,16 +1203,19 @@ export const compileTemplate = ({
       .sort((left, right) => places[left] - places[right])
       .map((index) => pairs[index])
   }
-  const multiSegmentCaptures = Object.fromEntries(
-    names.filter(isMultiSegment).map((name) => [name, multiSegmentCapture]),
-  )
-  const splitCaptures = parsed.listSplit
-    ? { [`${parsed.listSplit.list}*`]: shortMultiSegmentCapture }
-    : {}
-  const pathCaptures = {
-    ...multiSegmentCaptures,
-    ...splitCaptures,
-    ...Object.fromEntries(reservedNames.map((name) => [name, reservedCapture])),
+  // A list under the slash run mark takes a run of slashes between its segments.
+  const toPathCaptures = (isRun: boolean): Record<string, string> => {
+    const listCapture = isRun ? runMultiSegmentCapture : multiSegmentCapture
+    const shortListCapture = isRun ? shortRunMultiSegmentCapture : shortMultiSegmentCapture
+    const splitCaptures = parsed.listSplit
+      ? { [`${parsed.listSplit.list}*`]: shortListCapture }
+      : {}
+
+    return {
+      ...Object.fromEntries(names.filter(isMultiSegment).map((name) => [name, listCapture])),
+      ...splitCaptures,
+      ...Object.fromEntries(reservedNames.map((name) => [name, reservedCapture])),
+    }
   }
   // Two lists share the whole path, as two reserved values do, or one with a value behind it.
   const isSharedPath =
@@ -1199,35 +1227,46 @@ export const compileTemplate = ({
     text: path.replace(trailingSlashRegex, ''),
     wrapCapture: captureIn('path'),
     capture: pathCapture,
-    captures: pathCaptures,
+    captures: toPathCaptures(isSlashRun),
     mapLiteral: decodePath,
     patterns: splitPatterns,
     shortNames: reservedNames,
+    isSlashRun,
   })
-  // A template with no path is a site, which a URL names with or without the slash of its root.
-  const rawPathSource = path
-    ? toRegexSource({
-        text: path,
-        wrapCapture: captureIn('path'),
-        capture: writtenPathCapture,
-        captures: pathCaptures,
-        mapLiteral: (literal) => encodeLiteral(literal, 'path'),
-        patterns: writtenSplitPatterns,
-        shortNames: reservedNames,
-      })
-    : '/?'
   const isOpenEnded = isOpen || restName !== undefined
+  const encodePathLiteral: MapText = (literal) => encodeLiteral(literal, 'path')
+  // A template with no path is a site, which a URL names with or without the slash of its root.
+  const toRawPathSource = (isRun: boolean): string => {
+    if (!path) {
+      return '/?'
+    }
+
+    const source = toRegexSource({
+      text: path,
+      wrapCapture: captureIn('path'),
+      capture: writtenPathCapture,
+      captures: toPathCaptures(isRun),
+      mapLiteral: encodePathLiteral,
+      patterns: writtenSplitPatterns,
+      shortNames: reservedNames,
+      isSlashRun: isRun,
+    })
+    const endingGuard = isOpenEnded ? '' : toEndingGuard(path, encodePathLiteral, isRun)
+
+    return `${endingGuard}${rawPathGuard}${source}`
+  }
+  const rawPathSource = toRawPathSource(false)
   const readEndingGuard = isOpenEnded
     ? ''
-    : toEndingGuard(path.replace(trailingSlashRegex, ''), decodePath)
-  const rawEndingGuard = isOpenEnded
-    ? ''
-    : toEndingGuard(path, (literal) => encodeLiteral(literal, 'path'))
+    : toEndingGuard(path.replace(trailingSlashRegex, ''), decodePath, isSlashRun)
+  // The decoded path leaves out one trailing slash, so the rest of a run is read in front of it.
+  // Whether the URL may end in a slash at all is the trailing slash check's to say.
+  const runSlashSource = isSlashRun && path && !isOpenEnded ? '/*' : ''
   // An open tail is every segment behind the path, an empty one included, as pages link them. A
   // decoded line break is part of it, which `.` leaves out.
   const readPathSource = isOpen
     ? `${pathGuard}${pathSource}(?:/${captureIn('path')(`${openTailName}*`, '[^]*')})?`
-    : `${readEndingGuard}${pathGuard}${pathSource}`
+    : `${readEndingGuard}${pathGuard}${pathSource}${runSlashSource}`
 
   const { fragment, fragmentReservedNames } = parsed
   const fragmentCaptures = Object.fromEntries(
@@ -1688,7 +1727,8 @@ export const compileTemplate = ({
     params,
     nameFlags,
     readPathSource,
-    rawPathSource: `${rawEndingGuard}${rawPathGuard}${rawPathSource}`,
+    rawPathSource,
+    rawRunPathSource: isSlashRun ? toRawPathSource(true) : rawPathSource,
     captureIn,
     getCaptured,
     read,
