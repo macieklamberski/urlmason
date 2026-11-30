@@ -4,6 +4,7 @@ import {
   decodePercent,
   encodePathSegment,
   escapeRegex,
+  execOn,
   getQueryParamValues,
   isAnyOf,
   isBoolean,
@@ -398,7 +399,7 @@ const toGroupValue = (captured: Captured, value: string): UrlValue => {
 const toJobs = (scheme: string, host: string): TemplateJobs => {
   const labels = host.split('.')
   const toName = (text: string | undefined): string | undefined => {
-    return wholePlaceholderRegex.exec(text ?? '')?.[1]
+    return execOn(wholePlaceholderRegex, text)?.[1]
   }
 
   if (labels.length === 1) {
@@ -1437,7 +1438,7 @@ export const compileTemplate = ({
     const flagIndexes = claimFlags(flagNames, values)
 
     for (const [flagIndex, { regex }] of nameFlags.entries()) {
-      const flagMatch = regex.exec(flagNames[flagIndexes[flagIndex]] ?? '')
+      const flagMatch = execOn(regex, flagNames[flagIndexes[flagIndex]])
 
       if (!flagMatch || !readGroups(values, copyRead, flagMatch.groups)) {
         return
