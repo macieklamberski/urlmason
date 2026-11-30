@@ -9,7 +9,6 @@ import {
   isFunction,
   isHostOf,
   isHttpUrl,
-  isLooseMatch,
   isPlainObject,
   isPresent,
   isString,
@@ -104,7 +103,12 @@ import {
   writeQuery,
 } from './utils/queries.js'
 import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
-import { type MapText, toAsciiLowerCaseText, toLowerCaseText } from './utils/texts.js'
+import {
+  isCaseBlindMatch,
+  type MapText,
+  toAsciiLowerCaseText,
+  toLowerCaseText,
+} from './utils/texts.js'
 
 // One URL of a row: its main one or an alias.
 type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
@@ -1692,7 +1696,7 @@ const compileRowTemplate = ({
     const readText = toDecodedText(toSlotText(readValue ?? '', placeholder))
 
     if (name === jobs.schemeName || hostNames.includes(name)) {
-      return isLooseMatch(toAsciiHost(text), readText)
+      return isCaseBlindMatch(toAsciiHost(text), readText)
     }
 
     return text === readText
@@ -2610,7 +2614,7 @@ const createTable = <const Row extends UrlRow>({
       const isUnder =
         urlBase.length === basePath.length &&
         urlBase.every((segment, index) => {
-          return isLooseMatch(decodePath(segment), decodePath(basePath[index]))
+          return isCaseBlindMatch(decodePath(segment), decodePath(basePath[index]))
         })
 
       if (!isUnder) {
@@ -2686,7 +2690,7 @@ const createTable = <const Row extends UrlRow>({
     sourceValue: UrlValue | undefined,
   ): boolean => {
     if ([...(lenient.valueCase ?? []), ...template.hostNames].includes(name)) {
-      return isSameValue(value, sourceValue, isLooseMatch)
+      return isSameValue(value, sourceValue, isCaseBlindMatch)
     }
 
     return isSameValue(value, sourceValue, (left, right) => left === right)

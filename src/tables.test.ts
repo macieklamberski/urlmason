@@ -8626,6 +8626,12 @@ describe('defineTable', () => {
       expect(boards.readUrl(value, options)).toBeUndefined()
     })
 
+    it('should return undefined for a base segment that differs by a space', () => {
+      const value = 'https://example.org/community%20/viewtopic.php?t=5'
+
+      expect(boards.readUrl(value, communityBase)).toBeUndefined()
+    })
+
     it('should return undefined for a value its check refuses under a base', () => {
       const value = 'https://example.org/community/viewtopic.php?t=latest'
 
