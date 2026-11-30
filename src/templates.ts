@@ -1112,6 +1112,11 @@ export const orderPairs = (
   pairs: Array<QueryPair>,
   values: Record<string, UrlValue>,
 ): Array<QueryPair> => {
+  // One pair or none is in order.
+  if (pairs.length < 2) {
+    return [...pairs]
+  }
+
   const { namedParts, flagPlaces } = template
   const flagIndexes = claimFlags(template, toFlagNames(pairs), values)
   const toQueryPlace = (pair: QueryPair, index: number): number => {
@@ -1306,7 +1311,11 @@ export const readTemplateUrl = (
     }
   }
 
-  const flagNames = [...getSearchParams()].map(([name, value]) => (value ? undefined : name))
+  // A template with no flag reads none, so a query it takes no pair of is never parsed.
+  const flagNames: Array<string | undefined> =
+    nameFlags.length === 0
+      ? []
+      : [...getSearchParams()].map(([name, value]) => (value ? undefined : name))
   const flagIndexes = claimFlags(template, flagNames, values)
 
   for (const [flagIndex, { regex }] of nameFlags.entries()) {
@@ -1400,12 +1409,12 @@ export const encodeValue = (lenient: TemplateLenient, value: string, part: TextP
   return part === 'query' ? encodePrettyQueryValue(lenient, value) : encodePathValue(value, part)
 }
 
-// The URL the values of `getTemplateValues` write, or undefined where it is no URL.
+// The URL the values of `getTemplateValues` write, as text and parsed, or undefined for no URL.
 export const fillTemplate = (
   template: CompiledTemplate,
   values: Record<string, UrlValue>,
   encoding: UrlEncoding = 'pretty',
-): string | undefined => {
+): { url: string; parsedUrl: URL } | undefined => {
   const { parsed, lenient, params, nameFlags, takenNames, writtenPath, writtenFragment } = template
   const { scheme, host, reservedNames, restName, fragmentReservedNames } = parsed
   const isStrict = encoding === 'strict'
@@ -1570,7 +1579,7 @@ export const fillTemplate = (
     return
   }
 
-  return url
+  return { url, parsedUrl }
 }
 
 // A parsed template as the patterns that read a URL and the parts that write one. A value of two

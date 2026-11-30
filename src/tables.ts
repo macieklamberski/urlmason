@@ -172,6 +172,9 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     nameFlagCount: number
     // Every value the template writes, the names a check or a value case mark may give.
     checkNames: Array<string>
+    // The values a table check names, and whether the row has a check.
+    tableCheckNames: Array<string>
+    hasRowChecks: boolean
   }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
@@ -816,13 +819,21 @@ const toRefusal = (
   template: RowTemplate,
   listParams: Record<string, UrlValue>,
 ): BuiltUrl['refusal'] => {
-  const { checks, rowChecks } = template
+  const { checks, rowChecks, tableCheckNames, hasRowChecks } = template
+
+  // Only a value a check names is written as text, and the whole set only for a row check.
+  for (const name of tableCheckNames) {
+    if (Object.hasOwn(listParams, name) && !(checks[name](toValueText(listParams[name])) ?? true)) {
+      return 'table'
+    }
+  }
+
+  if (!hasRowChecks) {
+    return
+  }
+
   const params = toCheckParams(listParams)
   const entries = Object.entries(params)
-
-  if (entries.some(([name, value]) => !(checks[name]?.(value) ?? true))) {
-    return 'table'
-  }
 
   if (entries.some(([name, value]) => !(rowChecks[name]?.(value, params) ?? true))) {
     return 'row'
@@ -1549,10 +1560,10 @@ const getUrl: GetUrl = (template, givenParams, encoding, site) => {
     values[name] = lowercaseValues[toBareName(name)]
   }
 
-  const url = fillTemplate(getLazy(builtCompiled), values, encoding)
+  const filled = fillTemplate(getLazy(builtCompiled), values, encoding)
+  const url = filled?.url
   // A base is read apart from the rest of the URL, as a read under a base takes it.
-  const ownUrl = hasBase ? fillTemplate(compiled, values, encoding) : url
-  const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
+  const parsedUrl = (hasBase ? fillTemplate(compiled, values, encoding) : filled)?.parsedUrl
   const tableUrl = parsedUrl && toTableUrl(parsedUrl, parsedUrl.pathname)
   const base = hasBase ? { base: values['base*'] } : undefined
   const writtenParams =
@@ -1660,7 +1671,7 @@ const fillUrl = (template: RowTemplate, params: UrlValues): string | undefined =
   const builtCompiled = getLazy(template.builtCompiled)
   const values = getTemplateValues(builtCompiled, params)
 
-  return values && fillTemplate(builtCompiled, values)
+  return values && fillTemplate(builtCompiled, values)?.url
 }
 
 // A template as the patterns and parts that read the values of a URL it takes, and write its URL
@@ -1975,6 +1986,8 @@ const compileRowTemplate = ({
     nameFlagCount: parsed.nameFlags.length,
     passedName: parsed.passedName,
     checkNames,
+    tableCheckNames: Object.keys(checks),
+    hasRowChecks: Object.keys(rowChecks).length > 0,
   }
 }
 
