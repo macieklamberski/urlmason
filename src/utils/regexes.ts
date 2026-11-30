@@ -77,3 +77,38 @@ export const toLiteralSource = (text: string): string => {
     })
     .join('')
 }
+
+// A character's escape in either case of hex, as `%3[aA]` for `:`.
+const toEscapeSource = (character: string): string => {
+  const hex = character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+
+  return `%${toHexDigitSource(hex[0])}${toHexDigitSource(hex[1])}`
+}
+
+// Fixed text as a pattern that also takes each character but a slash as its escape. A case free
+// one takes a letter's escape in either case too, as `%54` and `%74` for `t`.
+export const toEscapedLiteralSource = (text: string, isCaseFree: boolean): string => {
+  return text
+    .split(singleEscapeRegex)
+    .map((piece, index) => {
+      if (index % 2 === 1) {
+        return toLiteralSource(piece)
+      }
+
+      return [...piece]
+        .map((character) => {
+          if (character === '/') {
+            return character
+          }
+
+          const cases = isCaseFree
+            ? [...new Set([character.toLowerCase(), character.toUpperCase()])]
+            : [character]
+          const escapes = cases.map(toEscapeSource)
+
+          return `(?:${[escapeRegex(character), ...escapes].join('|')})`
+        })
+        .join('')
+    })
+    .join('')
+}

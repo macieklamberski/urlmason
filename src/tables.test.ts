@@ -5153,6 +5153,13 @@ describe('defineTable', () => {
       expect(fixedCased.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write fixed text of a path escaped in another case in the case of its template', () => {
+      const value = 'https://example.com/3751/%52ss.aspx'
+      const expected = 'https://example.com/3751/rss.aspx'
+
+      expect(fixedCased.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read fixed text in another case as lenient', () => {
       const value = 'https://example.com/3751/Rss.aspx'
       const match = fixedCased.readUrl(value)
@@ -7358,6 +7365,8 @@ describe('defineTable', () => {
         aliases: ['https://example.com/files/{project}/rss?path=/'],
       },
       { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+      { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+      { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
     ])
 
     it('should not mark fixed text of a query value written with an escape as exact', () => {
@@ -7395,8 +7404,43 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return no main URL for fixed text of a path with an escaped reserved character', () => {
+    it('should write fixed text of a path with an escaped reserved character as its template writes it', () => {
       const value = 'https://example.com/topic%3A12/feed'
+      const expected = 'https://example.com/topic:12/feed'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write fixed text of a path with an escape in lowercase hex as its template writes it', () => {
+      const value = 'https://example.com/topic%3a12/feed'
+      const expected = 'https://example.com/topic:12/feed'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped reserved character of a value behind escaped fixed text of a path', () => {
+      const value = 'https://example.com/thread%3A12/c%2B%2B'
+      const expected = 'https://example.com/thread:12/c%2B%2B'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a plus sign of a value behind escaped fixed text of a path', () => {
+      const value = 'https://example.com/thread%3A12/c++'
+      const expected = 'https://example.com/thread:12/c++'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escape of fixed text that a path value holds in the value', () => {
+      const value = 'https://example.com/tag/c%3Arss%3Arss'
+      const expected = 'https://example.com/tag/c%3Arss:rss'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return no main URL for fixed text of a path escaped in another case without the fixed case mark', () => {
+      const value = 'https://example.com/%54opic:12/feed'
 
       expect(escapedFixed.getMainUrl(value)).toBeUndefined()
     })
