@@ -16,6 +16,9 @@ export type UrlLenient = {
   semicolonSeparator?: boolean | undefined
   // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
   pipeEscape?: boolean | undefined
+  // `www` in front of a tenant label read as that tenant, as `www.alice.example.com` for
+  // `alice.example.com`. The main URL writes the host without `www`.
+  tenantWww?: boolean | undefined
 }
 
 export type UrlRow<Key extends string = string> = {

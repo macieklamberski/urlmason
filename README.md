@@ -306,7 +306,7 @@ A row can add its own `checks` beside the table's, and a function there also get
 <details>
 <summary><code>www</code> and hosts outside ASCII</summary>
 
-A fixed host matches with or without `www`. A `www` in front of a tenant is dropped, so `www.alice.example.com` reads as `alice.example.com`, never exactly, and its main URL is on `alice.example.com`: a tenant domain's certificate covers one label, so only that host serves the tenant. `isWwwTenant` lets `www` be a tenant, so `www.example.com` reads on `https://{user}.example.com/feed`.
+A fixed host matches with or without `www`. `isWwwTenant` lets `www` be a tenant, so `www.example.com` reads on `https://{user}.example.com/feed`. A `www` in front of a tenant reads only under the `tenantWww` lenient mark.
 
 A host reads as a parsed URL spells it: in lowercase, with a label outside ASCII in punycode. A host in a template or a string entry can be written either way: a template on `bücher.example` reads `https://bücher.example/` and `https://xn--bcher-kva.example/` alike, and a build writes the punycode. A pattern or a function sees the host only in that form.
 
@@ -424,6 +424,7 @@ const table = defineTable(rows, {
     semicolonSeparator: true,
     ampersandEntity: true,
     pipeEscape: true,
+    tenantWww: true,
   },
   // A rewrite keeps no query parameter the row does not name.
   isQueryKept: false,
@@ -449,6 +450,7 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 - `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, which changes how [a strict build writes `|`](#reserved-values-and-lists-in-front-of-them).
+- `tenantWww` reads `www` in front of a tenant label as that tenant, so `www.alice.example.com` reads as `alice.example.com` and the main URL drops `www`. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant. Without it, `www.alice.example.com` reads only on a row that takes it as a whole host.
 
 <details>
 <summary>How lenient marks combine</summary>

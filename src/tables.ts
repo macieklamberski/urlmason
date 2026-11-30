@@ -763,14 +763,17 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
 }
 
 // A URL whose host is `www` in front of a tenant label, as `www.alice.example.com`, read on the
-// tenant's host `alice.example.com`. A tenant domain's certificate covers one label, so only the
-// host without `www` serves the tenant, and the main URL writes that host.
+// tenant's host `alice.example.com` under the tenant `www` mark. A tenant domain's certificate
+// covers one label, so only the host without `www` serves the tenant, and the main URL writes it.
 const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl => {
   // One `www` only, so `www.www.example.com` is the tenant `www` where `www` can be a tenant.
   const isWwwFirst = tableUrl.hostname.startsWith('www.')
   const bareHost = isWwwFirst ? tableUrl.hostname.slice('www.'.length) : tableUrl.hostname
   const parentDomain = bareHost.slice(bareHost.indexOf('.') + 1)
-  const isTenantWww = isWwwFirst && isListedIn(parentDomain, options.hosts?.tenant)
+  const isTenantWww =
+    options.lenient?.tenantWww === true &&
+    isWwwFirst &&
+    isListedIn(parentDomain, options.hosts?.tenant)
   const url = isTenantWww ? parseUrl(tableUrl.url.href) : undefined
 
   if (!url) {
@@ -2171,10 +2174,7 @@ const createTable = <const Row extends UrlRow>({
     // The template whose check refused the URL, which passes it on only to its own shape.
     checkRefused?: RowTemplate
   }
-  type FoundTemplate = Required<Omit<TakenTemplate, 'checkRefused'>> & {
-    // Whether the URL was read without the `www` in front of its tenant label.
-    isTenantWwwDropped: boolean
-  }
+  type FoundTemplate = Required<Omit<TakenTemplate, 'checkRefused'>>
 
   // The first template that takes the URL decides. A value a check refuses passes the URL on only
   // to a template of the same shape, as a row for another value of `format`, and a parameter that
@@ -2380,11 +2380,10 @@ const createTable = <const Row extends UrlRow>({
 
     // A rest value reads the query as the URL spells it, so a mark's rewrite of it read nothing.
     const isRewriteRead = readableUrl !== tableUrl && found.template.restName === undefined
-    const isMarkNeeded = found.isMarkNeeded || isRewriteRead
-
     const isTenantWwwDropped = tableUrl !== givenUrl
+    const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isTenantWwwDropped
 
-    return { ...found, params: found.params, isMarkNeeded, isTenantWwwDropped }
+    return { ...found, params: found.params, isMarkNeeded }
   }
 
   // The template's URL built from the sample values, the first of each kind its checks pass, with
@@ -2687,11 +2686,7 @@ const createTable = <const Row extends UrlRow>({
       row: copyRow(row),
       isAliasMatch: found.template.isAlias,
       isExactMatch:
-        rawRead !== undefined &&
-        !rawRead.isLoose &&
-        !isLenientMatch &&
-        !isSchemeRewritten &&
-        !found.isTenantWwwDropped,
+        rawRead !== undefined && !rawRead.isLoose && !isLenientMatch && !isSchemeRewritten,
       isLenientMatch,
     })
   }
