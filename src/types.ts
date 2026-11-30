@@ -84,9 +84,6 @@ export type UrlTableOptions = {
   hosts?: UrlHosts | undefined
   // Whether `www` can be a tenant, so `www.example.com` matches a `{user}.example.com` row.
   isWwwTenant?: boolean | undefined
-  // Whether `www` in front of a tenant label is dropped, so `www.alice.example.com` matches as
-  // `alice.example.com`.
-  isWwwTenantPrefix?: boolean | undefined
   // A check per placeholder name: a function, as `{ locale: isLocale }`, or a pattern anchored at
   // both ends with no `g` or `y` flag, as `{ id: /^\d+$/ }`. A URL whose value fails its check is
   // neither built nor read.

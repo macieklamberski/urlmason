@@ -306,7 +306,7 @@ A row can add its own `checks` beside the table's, and a function there also get
 <details>
 <summary><code>www</code> and hosts outside ASCII</summary>
 
-A fixed host matches with or without `www`. `isWwwTenant` lets `www` be a tenant, so `www.example.com` reads on `https://{user}.example.com/feed`, and `isWwwTenantPrefix` drops a `www` in front of a tenant, so `www.alice.example.com` reads as `alice.example.com`.
+A fixed host matches with or without `www`. A `www` in front of a tenant is dropped, so `www.alice.example.com` reads as `alice.example.com`, never exactly, and its main URL is on `alice.example.com`: a tenant domain's certificate covers one label, so only that host serves the tenant. `isWwwTenant` lets `www` be a tenant, so `www.example.com` reads on `https://{user}.example.com/feed`.
 
 A host reads as a parsed URL spells it: in lowercase, with a label outside ASCII in punycode. A host in a template or a string entry can be written either way: a template on `bücher.example` reads `https://bücher.example/` and `https://xn--bcher-kva.example/` alike, and a build writes the punycode. A pattern or a function sees the host only in that form.
 
@@ -412,9 +412,8 @@ const table = defineTable(rows, {
     tenant: ['example.org'],
     subdomain: ['example.net'],
   },
-  // `www` as a tenant, and `www.` dropped in front of one.
+  // `www` as a tenant.
   isWwwTenant: true,
-  isWwwTenantPrefix: true,
   // A check per placeholder: a pattern anchored at both ends, or a function.
   checks: { id: /^\d+$/, locale: (value) => value.length === 2 },
   // The spellings read beside the template's, each described below.
