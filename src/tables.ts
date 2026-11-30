@@ -103,12 +103,7 @@ import {
   writeQuery,
 } from './utils/queries.js'
 import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
-import {
-  isCaseBlindMatch,
-  type MapText,
-  toAsciiLowerCaseText,
-  toLowerCaseText,
-} from './utils/texts.js'
+import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 
 // One URL of a row: its main one or an alias.
 type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
@@ -1696,7 +1691,7 @@ const compileRowTemplate = ({
     const readText = toDecodedText(toSlotText(readValue ?? '', placeholder))
 
     if (name === jobs.schemeName || hostNames.includes(name)) {
-      return isCaseBlindMatch(toAsciiHost(text), readText)
+      return isAnyOf(toAsciiHost(text), readText, (value) => value.toLowerCase())
     }
 
     return text === readText
@@ -2066,7 +2061,7 @@ const createTable = <const Row extends UrlRow>({
       .flatMap((candidate) => candidate.fixedQuery)
       .filter(([name, value]) => {
         return !template.fixedQuery.some(([ownName, ownValue]) => {
-          return isNameOf(name, ownName) && isAnyOf(value, ownValue, toLowerCaseText)
+          return isNameOf(name, ownName) && isAnyOf(value, ownValue, (text) => text.toLowerCase())
         })
       })
       .map(([name]) => name)
@@ -2108,7 +2103,7 @@ const createTable = <const Row extends UrlRow>({
 
       // A fixed value is read in any case, as the template reads it.
       return !rowFixedQuery.some(([fixedName, fixedValue]) => {
-        return isNameOf(name, fixedName) && isAnyOf(value, fixedValue, toLowerCaseText)
+        return isNameOf(name, fixedName) && isAnyOf(value, fixedValue, (text) => text.toLowerCase())
       })
     })
   }
@@ -2614,7 +2609,9 @@ const createTable = <const Row extends UrlRow>({
       const isUnder =
         urlBase.length === basePath.length &&
         urlBase.every((segment, index) => {
-          return isCaseBlindMatch(decodePath(segment), decodePath(basePath[index]))
+          return isAnyOf(decodePath(segment), decodePath(basePath[index]), (text) =>
+            text.toLowerCase(),
+          )
         })
 
       if (!isUnder) {
@@ -2690,7 +2687,9 @@ const createTable = <const Row extends UrlRow>({
     sourceValue: UrlValue | undefined,
   ): boolean => {
     if ([...(lenient.valueCase ?? []), ...template.hostNames].includes(name)) {
-      return isSameValue(value, sourceValue, isCaseBlindMatch)
+      return isSameValue(value, sourceValue, (left, right) =>
+        isAnyOf(left, right, (text) => text.toLowerCase()),
+      )
     }
 
     return isSameValue(value, sourceValue, (left, right) => left === right)
