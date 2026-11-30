@@ -14,7 +14,6 @@ import {
 } from './templates.js'
 import type { UrlLenient } from './types.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
-import { groupBy } from './utils/maps.js'
 import { dotSegmentRegex } from './utils/paths.js'
 import { entityPrefix } from './utils/queries.js'
 import { groupReferenceRegex } from './utils/regexes.js'
@@ -400,7 +399,7 @@ export const validateCheckNames = (names: CheckNames): void => {
     throw new Error(t(locales.errors.unknownCaseName, { name: caseName }))
   }
 
-  const templatesByRow = groupBy(names.templates, (template) => template.rowIndex)
+  const templatesByRow = Map.groupBy(names.templates, (template) => template.rowIndex)
 
   for (const [rowIndex, rowCheckNames] of names.rowCheckNames.entries()) {
     const rowTemplates = templatesByRow.get(rowIndex) ?? []

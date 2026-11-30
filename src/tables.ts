@@ -82,7 +82,6 @@ import type {
 } from './types.js'
 import { isUtf8Text, singleEscapeRegex, toDecodedText, toLowerCaseValue } from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
-import { groupBy } from './utils/maps.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   appendValue,
@@ -2013,7 +2012,7 @@ const createTable = <const Row extends UrlRow>({
       return new Set(keyTemplates.map((template) => getFixedValues(template, name))).size > 1
     })
   }
-  const keyRows = groupBy(compiledRows.entries(), ([rowIndex]) => rows[rowIndex].key)
+  const keyRows = Map.groupBy(compiledRows.entries(), ([rowIndex]) => rows[rowIndex].key)
   const keySelectorNames: Record<string, Array<string>> = Object.fromEntries(
     [...keyRows].map(([key, keyEntries]) => {
       return [key, getSelectorNames(keyEntries.flatMap(([, templates]) => templates))]
