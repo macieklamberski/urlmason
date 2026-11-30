@@ -13,6 +13,7 @@ import type {
   UrlBuildOptions,
   UrlEncoding,
   UrlHiddenRow,
+  UrlHosts,
   UrlMatch,
   UrlReadOptions,
   UrlRow,
@@ -28,6 +29,7 @@ type PlayerRow = UrlRow & { ratio?: string }
 const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
 const hexRegex = /^[0-9a-f]+$/i
+const exampleSuffixRegex = /^example\.(?:de|fr)$/
 const currencyCodeRegex = /^[A-Z]{3}$/
 const globalDigitsRegex = /^\d+$/g
 const unanchoredDigitsRegex = /\d+$/
@@ -2027,6 +2029,122 @@ describe('defineTable', () => {
       const page = table.forSite(value)
 
       expect(page?.buildUrl('feed')).toBeUndefined()
+    })
+  })
+
+  describe('isOwnHost', () => {
+    const ownRows: Array<UrlRow> = [
+      { key: 'blog', main: 'https://{user}.example.com/feed' },
+      { key: 'site', main: '{scheme}://{host}/rss' },
+      { key: 'fixed', main: 'https://feeds.example.net/{id}' },
+      { key: 'built', main: 'https://build.example.io/{id}', isBuildOnly: true },
+    ]
+    const ownHosts: UrlHosts = {
+      exact: ['example.org', exampleSuffixRegex],
+      subdomain: ['example.edu', (host) => host === 'tested.example'],
+      tenant: ['example.com'],
+    }
+    const owned = defineTable(ownRows, { hosts: ownHosts })
+
+    it('should return true for an exact host with or without www', () => {
+      expect(owned.isOwnHost('https://example.org/about')).toBe(true)
+      expect(owned.isOwnHost('https://www.example.org/about')).toBe(true)
+    })
+
+    it('should return true for a host a pattern entry takes', () => {
+      const value = 'https://example.de/about'
+
+      expect(owned.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return true for a host under a subdomain entry at any depth', () => {
+      const value = 'https://a.b.example.edu/about'
+
+      expect(owned.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return true for a host a function entry takes', () => {
+      const value = 'https://x.tested.example/about'
+
+      expect(owned.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return true for one label under a tenant domain', () => {
+      const value = 'https://alice.example.com/about'
+
+      expect(owned.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return whether a function entry takes the tenant domain behind a tenant label', () => {
+      const table = defineTable([{ key: 'blog', main: 'https://{user}.{domain}/feed' }], {
+        hosts: { tenant: [(domain) => domain === 'example.net'] },
+      })
+
+      expect(table.isOwnHost('https://alice.example.net/about')).toBe(true)
+      expect(table.isOwnHost('https://alice.other.net/about')).toBe(false)
+    })
+
+    it('should return false for the apex of a tenant domain', () => {
+      const value = 'https://example.com/about'
+
+      expect(owned.isOwnHost(value)).toBe(false)
+    })
+
+    it('should return false for www in front of a tenant label without the tenant www mark', () => {
+      const value = 'https://www.alice.example.com/feed'
+      const table = defineTable([ownRows[0]], { hosts: ownHosts })
+
+      expect(table.isOwnHost(value)).toBe(false)
+    })
+
+    it('should return true for www in front of a tenant label a row of one placeholder reads', () => {
+      const value = 'https://www.alice.example.com/about'
+
+      expect(owned.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return true for www in front of a tenant label under the tenant www mark', () => {
+      const value = 'https://www.alice.example.com/about'
+      const table = defineTable(ownRows, { hosts: ownHosts, lenient: { tenantWww: true } })
+
+      expect(table.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return true for www on a tenant domain where www can be a tenant', () => {
+      const value = 'https://www.example.com/about'
+      const table = defineTable(ownRows, { hosts: ownHosts, isWwwTenant: true })
+
+      expect(table.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return true for a host a row writes with or without www', () => {
+      expect(owned.isOwnHost('https://feeds.example.net/about')).toBe(true)
+      expect(owned.isOwnHost('https://www.feeds.example.net/about')).toBe(true)
+    })
+
+    it('should return false for a host only a build-only row writes', () => {
+      const value = 'https://build.example.io/about'
+
+      expect(owned.isOwnHost(value)).toBe(false)
+    })
+
+    it('should return false for a host no row reads', () => {
+      const value = 'https://other.com/about'
+
+      expect(owned.isOwnHost(value)).toBe(false)
+    })
+
+    it('should return false for any host of a table without hosts', () => {
+      const value = 'https://example.org/rss'
+      const table = defineTable([{ key: 'site', main: '{scheme}://{host}/rss' }])
+
+      expect(table.isOwnHost(value)).toBe(false)
+    })
+
+    it('should return false for a URL that does not parse', () => {
+      const value = 'not a url'
+
+      expect(owned.isOwnHost(value)).toBe(false)
     })
   })
 
