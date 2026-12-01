@@ -1401,7 +1401,7 @@ const compileRowTemplate = ({
             return pair
           }
 
-          const value = compiled.encodeValue(pair.rawValue.replaceAll('+', '%20'), 'query')
+          const value = compiled.encodeValue(pair.rawValue.replaceAll('+', '%20'), 'query', true)
 
           return toPair(`${pair.rawName}=${value}`)
         })
@@ -1643,7 +1643,11 @@ const compileRowTemplate = ({
         return ''
       }
 
-      return compiled.encodeValue(value, part)
+      const written = compiled.encodeValue(value, part)
+
+      // A plus moved into a path is a plus, which a server that reads `+` as a space would take
+      // for one, so `?cat=c%2B%2B` moves in as `c%2B%2B`.
+      return part === 'path' ? written.replaceAll('+', '%2B') : written
     }
     const fill = (text: string, part: TemplatePart, mapLiteral?: MapText): string => {
       const fillPlaceholder = (placeholder: string): string => {

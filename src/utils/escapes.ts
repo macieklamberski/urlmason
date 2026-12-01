@@ -6,6 +6,8 @@ const tripletRegex = /^%[0-9a-f]{2}$/i
 export const singleEscapeRegex = /(%[0-9a-f]{2})/i
 // A run of escapes, as `%E0%A4%85`, kept by `split`.
 const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
+// An ASCII character outside RFC 3986's unreserved set.
+const otherAsciiRegex = /^[^\w\-.~\P{ASCII}]$/u
 // The characters `encodeURIComponent` leaves that RFC 6570 encodes outside the unreserved set.
 const subDelimiterRegex = /[!'()*]/g
 
@@ -63,9 +65,12 @@ export const toDecodedUnit = (segment: string, index: number): string => {
   return length === 0 || decoded === sequence || [...decoded].length > 1 ? triplet : sequence
 }
 
-// A run of escapes with each character it holds written by `encode`. An escape that decodes to no
-// character, as `%E0%A4` of a cut-off `अ`, stays as written, as `{+x}` keeps it.
-const encodeEscapeRun = (run: string, encode: MapText): string => {
+// A run of escapes with each unreserved or non-ASCII character it holds written by `encode`. RFC
+// 3986 makes an escape the same as its character only for those, so `%2B` stays, since a server
+// reads `c%2B%2B` and `c++` as different paths. An escape that decodes to no character, as `%E0%A4`
+// of a cut-off `अ`, stays as written, as `{+x}` keeps it. With `isEveryDecoded`, every character
+// is written by `encode`.
+const encodeEscapeRun = (run: string, encode: MapText, isEveryDecoded: boolean): string => {
   let written = ''
   let index = 0
 
@@ -73,20 +78,28 @@ const encodeEscapeRun = (run: string, encode: MapText): string => {
     const unit = toDecodedUnit(run, index)
     // decodePercent keeps an escape that opens no character as written.
     const decoded = decodePercent(unit)
+    const isKept = decoded === unit || (!isEveryDecoded && otherAsciiRegex.test(decoded))
 
-    written += decoded === unit ? unit : encode(decoded)
+    // A kept escape of a character is written in uppercase hex, as `encode` writes one.
+    const keptUnit = decoded === unit ? unit : unit.toUpperCase()
+
+    written += isKept ? keptUnit : encode(decoded)
     index += unit.length
   }
 
   return written
 }
 
-// A value with its valid escapes decoded and written again by `encode`, so `Hello%21` and
-// `Hello!` are one value, and a URL read and built again is the URL it was.
-export const encodeDecoded = (value: string, encode: MapText): string => {
+// A value with its valid escapes of unreserved and non-ASCII characters decoded and written again
+// by `encode`, so `%7E` and `~` are one value while `Hello%21` stays, and a URL read and built
+// again is the URL it was. With `isEveryDecoded`, every escape is decoded, for a loose read that
+// matches a URL as its template writes it, so `topic%3A12` reads as `topic:12`.
+export const encodeDecoded = (value: string, encode: MapText, isEveryDecoded = false): string => {
   return value
     .split(escapeRunRegex)
-    .map((piece, index) => (index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode)))
+    .map((piece, index) => {
+      return index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode, isEveryDecoded)
+    })
     .join('')
 }
 

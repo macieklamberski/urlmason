@@ -237,11 +237,31 @@ describe('toDecodedUnit', () => {
 })
 
 describe('encodeDecoded', () => {
-  it('should write an escaped character as the encoder writes it', () => {
+  it('should write an escaped unreserved character as the encoder writes it', () => {
+    const value = '%7Ealice'
+    const expected = '~alice'
+
+    expect(encodeDecoded(value, encodeURIComponent)).toBe(expected)
+  })
+
+  it('should keep an escaped reserved character as an escape', () => {
+    const value = 'c%2B%2B'
+
+    expect(encodeDecoded(value, encodeURIComponent)).toBe(value)
+  })
+
+  it('should keep an escaped reserved character in uppercase hex', () => {
+    const value = 'c%2b%2b'
+    const expected = 'c%2B%2B'
+
+    expect(encodeDecoded(value, encodeURIComponent)).toBe(expected)
+  })
+
+  it('should write an escaped reserved character as the encoder writes it when every escape is decoded', () => {
     const value = 'Hello%21'
     const expected = 'Hello!'
 
-    expect(encodeDecoded(value, encodeURIComponent)).toBe(expected)
+    expect(encodeDecoded(value, encodeURIComponent, true)).toBe(expected)
   })
 
   it('should write a character and its escape as one value', () => {
@@ -284,8 +304,8 @@ describe('encodeDecoded', () => {
   })
 
   it('should decode the escapes around a cut-off character', () => {
-    const value = '%21%E0%A4%E0%A4%85'
-    const expected = '!%E0%A4%E0%A4%85'
+    const value = '%7E%E0%A4%E0%A4%85'
+    const expected = '~%E0%A4%E0%A4%85'
 
     expect(encodeDecoded(value, encodeURIComponent)).toBe(expected)
   })

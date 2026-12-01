@@ -237,8 +237,9 @@ export type CompiledTemplate = {
   claimFlags: (names: Array<string | undefined>, values: Record<string, UrlValue>) => Array<number>
   // The pairs in the order the template writes them, and every other pair behind them as given.
   orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
-  // A value as a pretty build writes it in a part of the URL other than the host.
-  encodeValue: (value: string, part: TextPart) => string
+  // A value as a pretty build writes it in a part of the URL other than the host. With
+  // `isEveryDecoded`, an escape of a reserved character is decoded too, as a loose read takes it.
+  encodeValue: (value: string, part: TextPart, isEveryDecoded?: boolean) => string
   // Fixed query text and a name as the template writes them, and a pair as its text writes it.
   encodeQueryText: MapText
   encodeQueryName: MapText
@@ -590,8 +591,8 @@ const encodePathText = (text: string, part: TextPart): string => {
   return encodeParserText(segment, part).replace(nonAsciiRegex, encodeURIComponent)
 }
 
-const encodePathValue = (value: string, part: TextPart): string => {
-  return encodeDecoded(value, (text) => encodePathText(text, part))
+const encodePathValue = (value: string, part: TextPart, isEveryDecoded = false): string => {
+  return encodeDecoded(value, (text) => encodePathText(text, part), isEveryDecoded)
 }
 
 // A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own
@@ -1552,12 +1553,14 @@ export const compileTemplate = ({
   }
 
   const writtenPath = encodeLiteral(path, 'path')
-  const encodePrettyQueryValue = (value: string): string => {
-    return encodeDecoded(value, encodeQueryText)
+  const encodePrettyQueryValue = (value: string, isEveryDecoded = false): string => {
+    return encodeDecoded(value, encodeQueryText, isEveryDecoded)
   }
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
-  const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
-    return part === 'query' ? encodePrettyQueryValue(value) : encodePathValue(value, part)
+  const encodeValue: CompiledTemplate['encodeValue'] = (value, part, isEveryDecoded) => {
+    return part === 'query'
+      ? encodePrettyQueryValue(value, isEveryDecoded)
+      : encodePathValue(value, part, isEveryDecoded)
   }
   const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty') => {
     const isStrict = encoding === 'strict'
