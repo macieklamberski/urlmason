@@ -60,6 +60,23 @@ export const toLowerCaseValue = (value: string): string => {
     .join('')
 }
 
+// A text with the escapes of unreserved characters decoded, which RFC 3986 makes the same as the
+// characters, and every other escape kept, so `a%72b%7C` is `arb%7C`.
+export const decodeUnreservedEscapes = (text: string): string => {
+  return text
+    .split(singleEscapeRegex)
+    .map((piece, index) => {
+      if (index % 2 === 0) {
+        return piece
+      }
+
+      const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
+
+      return unreservedRegex.test(character) ? character : piece
+    })
+    .join('')
+}
+
 // The text at an index of a segment that decodes on its own: a character, or the escapes of one.
 export const toDecodedUnit = (segment: string, index: number): string => {
   const triplet = segment.slice(index, index + 3)

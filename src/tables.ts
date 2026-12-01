@@ -1695,11 +1695,11 @@ const compileRowTemplate = ({
         return own.pair
       }
 
-      return appendValue(own.pair, fill(own.value, 'query', compiled.encodeQueryText))
+      return appendValue(own.pair, fill(own.writtenText, 'query'))
     })
 
-    for (const { text } of compiled.nameFlags) {
-      pairs.push(compiled.toWrittenPair(fill(text, 'query', compiled.encodeQueryName)))
+    for (const { writtenText } of compiled.nameFlags) {
+      pairs.push(compiled.toWrittenPair(fill(writtenText, 'query')))
     }
 
     for (const name of parsed.optionalNames) {

@@ -1,5 +1,6 @@
 import {
   coerceArray,
+  decodeFormPart,
   decodePath,
   decodePercent,
   encodePathSegment,
@@ -44,7 +45,12 @@ import {
   validateTemplateMatch,
 } from './rules.js'
 import type { UrlEncoding, UrlLenient, UrlMap, UrlValue, UrlValues } from './types.js'
-import { encodeDecoded, encodeStrictValue, singleEscapeRegex } from './utils/escapes.js'
+import {
+  decodeUnreservedEscapes,
+  encodeDecoded,
+  encodeStrictValue,
+  singleEscapeRegex,
+} from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
@@ -58,7 +64,6 @@ import {
   type QueryPair,
   toFlagNames,
   toPair,
-  toSearchParams,
   writeBase,
   writeQuery,
 } from './utils/queries.js'
@@ -92,6 +97,9 @@ type Captured = {
 type TemplateParam = {
   name: string
   value: string
+  // The name and the value as the template writes them, their escapes kept.
+  rawName: string
+  rawValue: string
   isFlag: boolean
   isFilled: boolean
 }
@@ -132,8 +140,9 @@ export type ParsedTemplate = {
   // The fragment without its `#`, as `!/video/{id}`, each reserved value written as `{name}`.
   fragment?: string
   fragmentReservedNames: Array<string>
-  // The flags whose name holds a value, as `article{id}` of `?article{id}`.
+  // The flags whose name holds a value, as `article{id}` of `?article{id}`, decoded and as written.
   nameFlags: Array<string>
+  writtenNameFlags: Array<string>
   // The names of the query as written, a flag whose name holds a value included.
   queryOrder: Array<string>
   // The pairs no other part of the template names, as `query` of `{?query*}`.
@@ -160,6 +169,9 @@ type FragmentRegexOptions = {
 
 type CompiledNameFlag = {
   text: string
+  // The name with its fixed text as a pretty and a strict build write it, placeholders kept.
+  writtenText: string
+  strictText: string
   // The names of URL pairs it takes, decoded, and as written for a URL read in its own spelling.
   regex: RegExp
   rawRegex: RegExp
@@ -182,6 +194,11 @@ type CompiledParam = TemplateParam & {
   // The pair as the template writes it: whole for a flag and a fixed value, `name=` where a value
   // fills it.
   pair: QueryPair
+  // The value with its fixed text as a pretty and a strict build write it, placeholders kept, and
+  // the pair a strict build writes for a fixed value.
+  writtenText: string
+  strictText: string
+  strictPair: QueryPair
   // The values the template takes, decoded, and the ones of a URL in its own spelling.
   regex: RegExp
   rawRegex: RegExp
@@ -246,9 +263,7 @@ export type CompiledTemplate = {
   orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
   // A value as a pretty build writes it in a part of the URL other than the host.
   encodeValue: (value: string, part: TextPart) => string
-  // Fixed query text and a name as the template writes them, and a pair as its text writes it.
-  encodeQueryText: MapText
-  encodeQueryName: MapText
+  // A pair as its text writes it.
   toWrittenPair: (text: string) => QueryPair
 }
 
@@ -290,6 +305,9 @@ export const placeholderRegex = /\{\/?(\w+\*?)\}/g
 // while the value is decoded, so no placeholder is read in it, and written back as the brace.
 const escapedBraceRegex = /%7([bd])/gi
 const braceMarkRegex = /[\uE000\uE001]/g
+// A character RFC 3986 keeps out of a path, a query and a fragment, as `[` and `|`, which a strict
+// build escapes in fixed text.
+const unsafeTextRegex = /[^\w%.~!$&'()*+,;=:@/?-]/g
 
 const markEscapedBraces: MapText = (text) => {
   return text.replace(escapedBraceRegex, (_escape, letter: string) => {
@@ -644,7 +662,25 @@ export const encodeLiteral = (text: string, part: TextPart): string => {
         return piece
       }
 
-      return encodeParserText(piece, part).replace(nonAsciiRegex, encodeURIComponent)
+      return encodeParserText(decodeUnreservedEscapes(piece), part).replace(
+        nonAsciiRegex,
+        encodeURIComponent,
+      )
+    })
+    .join('')
+}
+
+// Fixed text as a strict build writes it, with every character RFC 3986 keeps out of the part
+// escaped too.
+const encodeStrictLiteral = (text: string, part: TextPart): string => {
+  return text
+    .split(placeholderTextRegex)
+    .map((piece, index) => {
+      if (index % 2 === 1) {
+        return piece
+      }
+
+      return encodeLiteral(piece, part).replace(unsafeTextRegex, encodeURIComponent)
     })
     .join('')
 }
@@ -927,27 +963,33 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   const passedName = queryNames.at(-1)?.endsWith('*') ? queryNames.pop()?.slice(0, -1) : undefined
   const optionalNames = queryNames
   const isOpen = givenPath.endsWith(openTailSuffix)
-  const pairs = parseQuery(search ?? '').map((pair) => {
-    return { ...pair, rawValue: pair.rawValue && markEscapedBraces(pair.rawValue) }
+  const pairs = parseQuery(search ?? '').filter((pair) => pair.text)
+  const entries = pairs.map((pair): [string, string] => {
+    return [pair.name, decodeFormPart(markEscapedBraces(pair.rawValue ?? ''))]
   })
-  const entries = [...toSearchParams(pairs)]
 
   const isNameFlag = ([name, value]: [string, string]): boolean => {
     return name.includes('{') && !value
   }
   const nameFlags = entries.filter(isNameFlag).map(([name]) => name)
   const valueEntries = entries.filter((entry) => !isNameFlag(entry))
+  const writtenNameFlags = pairs
+    .filter((_pair, index) => isNameFlag(entries[index]))
+    .map((pair) => pair.rawName)
+  const valuePairs = pairs.filter((_pair, index) => !isNameFlag(entries[index]))
 
   validateQueryPlaceholders(template, nameFlags, valueEntries, search)
 
   // A name with no value, such as `?rss`, is a flag, built with no value.
-  const params = valueEntries.map(([name, value]): TemplateParam => {
+  const params = valueEntries.map(([name, value], index): TemplateParam => {
     const isFlag = !value
     const isFilled = !isFlag && value.includes('{')
 
     return {
       name,
       value,
+      rawName: valuePairs[index].rawName,
+      rawValue: valuePairs[index].rawValue ?? '',
       isFlag,
       isFilled,
     }
@@ -1022,6 +1064,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     fragment,
     fragmentReservedNames,
     nameFlags,
+    writtenNameFlags,
     queryOrder: entries.map(([name]) => name),
     passedName,
   }
@@ -1086,6 +1129,17 @@ export const compileTemplate = ({
   const encodeQueryText = (text: string): string => {
     return encodeQueryPiece(unmarkBraces(text))
   }
+  // Fixed query text as the template writes it is built as a value is: an escape kept unless it
+  // encodes an unreserved character, and a `+` written as `%20`, since a query reads it as a space.
+  const encodeFixedQueryText = (text: string): string => {
+    return encodeDecoded(text.replaceAll('+', '%20'), encodeQueryPiece)
+  }
+  // A strict build also escapes every character RFC 3986 keeps out of a query, as `[` and `|`.
+  const encodeStrictFixedQueryText = (text: string): string => {
+    return encodeDecoded(text.replaceAll('+', '%20'), (piece) => {
+      return encodeQueryPiece(piece).replace(unsafeTextRegex, encodeURIComponent)
+    })
+  }
   // A `=` in a name would end it there.
   const encodeQueryName = (name: string): string => {
     return encodeQueryText(name).replaceAll('=', '%3D')
@@ -1135,6 +1189,7 @@ export const compileTemplate = ({
       rawRegex: new RegExp(toRawQuerySource(options), 'd'),
     }
   }
+  const toPlaceholder: MapText = (name) => `{${name}}`
   const params = parsed.params.map((param): CompiledParam => {
     const options: QueryRegexOptions = {
       text: param.value,
@@ -1142,9 +1197,21 @@ export const compileTemplate = ({
       writtenCapture: queryCapture,
       mapLiteral: encodeQueryText,
     }
-    const regexes = toQueryRegexes(options)
-    const writtenName = encodeQueryName(param.name)
-    const writtenValue = param.isFilled ? '' : encodeQueryText(param.value)
+    const writtenText = mapTemplate(param.rawValue, toPlaceholder, encodeFixedQueryText)
+    const strictText = mapTemplate(param.rawValue, toPlaceholder, encodeStrictFixedQueryText)
+    const writtenOptions: QueryRegexOptions = {
+      ...options,
+      text: writtenText,
+      mapLiteral: (literal) => literal,
+    }
+    const regexes = {
+      ...toQueryRegexes(options),
+      rawRegex: new RegExp(toRawQuerySource(writtenOptions), 'd'),
+    }
+    const writtenName = encodeFixedQueryText(param.rawName)
+    const toOwnPair = (name: string, text: string): QueryPair => {
+      return toPair(param.isFlag ? name : `${name}=${param.isFilled ? '' : text}`)
+    }
     // A loose read takes fixed text of the value written with escapes, built the first time one
     // runs.
     const escapedRawRegexes: Record<string, RegExp> = {}
@@ -1164,23 +1231,36 @@ export const compileTemplate = ({
     return {
       ...param,
       writtenName,
-      pair: toPair(param.isFlag ? writtenName : `${writtenName}=${writtenValue}`),
+      pair: toOwnPair(writtenName, writtenText),
+      writtenText,
+      strictText,
+      strictPair: toOwnPair(encodeStrictFixedQueryText(param.rawName), strictText),
       ...regexes,
       toEscapedRawRegex,
     }
   })
   // A flag's name is read as a path segment is: a value stops at a slash.
-  const nameFlags = parsed.nameFlags.map((text): CompiledNameFlag => {
-    const regexes = toQueryRegexes({
+  const nameFlags = parsed.nameFlags.map((text, index): CompiledNameFlag => {
+    const rawText = parsed.writtenNameFlags[index]
+    const writtenText = mapTemplate(rawText, toPlaceholder, encodeFixedQueryText)
+    const options: QueryRegexOptions = {
       text,
       capture: pathCapture,
       writtenCapture: writtenPathCapture,
       mapLiteral: encodeQueryName,
-    })
+    }
+    const writtenOptions: QueryRegexOptions = {
+      ...options,
+      text: writtenText,
+      mapLiteral: (literal) => literal,
+    }
 
     return {
       text,
-      ...regexes,
+      writtenText,
+      strictText: mapTemplate(rawText, toPlaceholder, encodeStrictFixedQueryText),
+      ...toQueryRegexes(options),
+      rawRegex: new RegExp(toRawQuerySource(writtenOptions), 'd'),
     }
   })
   const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
@@ -1646,10 +1726,13 @@ export const compileTemplate = ({
   }
 
   const writtenPath = encodeLiteral(path, 'path')
+  const strictPath = encodeStrictLiteral(path, 'path')
   const encodePrettyQueryValue = (value: string): string => {
     return encodeDecoded(value, encodeQueryPiece)
   }
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
+  const strictFragment =
+    fragment === undefined ? undefined : encodeStrictLiteral(fragment, 'fragment')
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
     return part === 'query' ? encodePrettyQueryValue(value) : encodePathValue(value, part)
   }
@@ -1707,15 +1790,18 @@ export const compileTemplate = ({
     const pairs: Array<QueryPair> = []
 
     for (const own of params) {
+      const ownPair = isStrict ? own.strictPair : own.pair
+
       if (!own.isFilled) {
-        pairs.push(own.pair)
+        pairs.push(ownPair)
 
         continue
       }
 
-      const text = fillQueryValue(own.value, encodeQueryItem, encodeQueryText)
+      const writtenText = isStrict ? own.strictText : own.writtenText
+      const text = fillQueryValue(writtenText, encodeQueryItem, (literal) => literal)
 
-      pairs.push(appendValue(own.pair, text))
+      pairs.push(appendValue(ownPair, text))
     }
 
     let hasFlagSlash = false
@@ -1729,8 +1815,10 @@ export const compileTemplate = ({
       return encodeQueryItem(value).replaceAll('=', '%3D')
     }
 
-    for (const { text } of nameFlags) {
-      pairs.push(toWrittenPair(fillQueryValue(text, encodeFlagValue, encodeQueryName)))
+    for (const flag of nameFlags) {
+      const writtenText = isStrict ? flag.strictText : flag.writtenText
+
+      pairs.push(toWrittenPair(fillQueryValue(writtenText, encodeFlagValue, (literal) => literal)))
     }
 
     if (hasFlagSlash) {
@@ -1789,7 +1877,8 @@ export const compileTemplate = ({
 
     // A parser writes a scheme in lowercase.
     const filledScheme = fillOrigin(scheme).toLowerCase()
-    const filledPath = fillPlaceholders(writtenPath, 'path')
+    const filledPath = fillPlaceholders(isStrict ? strictPath : writtenPath, 'path')
+    const givenFragment = isStrict ? strictFragment : writtenFragment
     // The value that ends the template can hold a query, which is no part of the path.
     const [ownPath] = filledPath.split(reservedEndRegex, 1)
 
@@ -1799,7 +1888,7 @@ export const compileTemplate = ({
 
     const base = writeBase(`${filledScheme}://${filledHost}${filledPath}`, pairs)
     const filledFragment =
-      writtenFragment === undefined ? '' : `#${fillPlaceholders(writtenFragment, 'fragment')}`
+      givenFragment === undefined ? '' : `#${fillPlaceholders(givenFragment, 'fragment')}`
     const url = `${base}${writeQuery(orderPairs(pairs, values))}${filledFragment}`
     const parsedUrl = parseUrl(url)
 
@@ -1835,8 +1924,6 @@ export const compileTemplate = ({
     claimFlags,
     orderPairs,
     encodeValue,
-    encodeQueryText,
-    encodeQueryName,
     toWrittenPair,
   }
 }
