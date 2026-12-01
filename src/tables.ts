@@ -4,7 +4,6 @@ import {
   decodePercent,
   endsWithAnyOf,
   escapeRegex,
-  execOn,
   isAnyOf,
   isFunction,
   isHostOf,
@@ -80,7 +79,13 @@ import type {
   UrlValue,
   UrlValues,
 } from './types.js'
-import { isUtf8Text, singleEscapeRegex, toDecodedText, toLowerCaseValue } from './utils/escapes.js'
+import {
+  execUnescaped,
+  isUtf8Text,
+  singleEscapeRegex,
+  toDecodedText,
+  toLowerCaseValue,
+} from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
@@ -1418,7 +1423,12 @@ const compileRowTemplate = ({
     const spelledRegex = isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex
     const regex = isLoose ? toEscapedRegex(isWwwOptional, isRespelled, isCaseFree) : spelledRegex
     const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
-    const match = regex.exec(`${url.hostname}${pathname}`)
+    // A value a check pattern reads in a segment it shares is matched with its unreserved escapes
+    // as their characters, as the decoded read matched it.
+    const execRaw = (rawRegex: RegExp, text: string): RegExpExecArray | undefined => {
+      return rawRegex.exec(text) ?? execUnescaped(rawRegex, text, isLoose)
+    }
+    const match = execRaw(regex, `${url.hostname}${pathname}`)
     const rawParams: RawParams = {}
 
     if (!match) {
@@ -1505,7 +1515,7 @@ const compileRowTemplate = ({
       }
 
       const valueRegex = isLoose ? param.toEscapedRawRegex(isCaseFree) : toRawRegex(param.rawRegex)
-      const queryMatch = execOn(valueRegex, rawValue)
+      const queryMatch = rawValue === undefined ? undefined : execRaw(valueRegex, rawValue)
 
       if (!queryMatch) {
         return
@@ -1530,7 +1540,7 @@ const compileRowTemplate = ({
     for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
       const index = flagIndexes[flagIndex]
       const flagMatch =
-        index === -1 ? undefined : toRawRegex(flag.rawRegex).exec(pairs[index].rawName)
+        index === -1 ? undefined : execRaw(toRawRegex(flag.rawRegex), pairs[index].rawName)
 
       // A flag written with an equals sign and no value, as `?article12=`, is read loosely.
       if (!flagMatch || (pairs[index].rawValue !== undefined && !isLoose)) {
@@ -1579,7 +1589,7 @@ const compileRowTemplate = ({
       const fragmentRegex = isLoose
         ? compiled.toEscapedFragmentRegex(isCaseFree)
         : toRawRegex(rawFragmentRegex)
-      const fragmentMatch = fragmentRegex?.exec(url.hash.slice(1))
+      const fragmentMatch = fragmentRegex && execRaw(fragmentRegex, url.hash.slice(1))
 
       if (!fragmentMatch) {
         return

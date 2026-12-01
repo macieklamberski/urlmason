@@ -6392,6 +6392,59 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should read a checked value with an unreserved escape beside another value as exact', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}' }], {
+        checks: { id: digitsRegex },
+      })
+      const value = 'https://example.com/post-1%32'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should write the main URL of a checked value with an unreserved escape beside another value', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}' }], {
+        checks: { id: digitsRegex },
+      })
+      const value = 'https://example.com/post-1%32'
+      const expected = 'https://example.com/post-1%32'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write the main URL of a checked query value with an unreserved escape beside another value', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post?v={slug}_{id}' }], {
+        checks: { id: digitsRegex },
+      })
+      const value = 'https://example.com/post?v=news_1%32'
+      const expected = 'https://example.com/post?v=news_1%32'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write the main URL of a checked fragment value with an unreserved escape beside another value', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post#{slug}_{id}' }], {
+        checks: { id: digitsRegex },
+      })
+      const value = 'https://example.com/post#news_1%32'
+      const expected = 'https://example.com/post#news_1%32'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should not mark escaped fixed text between two values as exact', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}' }], {
+        checks: { id: digitsRegex },
+      })
+      const value = 'https://example.com/post%2D1%32'
+      const expected = 'https://example.com/post-1%32'
+
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should return undefined for a segment that leaves a value empty', () => {
       const value = 'https://example.com/pages/art--2.xml'
 
