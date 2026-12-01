@@ -5153,6 +5153,27 @@ describe('defineTable', () => {
       expect(fixedCased.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write fixed text of a path escaped in another case in the case of its template', () => {
+      const value = 'https://example.com/3751/%52ss.aspx'
+      const expected = 'https://example.com/3751/rss.aspx'
+
+      expect(fixedCased.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a fixed query value escaped in another case in the case of its template', () => {
+      const value = 'https://example.com/search?q=Hello%21&format=%52SS'
+      const expected = 'https://example.com/search?q=Hello%21&format=rss'
+
+      expect(fixedCased.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write fixed text of a fragment escaped in another case in the case of its template', () => {
+      const value = 'https://example.com/app#!/%46eed'
+      const expected = 'https://example.com/app#!/feed'
+
+      expect(fixedCased.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read fixed text in another case as lenient', () => {
       const value = 'https://example.com/3751/Rss.aspx'
       const match = fixedCased.readUrl(value)
@@ -7221,11 +7242,27 @@ describe('defineTable', () => {
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the main URL of an alias given a fixed value of the main URL in another case', () => {
+    it('should return undefined for an alias given a fixed value of the main URL in another case', () => {
+      const value = 'https://old.example.com/bob?format=RSS'
+
+      expect(moves.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should write the main URL of an alias given a fixed value of the main URL in another case under the fixed case mark', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+        ],
+        { lenient: { fixedCase: true } },
+      )
       const value = 'https://old.example.com/bob?format=RSS'
       const expected = 'https://example.com/feed.php?format=rss&u=bob'
 
-      expect(moves.getMainUrl(value)).toBe(expected)
+      expect(table.getMainUrl(value)).toBe(expected)
     })
 
     it('should write the main URL of an alias given a value of the main URL escaped', () => {
@@ -7358,6 +7395,12 @@ describe('defineTable', () => {
         aliases: ['https://example.com/files/{project}/rss?path=/'],
       },
       { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+      { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+      { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+      { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+      { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+      { key: 'view', main: 'https://example.com/view#view:{id}' },
+      { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
     ])
 
     it('should not mark fixed text of a query value written with an escape as exact', () => {
@@ -7381,6 +7424,27 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write fixed text of a query value with an escape in lowercase hex as its template writes it', () => {
+      const value = 'https://example.com/rss?type=post&q=by%3aalice%20sort%3atime'
+      const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped reserved character of a query value beside an escaped fixed value', () => {
+      const value = 'https://example.com/search?q=Hello%21&alt=%72ss'
+      const expected = 'https://example.com/search?q=Hello%21&alt=rss'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped equals sign of a query value beside an escaped fixed value', () => {
+      const value = 'https://example.com/search?q=a%3Db&alt=%72ss'
+      const expected = 'https://example.com/search?q=a%3Db&alt=rss'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write a fixed value of an alias as the main URL writes it', () => {
       const value = 'https://example.com/files/app/rss?path=%2F'
       const expected = 'https://example.com/files/app/rss'
@@ -7395,10 +7459,66 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return no main URL for fixed text of a path with an escaped reserved character', () => {
+    it('should write fixed text of a path with an escaped reserved character as its template writes it', () => {
       const value = 'https://example.com/topic%3A12/feed'
+      const expected = 'https://example.com/topic:12/feed'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write fixed text of a path with an escape in lowercase hex as its template writes it', () => {
+      const value = 'https://example.com/topic%3a12/feed'
+      const expected = 'https://example.com/topic:12/feed'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped reserved character of a value behind escaped fixed text of a path', () => {
+      const value = 'https://example.com/thread%3A12/c%2B%2B'
+      const expected = 'https://example.com/thread:12/c%2B%2B'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a plus sign of a value behind escaped fixed text of a path', () => {
+      const value = 'https://example.com/thread%3A12/c++'
+      const expected = 'https://example.com/thread:12/c++'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escape of fixed text that a path value holds in the value', () => {
+      const value = 'https://example.com/tag/c%3Arss%3Arss'
+      const expected = 'https://example.com/tag/c%3Arss:rss'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return no main URL for fixed text of a path escaped in another case without the fixed case mark', () => {
+      const value = 'https://example.com/%54opic:12/feed'
 
       expect(escapedFixed.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should write fixed text of a fragment with an escaped character as its template writes it', () => {
+      const value = 'https://example.com/app#%21/feed/12'
+      const expected = 'https://example.com/app#!/feed/12'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write fixed text of a fragment with an escape in lowercase hex as its template writes it', () => {
+      const value = 'https://example.com/view#view%3a12'
+      const expected = 'https://example.com/view#view:12'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped reserved character of a fragment value behind escaped fixed text', () => {
+      const value = 'https://example.com/reader#%21/c%2B%2B/rss'
+      const expected = 'https://example.com/reader#!/c%2B%2B/rss'
+
+      expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
     it('should read fixed text of a path with an escaped reserved character as not exact', () => {
@@ -7426,6 +7546,30 @@ describe('defineTable', () => {
       const value = 'https://example.com/rss?q=BY%3Aalice'
 
       expect(escapedFixed.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a fixed value of the main URL in another case read through an alias', () => {
+      const value = 'https://example.com/rss?type=Post&q=by:alice'
+
+      expect(escapedFixed.readUrl(value)).toBeUndefined()
+    })
+
+    it('should mark a fixed value of the main URL in another case read through an alias as lenient under the fixed case mark', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+        ],
+        { lenient: { fixedCase: true } },
+      )
+      const value = 'https://example.com/rss?type=Post&q=by:alice'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+      expect(match?.isLenientMatch).toBe(true)
     })
   })
 

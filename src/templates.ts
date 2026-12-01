@@ -61,7 +61,7 @@ import {
   writeBase,
   writeQuery,
 } from './utils/queries.js'
-import { toLengthGuard, toLiteralSource } from './utils/regexes.js'
+import { toEscapedLiteralSource, toLengthGuard, toLiteralSource } from './utils/regexes.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
@@ -151,6 +151,7 @@ type QueryRegexOptions = {
 type FragmentRegexOptions = {
   capture: Capture
   mapLiteral: MapText
+  toFixedSource?: MapText
   patterns: Record<string, string>
   maxLength: number
   flags: string
@@ -183,6 +184,8 @@ type CompiledParam = TemplateParam & {
   // The values the template takes, decoded, and the ones of a URL in its own spelling.
   regex: RegExp
   rawRegex: RegExp
+  // The value as written with each fixed character also taken as its escape, for a loose read.
+  toEscapedRawRegex: (isCaseFree: boolean) => RegExp
 }
 
 // A capture's pattern wrapped in its group, with the unit a check pattern reads it by.
@@ -206,9 +209,9 @@ export type CompiledTemplate = {
   // read as `tail`, and the path as the template writes it, for a URL read in its own spelling.
   readPathSource: string
   rawPathSource: string
-  // The path as written with a run of slashes for each slash, under the slash run mark, else the
-  // path as written.
-  rawRunPathSource: string
+  // The path as written with each fixed character but a slash also taken as its escape, for a
+  // loose read, with a run of slashes for each slash under the slash run mark.
+  toEscapedPathSource: (isRun: boolean, isCaseFree: boolean) => string
   // Every placeholder is captured as `p{index}`, so a match is read back to its values.
   captureIn: CaptureIn
   getCaptured: (group: string) => Captured
@@ -228,6 +231,9 @@ export type CompiledTemplate = {
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
   // The fragment as written, for a URL read in its own spelling.
   rawFragmentRegex?: RegExp
+  // The fragment as written with each fixed character but a slash also taken as its escape, for
+  // a loose read.
+  toEscapedFragmentRegex: (isCaseFree: boolean) => RegExp | undefined
   // The match of the first flag that takes a pair with no value under the name: its pattern takes
   // the name, no other part of the template names it, and the checks pass the values it holds.
   readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
@@ -237,9 +243,8 @@ export type CompiledTemplate = {
   claimFlags: (names: Array<string | undefined>, values: Record<string, UrlValue>) => Array<number>
   // The pairs in the order the template writes them, and every other pair behind them as given.
   orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
-  // A value as a pretty build writes it in a part of the URL other than the host. With
-  // `isEveryDecoded`, an escape of a reserved character is decoded too, as a loose read takes it.
-  encodeValue: (value: string, part: TextPart, isEveryDecoded?: boolean) => string
+  // A value as a pretty build writes it in a part of the URL other than the host.
+  encodeValue: (value: string, part: TextPart) => string
   // Fixed query text and a name as the template writes them, and a pair as its text writes it.
   encodeQueryText: MapText
   encodeQueryName: MapText
@@ -253,6 +258,8 @@ type RegexSourceOptions = {
   capture: Capture
   captures?: Record<string, string>
   mapLiteral?: MapText
+  // The pattern of a piece of fixed text, as written.
+  toFixedSource?: MapText
   patterns?: Record<string, string>
   // The values that take the least text, so the one behind takes all that is left.
   shortNames?: Array<string>
@@ -347,7 +354,12 @@ export const toValueParts = (parsed: ParsedTemplate): Array<string> => {
 
 // A path or a fragment with a segment of several values that lacks the fixed text ending it is
 // refused before any split of that segment is tried.
-const toEndingGuard = (text: string, mapLiteral: MapText, isSlashRun = false): string => {
+const toEndingGuard = (
+  text: string,
+  mapLiteral: MapText,
+  isSlashRun = false,
+  toFixedSource: MapText = escapeRegex,
+): string => {
   const hasSharedSegment = splitPath(text).some((segment) => {
     return [...segment.matchAll(placeholderRegex)].length > 1
   })
@@ -357,7 +369,7 @@ const toEndingGuard = (text: string, mapLiteral: MapText, isSlashRun = false): s
     return ''
   }
 
-  return `(?=[^]*${toRunSource(ending, escapeRegex, isSlashRun)}$)`
+  return `(?=[^]*${toRunSource(ending, toFixedSource, isSlashRun)}$)`
 }
 
 // Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.
@@ -591,8 +603,8 @@ const encodePathText = (text: string, part: TextPart): string => {
   return encodeParserText(segment, part).replace(nonAsciiRegex, encodeURIComponent)
 }
 
-const encodePathValue = (value: string, part: TextPart, isEveryDecoded = false): string => {
-  return encodeDecoded(value, (text) => encodePathText(text, part), isEveryDecoded)
+const encodePathValue = (value: string, part: TextPart): string => {
+  return encodeDecoded(value, (text) => encodePathText(text, part))
 }
 
 // A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own
@@ -694,12 +706,13 @@ export const toRegexSource = ({
   capture,
   captures = {},
   mapLiteral = (literal) => literal,
+  toFixedSource = toLiteralSource,
   patterns = {},
   shortNames = [],
   isSlashRun = false,
 }: RegexSourceOptions): string => {
   const toLiteral = (literal: string): string => {
-    return toRunSource(literal, toLiteralSource, isSlashRun)
+    return toRunSource(literal, toFixedSource, isSlashRun)
   }
   const pieces = text
     .split(placeholderRegex)
@@ -1063,49 +1076,74 @@ export const compileTemplate = ({
 
     return toPair(text)
   }
-  const toQueryRegexes = ({
-    text,
-    capture,
-    writtenCapture,
-    mapLiteral,
-  }: QueryRegexOptions): Pick<CompiledParam, 'regex' | 'rawRegex'> => {
+  // A text as written, with its fixed text taken as `toFixedSource` writes its pattern.
+  const toRawQuerySource = (
+    { text, writtenCapture, mapLiteral }: QueryRegexOptions,
+    toFixedSource?: MapText,
+  ): string => {
+    const rawSource = toRegexSource({
+      text,
+      wrapCapture: captureIn('query'),
+      capture: writtenCapture,
+      mapLiteral,
+      toFixedSource,
+      patterns: writtenSplitPatterns,
+    })
+    const isShared = countValues(text.split(placeholderRegex)) > 1
+    const rawGuard = isShared ? toLengthGuard(writtenPartMaxLength) : ''
+
+    return `^${rawGuard}${rawSource}$`
+  }
+  const toQueryRegexes = (
+    options: QueryRegexOptions,
+  ): Pick<CompiledParam, 'regex' | 'rawRegex'> => {
+    const { text, capture } = options
     const source = toRegexSource({
       text,
       wrapCapture: captureIn('query'),
       capture,
       patterns: splitPatterns,
     })
-    const rawSource = toRegexSource({
-      text,
-      wrapCapture: captureIn('query'),
-      capture: writtenCapture,
-      mapLiteral,
-      patterns: writtenSplitPatterns,
-    })
     const isShared = countValues(text.split(placeholderRegex)) > 1
     const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
-    const rawGuard = isShared ? toLengthGuard(writtenPartMaxLength) : ''
 
     return {
       regex: new RegExp(`^${guard}${source}$`, 'i'),
-      rawRegex: new RegExp(`^${rawGuard}${rawSource}$`, 'd'),
+      rawRegex: new RegExp(toRawQuerySource(options), 'd'),
     }
   }
   const params = parsed.params.map((param): CompiledParam => {
-    const regexes = toQueryRegexes({
+    const options: QueryRegexOptions = {
       text: param.value,
       capture: queryCapture,
       writtenCapture: queryCapture,
       mapLiteral: encodeQueryText,
-    })
+    }
+    const regexes = toQueryRegexes(options)
     const writtenName = encodeQueryName(param.name)
     const writtenValue = param.isFilled ? '' : encodeQueryText(param.value)
+    // A loose read takes fixed text of the value written with escapes, built the first time one
+    // runs.
+    const escapedRawRegexes: Record<string, RegExp> = {}
+    const toEscapedRawRegex: CompiledParam['toEscapedRawRegex'] = (isCaseFree) => {
+      const key = `${isCaseFree}`
+
+      if (!escapedRawRegexes[key]) {
+        const toFixedSource: MapText = (fixed) => toEscapedLiteralSource(fixed, isCaseFree, true)
+        const source = toRawQuerySource(options, toFixedSource)
+
+        escapedRawRegexes[key] = new RegExp(source, isCaseFree ? 'di' : 'd')
+      }
+
+      return escapedRawRegexes[key]
+    }
 
     return {
       ...param,
       writtenName,
       pair: toPair(param.isFlag ? writtenName : `${writtenName}=${writtenValue}`),
       ...regexes,
+      toEscapedRawRegex,
     }
   })
   // A flag's name is read as a path segment is: a value stops at a slash.
@@ -1237,7 +1275,7 @@ export const compileTemplate = ({
   const isOpenEnded = isOpen || restName !== undefined
   const encodePathLiteral: MapText = (literal) => encodeLiteral(literal, 'path')
   // A template with no path is a site, which a URL names with or without the slash of its root.
-  const toRawPathSource = (isRun: boolean): string => {
+  const toRawPathSource = (isRun: boolean, toFixedSource?: MapText): string => {
     if (!path) {
       return '/?'
     }
@@ -1248,15 +1286,23 @@ export const compileTemplate = ({
       capture: writtenPathCapture,
       captures: toPathCaptures(isRun),
       mapLiteral: encodePathLiteral,
+      toFixedSource,
       patterns: writtenSplitPatterns,
       shortNames: reservedNames,
       isSlashRun: isRun,
     })
-    const endingGuard = isOpenEnded ? '' : toEndingGuard(path, encodePathLiteral, isRun)
+    const endingGuard = isOpenEnded
+      ? ''
+      : toEndingGuard(path, encodePathLiteral, isRun, toFixedSource)
 
     return `${endingGuard}${rawPathGuard}${source}`
   }
   const rawPathSource = toRawPathSource(false)
+  const toEscapedPathSource: CompiledTemplate['toEscapedPathSource'] = (isRun, isCaseFree) => {
+    return toRawPathSource(isRun && isSlashRun, (text) => {
+      return toEscapedLiteralSource(text, isCaseFree, false)
+    })
+  }
   const readEndingGuard = isOpenEnded
     ? ''
     : toEndingGuard(path.replace(trailingSlashRegex, ''), decodePath, isSlashRun)
@@ -1277,6 +1323,7 @@ export const compileTemplate = ({
   const toFragmentRegex = ({
     capture,
     mapLiteral,
+    toFixedSource,
     patterns,
     maxLength,
     flags,
@@ -1291,6 +1338,7 @@ export const compileTemplate = ({
       capture,
       captures: fragmentCaptures,
       mapLiteral,
+      toFixedSource,
       patterns,
       shortNames: fragmentReservedNames,
     })
@@ -1298,7 +1346,9 @@ export const compileTemplate = ({
       fragmentReservedNames.length > 1 || hasValueBehindReserved(fragment, fragmentReservedNames)
     const guard = isShared ? toLengthGuard(maxLength) : ''
 
-    return new RegExp(`^${guard}${toEndingGuard(fragment, mapLiteral)}${source}$`, flags)
+    const endingGuard = toEndingGuard(fragment, mapLiteral, false, toFixedSource)
+
+    return new RegExp(`^${guard}${endingGuard}${source}$`, flags)
   }
   const fragmentRegex = toFragmentRegex({
     capture: pathCapture,
@@ -1307,13 +1357,29 @@ export const compileTemplate = ({
     maxLength: sharedPartMaxLength,
     flags: 'di',
   })
-  const rawFragmentRegex = toFragmentRegex({
+  const rawFragmentOptions: FragmentRegexOptions = {
     capture: writtenPathCapture,
     mapLiteral: (literal) => encodeLiteral(literal, 'fragment'),
     patterns: writtenSplitPatterns,
     maxLength: writtenPartMaxLength,
     flags: 'd',
-  })
+  }
+  const rawFragmentRegex = toFragmentRegex(rawFragmentOptions)
+  // A fragment value stops at a slash as a path segment does, so `%2F` is no fixed slash.
+  const escapedFragmentRegexes: Record<string, RegExp | undefined> = {}
+  const toEscapedFragmentRegex: CompiledTemplate['toEscapedFragmentRegex'] = (isCaseFree) => {
+    const key = `${isCaseFree}`
+
+    if (!escapedFragmentRegexes[key]) {
+      escapedFragmentRegexes[key] = toFragmentRegex({
+        ...rawFragmentOptions,
+        toFixedSource: (text) => toEscapedLiteralSource(text, isCaseFree, false),
+        flags: isCaseFree ? 'di' : 'd',
+      })
+    }
+
+    return escapedFragmentRegexes[key]
+  }
 
   const readFragment: CompiledTemplate['readFragment'] = (hash, known) => {
     const match = fragmentRegex?.exec(decodePath(hash))
@@ -1553,14 +1619,12 @@ export const compileTemplate = ({
   }
 
   const writtenPath = encodeLiteral(path, 'path')
-  const encodePrettyQueryValue = (value: string, isEveryDecoded = false): string => {
-    return encodeDecoded(value, encodeQueryText, isEveryDecoded)
+  const encodePrettyQueryValue = (value: string): string => {
+    return encodeDecoded(value, encodeQueryText)
   }
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
-  const encodeValue: CompiledTemplate['encodeValue'] = (value, part, isEveryDecoded) => {
-    return part === 'query'
-      ? encodePrettyQueryValue(value, isEveryDecoded)
-      : encodePathValue(value, part, isEveryDecoded)
+  const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
+    return part === 'query' ? encodePrettyQueryValue(value) : encodePathValue(value, part)
   }
   const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty') => {
     const isStrict = encoding === 'strict'
@@ -1731,7 +1795,7 @@ export const compileTemplate = ({
     nameFlags,
     readPathSource,
     rawPathSource,
-    rawRunPathSource: isSlashRun ? toRawPathSource(true) : rawPathSource,
+    toEscapedPathSource,
     captureIn,
     getCaptured,
     read,
@@ -1739,6 +1803,7 @@ export const compileTemplate = ({
     fill,
     readFragment,
     rawFragmentRegex,
+    toEscapedFragmentRegex,
     readFlagName,
     claimFlags,
     orderPairs,

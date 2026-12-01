@@ -257,13 +257,6 @@ describe('encodeDecoded', () => {
     expect(encodeDecoded(value, encodeURIComponent)).toBe(expected)
   })
 
-  it('should write an escaped reserved character as the encoder writes it when every escape is decoded', () => {
-    const value = 'Hello%21'
-    const expected = 'Hello!'
-
-    expect(encodeDecoded(value, encodeURIComponent, true)).toBe(expected)
-  })
-
   it('should write a character and its escape as one value', () => {
     const value = 'Hello!'
     const expected = 'Hello%21'

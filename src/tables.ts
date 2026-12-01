@@ -980,14 +980,21 @@ const compileRowTemplate = ({
   const rawOptions = { pathPattern: rawPathSource, flags: 'd' }
   const rawAsGivenRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: false })
   const rawOptionalWwwRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: true })
-  // A URL respelled under the slash run mark takes a run of slashes for each slash.
-  const rawRunOptions = { pathPattern: compiled.rawRunPathSource, flags: 'd' }
-  const rawRunAsGivenRegex = isSlashRun
-    ? toHostPathRegex({ ...rawRunOptions, isWwwOptional: false })
-    : rawAsGivenRegex
-  const rawRunOptionalWwwRegex = isSlashRun
-    ? toHostPathRegex({ ...rawRunOptions, isWwwOptional: true })
-    : rawOptionalWwwRegex
+  // A loose read takes fixed text of the path written with escapes, built the first time one runs.
+  const escapedRegexes: Record<string, RegExp> = {}
+  const toEscapedRegex = (isWwwOptional: boolean, isRun: boolean, isCaseFree: boolean): RegExp => {
+    const key = `${isWwwOptional}${isRun}${isCaseFree}`
+
+    if (!escapedRegexes[key]) {
+      escapedRegexes[key] = toHostPathRegex({
+        pathPattern: compiled.toEscapedPathSource(isRun, isCaseFree),
+        flags: isCaseFree ? 'di' : 'd',
+        isWwwOptional,
+      })
+    }
+
+    return escapedRegexes[key]
+  }
   // A path that ends open takes any slash behind it, and an empty path is the root a URL always
   // has.
   const hasSlash = path && !isOpenEnded ? path.endsWith('/') : undefined
@@ -1401,24 +1408,15 @@ const compileRowTemplate = ({
             return pair
           }
 
-          const value = compiled.encodeValue(pair.rawValue.replaceAll('+', '%20'), 'query', true)
-
-          return toPair(`${pair.rawName}=${value}`)
+          return toPair(`${pair.rawName}=${pair.rawValue.replaceAll('+', '%20')}`)
         })
       : givenPairs
     const toRawRegex = (rawRegex: RegExp): RegExp => {
       return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
     }
     const spelledRegex = isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex
-    const runRegex = isWwwOptional ? rawRunOptionalWwwRegex : rawRunAsGivenRegex
-    const regex = toRawRegex(isRespelled ? runRegex : spelledRegex)
-    const givenPath = isLoose
-      ? tableUrl.path
-          .split('/')
-          .map((segment) => compiled.encodeValue(segment, 'path'))
-          .join('/')
-      : url.pathname
-    const pathname = isRespelled ? respellSlash(givenPath) : givenPath
+    const regex = isLoose ? toEscapedRegex(isWwwOptional, isRespelled, isCaseFree) : spelledRegex
+    const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
     const match = regex.exec(`${url.hostname}${pathname}`)
     const rawParams: RawParams = {}
 
@@ -1500,7 +1498,8 @@ const compileRowTemplate = ({
         continue
       }
 
-      const queryMatch = execOn(toRawRegex(param.rawRegex), rawValue)
+      const valueRegex = isLoose ? param.toEscapedRawRegex(isCaseFree) : toRawRegex(param.rawRegex)
+      const queryMatch = execOn(valueRegex, rawValue)
 
       if (!queryMatch) {
         return
@@ -1570,7 +1569,10 @@ const compileRowTemplate = ({
     const { rawFragmentRegex } = compiled
 
     if (rawFragmentRegex) {
-      const fragmentMatch = toRawRegex(rawFragmentRegex).exec(url.hash.slice(1))
+      const fragmentRegex = isLoose
+        ? compiled.toEscapedFragmentRegex(isCaseFree)
+        : toRawRegex(rawFragmentRegex)
+      const fragmentMatch = fragmentRegex?.exec(url.hash.slice(1))
 
       if (!fragmentMatch) {
         return
@@ -2100,12 +2102,20 @@ const createTable = <const Row extends UrlRow>({
     }),
   )
   const fixedQueryTemplates = compiled.filter((candidate) => candidate.fixedQuery.length > 0)
+  // A fixed value in another case, as `type=Post` for `type=post`, can be another feed on the
+  // server, so only the fixed case mark reads it as the same.
+  const isSameFixedValue = (value: string, fixedValue: string, isCaseFree: boolean): boolean => {
+    return isCaseFree
+      ? isAnyOf(value, fixedValue, (text) => text.toLowerCase())
+      : value === fixedValue
+  }
   // A parameter another template taking the same host and path sets to a value this one does
   // not set, tells the two apart too, also across keys, as `type=comments` on `/feed`.
   const getPathSelectorNames = (
     template: RowTemplate,
     hostPath: string,
     isWwwOptional: boolean,
+    isCaseFree: boolean,
   ): Array<string> => {
     return fixedQueryTemplates
       .filter((candidate) => {
@@ -2114,7 +2124,7 @@ const createTable = <const Row extends UrlRow>({
       .flatMap((candidate) => candidate.fixedQuery)
       .filter(([name, value]) => {
         return !template.fixedQuery.some(([ownName, ownValue]) => {
-          return isNameOf(name, ownName) && isAnyOf(value, ownValue, (text) => text.toLowerCase())
+          return isNameOf(name, ownName) && isSameFixedValue(value, ownValue, isCaseFree)
         })
       })
       .map(([name]) => name)
@@ -2124,6 +2134,7 @@ const createTable = <const Row extends UrlRow>({
     template: RowTemplate,
     tableUrl: TableUrl,
     isWwwOptional: boolean,
+    isCaseFree: boolean,
   ): boolean => {
     // A URL with no query has no parameter to refuse.
     if (!tableUrl.url.search) {
@@ -2133,7 +2144,7 @@ const createTable = <const Row extends UrlRow>({
     const row = rows[template.rowIndex]
     const names = [
       ...keySelectorNames[row.key],
-      ...getPathSelectorNames(template, tableUrl.hostPath, isWwwOptional),
+      ...getPathSelectorNames(template, tableUrl.hostPath, isWwwOptional, isCaseFree),
     ]
 
     // A passed query takes every parameter, so none names a feed the row doesn't know.
@@ -2154,9 +2165,8 @@ const createTable = <const Row extends UrlRow>({
         return false
       }
 
-      // A fixed value is read in any case, as the template reads it.
       return !rowFixedQuery.some(([fixedName, fixedValue]) => {
-        return isNameOf(name, fixedName) && isAnyOf(value, fixedValue, (text) => text.toLowerCase())
+        return isNameOf(name, fixedName) && isSameFixedValue(value, fixedValue, isCaseFree)
       })
     })
   }
@@ -2279,14 +2289,21 @@ const createTable = <const Row extends UrlRow>({
 
       const isCheckRefused = template.toRefusal(params) !== undefined
 
-      if (!isCheckRefused && !hasUnlistedSelector(template, tableUrl, isWwwOptional)) {
+      const isSelectorListed = !hasUnlistedSelector(template, tableUrl, isWwwOptional, false)
+      // A fixed value the URL gives in another case needs the fixed case mark.
+      const isSelectorCaseFree =
+        !isSelectorListed &&
+        hasFixedCaseMark &&
+        !hasUnlistedSelector(template, tableUrl, isWwwOptional, true)
+
+      if (!isCheckRefused && (isSelectorListed || isSelectorCaseFree)) {
         const taken: TakenTemplate = {
           template,
           params,
           lowercaseNames,
           tableUrl,
           isWwwOptional,
-          isMarkNeeded: isPipeRead || read.isCaseBlind || !spelledRead,
+          isMarkNeeded: isPipeRead || read.isCaseBlind || !spelledRead || isSelectorCaseFree,
         }
 
         if (spelledRead) {
