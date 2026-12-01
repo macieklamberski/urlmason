@@ -116,3 +116,78 @@ export const encodeDecoded = (value: string, encode: MapText): string => {
 export const encodeStrictValue = (value: string): string => {
   return encodeURIComponent(value).replace(subDelimiterRegex, toPercentEscape)
 }
+
+// A match of a regex on a text with its unreserved escapes decoded, which RFC 3986 makes the same
+// as their characters, given as a match on the text as written, so a check pattern that splits a
+// segment reads `1%32` as `12` and the value keeps its spelling. Without `isFixedEscaped`, an
+// escape outside every group is fixed text written with an escape, which matches only loosely.
+export const execUnescaped = (
+  regex: RegExp,
+  text: string,
+  isFixedEscaped: boolean,
+): RegExpExecArray | undefined => {
+  // The index in the text of each character of the decoded text, and of the end.
+  const starts: Array<number> = []
+  const escapes: Array<number> = []
+  let decoded = ''
+  let written = 0
+
+  for (const [index, piece] of text.split(singleEscapeRegex).entries()) {
+    const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
+
+    if (index % 2 === 1 && unreservedRegex.test(character)) {
+      escapes.push(decoded.length)
+      starts.push(written)
+      decoded += character
+      written += piece.length
+      continue
+    }
+
+    for (const offset of piece.split('').keys()) {
+      starts.push(written + offset)
+    }
+
+    decoded += piece
+    written += piece.length
+  }
+
+  starts.push(written)
+
+  const match = escapes.length > 0 ? regex.exec(decoded) : null
+
+  const whole = match?.indices?.[0]
+
+  if (!match?.indices || !whole) {
+    return
+  }
+
+  const ranges = Object.entries(match.indices.groups ?? {})
+  const isEscapeInGroup = (index: number): boolean => {
+    return ranges.some(([, range]) => range !== undefined && index >= range[0] && index < range[1])
+  }
+
+  if (!isFixedEscaped && !escapes.every(isEscapeInGroup)) {
+    return
+  }
+
+  const toWritten = (range: [number, number]): [number, number] => {
+    return [starts[range[0]], starts[range[1]]]
+  }
+  // A group the match skipped is left out, as it reads undefined either way.
+  const writtenRanges = ranges.flatMap(([group, range]) => {
+    return range === undefined ? [] : [[group, toWritten(range)] as const]
+  })
+  const [start, end] = toWritten(whole)
+  const result = [text.slice(start, end)] as RegExpExecArray
+  const indices = [[start, end]] as RegExpIndicesArray
+
+  indices.groups = Object.fromEntries(writtenRanges)
+  result.index = start
+  result.input = text
+  result.indices = indices
+  result.groups = Object.fromEntries(
+    writtenRanges.map(([group, range]) => [group, text.slice(...range)]),
+  )
+
+  return result
+}

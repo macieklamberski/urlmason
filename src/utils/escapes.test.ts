@@ -2,11 +2,14 @@ import { describe, expect, it } from 'bun:test'
 import {
   encodeDecoded,
   encodeStrictValue,
+  execUnescaped,
   isUtf8Text,
   toDecodedText,
   toDecodedUnit,
   toLowerCaseValue,
 } from './escapes.js'
+
+const slugIdRegex = /^(?<slug>[^/]+?)-(?<id>\d+)$/d
 
 describe('toDecodedText', () => {
   it('should decode the escapes of a character', () => {
@@ -384,5 +387,42 @@ describe('encodeStrictValue', () => {
     const value = ''
 
     expect(encodeStrictValue(value)).toBe(value)
+  })
+})
+
+describe('execUnescaped', () => {
+  it('should match a value with an unreserved escape as written', () => {
+    const value = 'post-1%32'
+    const match = execUnescaped(slugIdRegex, value, false)
+
+    const idRange = match?.indices?.groups?.id
+
+    expect(match?.groups).toEqual({ slug: 'post', id: '1%32' })
+    expect(idRange).toEqual([5, 9])
+  })
+
+  it('should keep the escape of a reserved character', () => {
+    const value = 'post-1%2F'
+
+    expect(execUnescaped(slugIdRegex, value, false)).toBeUndefined()
+  })
+
+  it('should return undefined for fixed text written with an escape', () => {
+    const value = 'post%2D12'
+
+    expect(execUnescaped(slugIdRegex, value, false)).toBeUndefined()
+  })
+
+  it('should match fixed text written with an escape when it is allowed', () => {
+    const value = 'post%2D1%32'
+    const match = execUnescaped(slugIdRegex, value, true)
+
+    expect(match?.groups).toEqual({ slug: 'post', id: '1%32' })
+  })
+
+  it('should return undefined for a text without escapes', () => {
+    const value = 'post-x'
+
+    expect(execUnescaped(slugIdRegex, value, false)).toBeUndefined()
   })
 })
