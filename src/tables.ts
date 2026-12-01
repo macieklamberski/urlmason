@@ -1490,8 +1490,13 @@ const compileRowTemplate = ({
 
       // The read took the URL, so a flag's pair holds no value.
       if (param.isFlag) {
-        // A flag written with an equals sign and no value, as `?xml=`, is the flag.
+        // A flag written with an equals sign and no value, as `?xml=`, is the flag, read loosely
+        // since the main URL writes it without the sign.
         if (rawValue !== undefined) {
+          if (!isLoose) {
+            return
+          }
+
           respelledPairs[index] = toPair(rawName)
         }
 
@@ -1526,7 +1531,8 @@ const compileRowTemplate = ({
       const flagMatch =
         index === -1 ? undefined : toRawRegex(flag.rawRegex).exec(pairs[index].rawName)
 
-      if (!flagMatch) {
+      // A flag written with an equals sign and no value, as `?article12=`, is read loosely.
+      if (!flagMatch || (pairs[index].rawValue !== undefined && !isLoose)) {
         return
       }
 
@@ -1536,7 +1542,7 @@ const compileRowTemplate = ({
         return
       }
 
-      // A flag written with an equals sign and no value, as `?article12=`, is the flag.
+      // The flag is written as the template writes it, without an equals sign.
       respelledPairs[index] = toPair(respelledName.text)
     }
 
@@ -2909,8 +2915,9 @@ const createTable = <const Row extends UrlRow>({
         : `${mainUrl}${reservedRest}`
     }
 
-    // A fragment the alias writes is its own, and no part of a main URL that writes none.
-    const givenHash = template.hasFragment ? '' : url.hash
+    // A fragment the alias writes is its own, and no part of a main URL that writes none. A bare
+    // `#` stays.
+    const givenHash = template.hasFragment ? '' : readQuery(tableUrl).hash
 
     // The fragment stays as given, as on a URL already on its main host.
     return `${mainUrl}${rawUrl.hash ?? givenHash}`

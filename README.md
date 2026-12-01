@@ -384,7 +384,7 @@ A list right in front of a `{+x}`, as `{/options*}/{+source}`, shares its segmen
 
 A template may write a fragment, as `#!/video/{id}` or `{#x}`, and then reads only a URL that carries it. A value in it stops at a slash, as in a path, and `{+x}` and `{#x}` read as written. A template without a fragment reads a URL whatever its fragment.
 
-A value inside the name of a flag stops at a slash, as in a path, so a value with a slash builds no URL. Two flags whose names start alike each read their own pair, and a flag given twice reads as not exact.
+A value inside the name of a flag stops at a slash, as in a path, so a value with a slash builds no URL. Two flags whose names start alike each read their own pair, and a flag given twice reads as not exact, as does one written with an equals sign, as `?xml=`, whose main URL writes `?xml`.
 
 A name holds one value, as RFC 6570 builds it. A template may write a name twice, as `/{user}/{user}`, and a URL may give a query name the template takes twice, as `?q=cats&q=cats`. Either reads only when every copy holds the same value, so `/alice/bob` and `?q=cats&q=dogs` read nothing. Copies of a name the `valueCase` mark covers hold the same value in any letter case, so `/Alice/alice` reads `alice`. A list in place of the one value would build back as `/alice,bob/alice,bob`.
 
