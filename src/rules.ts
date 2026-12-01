@@ -301,8 +301,8 @@ export const validateOptionalPlacement = (
 }
 
 // A placeholder names a parameter only in a flag, as `?article{id}`, and never one with a value,
-// as `?{name}=1`, or one written escaped, as `?%7Bname%7D`. A list in the query is built joined by
-// commas and read back as one value.
+// as `?{name}=1`. A flag never writes one escaped, as `?%7Bname%7D`, which a value holds as fixed
+// text. A list in the query is built joined by commas and read back as one value.
 export const validateQueryPlaceholders = (
   template: string,
   nameFlags: Array<string>,
@@ -314,7 +314,7 @@ export const validateQueryPlaceholders = (
   }
   const decodedTexts = [...nameFlags, ...valueEntries.flat()]
   const decodedCount = decodedTexts.reduce((count, text) => count + countPlaceholders(text), 0)
-  // An escaped brace decodes to a placeholder the template does not write, as `%7Bid%7D`.
+  // An escaped brace in a name decodes to a placeholder the template does not write, as `%7Bid%7D`.
   const isEscapedPlaceholder = decodedCount !== countPlaceholders(search ?? '')
 
   const hasNamedValue = valueEntries.some(([name]) => name.includes('{'))

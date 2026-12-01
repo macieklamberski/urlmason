@@ -62,6 +62,7 @@ import {
   toSlotText,
   toValueParts,
   toValueText,
+  unmarkBraces,
 } from './templates.js'
 import type {
   UrlBuildOptions,
@@ -1031,9 +1032,11 @@ const compileRowTemplate = ({
   const shapePath = readPath.replace(placeholderRegex, toShapePlaceholder)
   // A read takes a URL under either scheme and a parameter by its name, so neither is text that
   // stands where another template takes a value.
-  const fixedText = [host, readPath, ...parsed.nameFlags, ...ownParams.map((param) => param.value)]
-    .join('')
-    .replace(placeholderRegex, '')
+  const fixedText = unmarkBraces(
+    [host, readPath, ...parsed.nameFlags, ...ownParams.map((param) => param.value)]
+      .join('')
+      .replace(placeholderRegex, ''),
+  )
   // A `#` is in no template, so an open template shares its shape with no template that is not.
   const shape = `${shapePath}${isOpenEnded ? '#' : ''}?${shapeQuery}`
 
@@ -1887,7 +1890,7 @@ const compileRowTemplate = ({
     ownNames,
     optionalNames: parsed.optionalNames,
     hostNames,
-    fixedQuery: fixedParams.map((param) => [param.name, param.value]),
+    fixedQuery: fixedParams.map((param) => [param.name, unmarkBraces(param.value)]),
     valueNames: ownParams.filter((param) => param.value.includes('{')).map((param) => param.name),
     readOwnPair,
     asGivenRegex,

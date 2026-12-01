@@ -6,6 +6,7 @@ import {
   escapeRegex,
   execOn,
   getQueryParamValues,
+  isAnyOf,
   isBoolean,
   isHttpUrl,
   isNullish,
@@ -284,6 +285,21 @@ type CompileOptions = {
 
 // A list holds the slash in front of it, `{/name*}`, which the name leaves out.
 export const placeholderRegex = /\{\/?(\w+\*?)\}/g
+
+// An escaped brace in a query value is fixed text, as `%7Bid%7D`. It is held as a private-use mark
+// while the value is decoded, so no placeholder is read in it, and written back as the brace.
+const escapedBraceRegex = /%7([bd])/gi
+const braceMarkRegex = /[\uE000\uE001]/g
+
+const markEscapedBraces: MapText = (text) => {
+  return text.replace(escapedBraceRegex, (_escape, letter: string) => {
+    return isAnyOf(letter, 'b') ? '\uE000' : '\uE001'
+  })
+}
+
+export const unmarkBraces: MapText = (text) => {
+  return text.replace(braceMarkRegex, (mark) => (mark === '\uE000' ? '{' : '}'))
+}
 
 // A host ends where a path, a query or a list starts, as `{host}{/base*}`.
 const templateRegex =
@@ -911,7 +927,10 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   const passedName = queryNames.at(-1)?.endsWith('*') ? queryNames.pop()?.slice(0, -1) : undefined
   const optionalNames = queryNames
   const isOpen = givenPath.endsWith(openTailSuffix)
-  const entries = search ? [...toSearchParams(parseQuery(search))] : []
+  const pairs = parseQuery(search ?? '').map((pair) => {
+    return { ...pair, rawValue: pair.rawValue && markEscapedBraces(pair.rawValue) }
+  })
+  const entries = [...toSearchParams(pairs)]
 
   const isNameFlag = ([name, value]: [string, string]): boolean => {
     return name.includes('{') && !value
@@ -1059,10 +1078,13 @@ export const compileTemplate = ({
     return true
   }
   // A `;` would split a pair under the semicolon separator mark.
-  const encodeQueryText = (text: string): string => {
+  const encodeQueryPiece = (text: string): string => {
     const written = encodeParserText(encodeText(text), 'query')
 
     return lenient.semicolonSeparator === true ? written.replaceAll(';', '%3B') : written
+  }
+  const encodeQueryText = (text: string): string => {
+    return encodeQueryPiece(unmarkBraces(text))
   }
   // A `=` in a name would end it there.
   const encodeQueryName = (name: string): string => {
@@ -1102,6 +1124,7 @@ export const compileTemplate = ({
       text,
       wrapCapture: captureIn('query'),
       capture,
+      mapLiteral: unmarkBraces,
       patterns: splitPatterns,
     })
     const isShared = countValues(text.split(placeholderRegex)) > 1
@@ -1624,7 +1647,7 @@ export const compileTemplate = ({
 
   const writtenPath = encodeLiteral(path, 'path')
   const encodePrettyQueryValue = (value: string): string => {
-    return encodeDecoded(value, encodeQueryText)
+    return encodeDecoded(value, encodeQueryPiece)
   }
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
