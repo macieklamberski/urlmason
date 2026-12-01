@@ -1425,11 +1425,7 @@ const compileRowTemplate = ({
     const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
     // A value a check pattern reads in a segment it shares is matched with its unreserved escapes
     // as their characters, as the decoded read matched it.
-    const execRaw = (rawRegex: RegExp, text: string | undefined): RegExpExecArray | undefined => {
-      if (text === undefined) {
-        return
-      }
-
+    const execRaw = (rawRegex: RegExp, text: string): RegExpExecArray | undefined => {
       return rawRegex.exec(text) ?? execUnescaped(rawRegex, text, isLoose)
     }
     const match = execRaw(regex, `${url.hostname}${pathname}`)
@@ -1519,7 +1515,7 @@ const compileRowTemplate = ({
       }
 
       const valueRegex = isLoose ? param.toEscapedRawRegex(isCaseFree) : toRawRegex(param.rawRegex)
-      const queryMatch = execRaw(valueRegex, rawValue)
+      const queryMatch = rawValue === undefined ? undefined : execRaw(valueRegex, rawValue)
 
       if (!queryMatch) {
         return
