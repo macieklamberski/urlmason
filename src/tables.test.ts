@@ -2231,9 +2231,9 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep escaped brackets in a query value', () => {
+    it('should decode escaped brackets in a query value', () => {
       const value = 'https://example.com/tags.rss?tag=%5Bnews%5D'
-      const expected = 'https://feeds.example.com/tags.rss?tag=%5Bnews%5D'
+      const expected = 'https://feeds.example.com/tags.rss?tag=[news]'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
@@ -5183,7 +5183,7 @@ describe('defineTable', () => {
 
     it('should write a fixed query value escaped in another case in the case of its template', () => {
       const value = 'https://example.com/search?q=Hello%21&format=%52SS'
-      const expected = 'https://example.com/search?q=Hello%21&format=rss'
+      const expected = 'https://example.com/search?q=Hello!&format=rss'
 
       expect(fixedCased.getMainUrl(value)).toBe(expected)
     })
@@ -6484,6 +6484,56 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with escapes in a value of a main URL', () => {
+    const notes = defineTable([
+      { key: 'note', main: 'https://example.com/notes/{title}' },
+      { key: 'search', main: 'https://example.com/search?q={query}' },
+      { key: 'link', main: 'https://example.com/link/{+target}' },
+    ])
+
+    it('should decode an escape a path reads the same raw', () => {
+      const value = 'https://example.com/notes/Hello%21'
+      const expected = 'https://example.com/notes/Hello!'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should decode an escape a query reads the same raw', () => {
+      const value = 'https://example.com/search?q=a%7Cb'
+      const expected = 'https://example.com/search?q=a|b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped plus in a path value', () => {
+      const value = 'https://example.com/notes/c%2B%2B'
+      const expected = 'https://example.com/notes/c%2B%2B'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped ampersand in a query value', () => {
+      const value = 'https://example.com/search?q=a%26b'
+      const expected = 'https://example.com/search?q=a%26b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a reserved value as written', () => {
+      const value = 'https://example.com/link/a%21b'
+      const expected = 'https://example.com/link/a%21b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep escapes in a strict main URL', () => {
+      const value = 'https://example.com/notes/Hello!'
+      const expected = 'https://example.com/notes/Hello%21'
+
+      expect(notes.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+  })
+
   describe('with an escaped brace in fixed query text', () => {
     const profiles = defineTable([
       {
@@ -6645,7 +6695,7 @@ describe('defineTable', () => {
         checks: { id: digitsRegex },
       })
       const value = 'https://example.com/post-1%32'
-      const expected = 'https://example.com/post-1%32'
+      const expected = 'https://example.com/post-12'
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
@@ -6655,7 +6705,7 @@ describe('defineTable', () => {
         checks: { id: digitsRegex },
       })
       const value = 'https://example.com/post?v=news_1%32'
-      const expected = 'https://example.com/post?v=news_1%32'
+      const expected = 'https://example.com/post?v=news_12'
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
@@ -6665,7 +6715,7 @@ describe('defineTable', () => {
         checks: { id: digitsRegex },
       })
       const value = 'https://example.com/post#news_1%32'
-      const expected = 'https://example.com/post#news_1%32'
+      const expected = 'https://example.com/post#news_12'
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
@@ -6675,7 +6725,7 @@ describe('defineTable', () => {
         checks: { id: digitsRegex },
       })
       const value = 'https://example.com/post%2D1%32'
-      const expected = 'https://example.com/post-1%32'
+      const expected = 'https://example.com/post-12'
 
       const match = table.readUrl(value)
 
@@ -7733,16 +7783,16 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep an escaped reserved character of a query value beside an escaped fixed value', () => {
+    it('should decode an escaped reserved character of a query value beside an escaped fixed value', () => {
       const value = 'https://example.com/search?q=Hello%21&alt=%72ss'
-      const expected = 'https://example.com/search?q=Hello%21&alt=rss'
+      const expected = 'https://example.com/search?q=Hello!&alt=rss'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep an escaped equals sign of a query value beside an escaped fixed value', () => {
+    it('should decode an escaped equals sign of a query value beside an escaped fixed value', () => {
       const value = 'https://example.com/search?q=a%3Db&alt=%72ss'
-      const expected = 'https://example.com/search?q=a%3Db&alt=rss'
+      const expected = 'https://example.com/search?q=a=b&alt=rss'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
@@ -7789,9 +7839,9 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep an escape of fixed text that a path value holds in the value', () => {
+    it('should decode an escape of fixed text that a path value holds', () => {
       const value = 'https://example.com/tag/c%3Arss%3Arss'
-      const expected = 'https://example.com/tag/c%3Arss:rss'
+      const expected = 'https://example.com/tag/c:rss:rss'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })

@@ -81,8 +81,11 @@ import type {
   UrlValues,
 } from './types.js'
 import {
+  encodeDecoded,
   execUnescaped,
   isUtf8Text,
+  pathKeptRegex,
+  queryKeptRegex,
   singleEscapeRegex,
   toDecodedText,
   toLowerCaseValue,
@@ -96,6 +99,7 @@ import {
   isEntityPair,
   isNamed,
   isNameOf,
+  nonAsciiRegex,
   parseQuery,
   type QueryPair,
   readAmpersandEntities,
@@ -171,6 +175,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     pipeNames: Array<string>
     // The template's URL with values written as they were read, and the pairs no row names kept.
     getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
+    // Whether a value of the URL holds an escape a pretty main URL writes raw, as `Hello%21`.
+    hasPrettierValue: (rawParams: RawParams) => boolean
     // The origin of a template that writes `https` itself, with the host values as the URL has them.
     getHttpsOrigin: (rawParams: RawParams) => string | undefined
     // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
@@ -361,6 +367,14 @@ const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
 const portRegex = /:\d+$/
+
+// A value as a URL spells it, with each escape a pretty build decodes in the part written raw, so
+// `Hello%21` is `Hello!` while `c%2B%2B` stays, and every raw character kept as the URL spells it.
+const toPrettySpelling = (text: string, part: TextPart): string => {
+  const keptRegex = part === 'query' ? queryKeptRegex : pathKeptRegex
+
+  return encodeDecoded(text, (piece) => piece.replace(nonAsciiRegex, encodeURIComponent), keptRegex)
+}
 
 // The host a row whose host is one placeholder is read on in any-host reads, with the path behind
 // the base as its path.
@@ -1017,6 +1031,7 @@ const compileRowTemplate = ({
     hasSlash !== undefined && (rowLenient?.trailingSlash ?? lenient?.trailingSlash) === true
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
+  const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
   const flagShapes = parsed.nameFlags.map((text) =>
@@ -1648,6 +1663,18 @@ const compileRowTemplate = ({
     return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
   }
 
+  // A reserved value and a list read as written, and a host takes no escape a parser keeps.
+  const toMainSpelling = (name: string, rawParam: RawParams[string]): string => {
+    const { value, part } = rawParam
+    const isAsWritten = part === 'host' || everyReservedName.includes(name) || listNames.has(name)
+
+    return isAsWritten ? value : toPrettySpelling(value, part)
+  }
+  const hasPrettierValue: RowTemplate['hasPrettierValue'] = (rawParams) => {
+    return Object.entries(rawParams).some(([name, rawParam]) => {
+      return toMainSpelling(name, rawParam) !== rawParam.value
+    })
+  }
   const getRawUrl: RowTemplate['getRawUrl'] = (rawRead, keptPairs) => {
     const rawParams = rawRead.params
     let isFilled = true
@@ -1663,8 +1690,12 @@ const compileRowTemplate = ({
         return ''
       }
 
-      if (rawParam.part === part || plainValueRegex.test(rawParam.value)) {
+      if (plainValueRegex.test(rawParam.value)) {
         return rawParam.value
+      }
+
+      if (rawParam.part === part) {
+        return toMainSpelling(name, rawParam)
       }
 
       if (part === 'host' || !isString(value)) {
@@ -1904,6 +1935,7 @@ const compileRowTemplate = ({
     isSlashRun,
     pipeNames,
     getRawUrl,
+    hasPrettierValue,
     getHttpsOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,
@@ -2851,7 +2883,9 @@ const createTable = <const Row extends UrlRow>({
 
     // A respelled or loosely read URL is written from its values, as an alias is, so the main URL
     // has the slash, the fixed text and the one copy of each pair its template writes.
-    if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose) {
+    const isPrettySpelled = !main.hasPrettierValue(rawRead.params)
+
+    if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
       const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
 
       if (hasReserved) {
