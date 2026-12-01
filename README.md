@@ -327,8 +327,19 @@ Values side by side can be split in many ways, and the limit keeps a crafted URL
 
 Builds come in two spellings, picked per call with `{ encoding }`:
 
-- **`pretty`, the default,** decodes a value's escapes of every character a parser reads the same raw in the part, then writes every character the part allows, so `Ann Lee!` builds `/@Ann%20Lee!/feed` and `Hello%21` builds `Hello!`. An escape stays, in uppercase hex, where the raw character would change what a server reads: `%`, `#` and `+` in every part, since a server can read a raw `+` as a space, `&` and `'` in a query, `=` in a query name, and `/`, `?` and `\` in a path. So does an escape of a character a parser escapes itself, as `%7B` in a path, and one that decodes to no character, as `%E0%A4` of a cut-off `अ`. Fixed text the template writes follows the same rule in every part, so `?q=%7Bid%7D` builds `?q={id}`, `?q=a%26b` builds `?q=a%26b` and `/a%72chive` builds `/archive`.
-- **`strict`** writes a value as RFC 6570 does, encoding everything outside the unreserved characters, so the same value builds `/@Ann%20Lee%21/feed`. Fixed text keeps its escapes and also escapes every character RFC 3986 keeps out of its part, so `?q=[x]` builds `?q=%5Bx%5D` and `/a|b` builds `/a%7Cb`.
+- **`pretty`, the default,** decodes an escape wherever the raw character reads the same, so `Ann Lee!` builds `/@Ann%20Lee!/feed` and `Hello%21` builds `Hello!`. An escape stays where the raw character would change what a server reads, as `c%2B%2B`, since a raw `+` can read as a space.
+- **`strict`** writes a value as RFC 6570 does, encoding everything outside the unreserved characters, so the same value builds `/@Ann%20Lee%21/feed`.
+
+Fixed text the template writes follows the same rule as values, in every part.
+
+<details>
+<summary>Escapes each encoding keeps</summary>
+
+A pretty build keeps an escape, in uppercase hex, of `%`, `#` and `+` in every part, of `&` and `'` in a query, of `=` in a query name, and of `/`, `?` and `\` in a path. It also keeps the escape of a character a parser escapes itself in the part, as `%7B` in a path, and one that decodes to no character, as `%E0%A4` of a cut-off `अ`. So `?q=%7Bid%7D` builds `?q={id}`, `?q=a%26b` builds `?q=a%26b` and `/a%72chive` builds `/archive`.
+
+A strict build keeps the escapes fixed text writes and escapes every character RFC 3986 keeps out of the part, so `?q=[x]` builds `?q=%5Bx%5D` and `/a|b` builds `/a%7Cb`.
+
+</details>
 
 <details>
 <summary>Main URLs under each encoding</summary>
