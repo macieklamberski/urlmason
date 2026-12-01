@@ -353,6 +353,7 @@ const escapedPipeRegex = /%7c/gi
 const percentEscapeRegex = /%[0-9a-f]{2}/gi
 const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
+const httpSchemeRegex = /^http:/
 const portRegex = /:\d+$/
 
 // The host a row whose host is one placeholder is read on in any-host reads, with the path behind
@@ -2865,7 +2866,10 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
-    const mainUrl = `${rawUrl.base}${writeQuery(rawUrl.pairs)}`
+    // An `https` URL read by its row's main template stays `https`, as it does on an exact read.
+    const isSchemeKept = !template.isAlias && url.protocol === 'https:'
+    const base = isSchemeKept ? rawUrl.base.replace(httpSchemeRegex, 'https:') : rawUrl.base
+    const mainUrl = `${base}${writeQuery(rawUrl.pairs)}`
 
     // A port the main URL cannot keep, as one on a host it writes itself, leaves the URL as it is.
     if (url.port && parseUrl(mainUrl)?.port !== url.port) {

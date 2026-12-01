@@ -7403,6 +7403,10 @@ describe('defineTable', () => {
       { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
     ])
 
+    const insecureEscapedFixed = defineTable([
+      { key: 'theme', main: 'http://example.com/theme/{id}/rss' },
+    ])
+
     it('should not mark fixed text of a query value written with an escape as exact', () => {
       const value = 'https://example.com/rss?q=by%3Aalice'
       const match = escapedFixed.readUrl(value)
@@ -7570,6 +7574,13 @@ describe('defineTable', () => {
 
       expect(match?.isExactMatch).toBe(false)
       expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should keep https in the main URL of escaped fixed text of a template that writes http', () => {
+      const value = 'https://example.com/t%68eme/1/rss'
+      const expected = 'https://example.com/theme/1/rss'
+
+      expect(insecureEscapedFixed.getMainUrl(value)).toBe(expected)
     })
   })
 
