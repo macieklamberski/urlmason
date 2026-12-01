@@ -2102,12 +2102,20 @@ const createTable = <const Row extends UrlRow>({
     }),
   )
   const fixedQueryTemplates = compiled.filter((candidate) => candidate.fixedQuery.length > 0)
+  // A fixed value in another case, as `type=Post` for `type=post`, can be another feed on the
+  // server, so only the fixed case mark reads it as the same.
+  const isSameFixedValue = (value: string, fixedValue: string, isCaseFree: boolean): boolean => {
+    return isCaseFree
+      ? isAnyOf(value, fixedValue, (text) => text.toLowerCase())
+      : value === fixedValue
+  }
   // A parameter another template taking the same host and path sets to a value this one does
   // not set, tells the two apart too, also across keys, as `type=comments` on `/feed`.
   const getPathSelectorNames = (
     template: RowTemplate,
     hostPath: string,
     isWwwOptional: boolean,
+    isCaseFree: boolean,
   ): Array<string> => {
     return fixedQueryTemplates
       .filter((candidate) => {
@@ -2116,7 +2124,7 @@ const createTable = <const Row extends UrlRow>({
       .flatMap((candidate) => candidate.fixedQuery)
       .filter(([name, value]) => {
         return !template.fixedQuery.some(([ownName, ownValue]) => {
-          return isNameOf(name, ownName) && isAnyOf(value, ownValue, (text) => text.toLowerCase())
+          return isNameOf(name, ownName) && isSameFixedValue(value, ownValue, isCaseFree)
         })
       })
       .map(([name]) => name)
@@ -2126,6 +2134,7 @@ const createTable = <const Row extends UrlRow>({
     template: RowTemplate,
     tableUrl: TableUrl,
     isWwwOptional: boolean,
+    isCaseFree: boolean,
   ): boolean => {
     // A URL with no query has no parameter to refuse.
     if (!tableUrl.url.search) {
@@ -2135,7 +2144,7 @@ const createTable = <const Row extends UrlRow>({
     const row = rows[template.rowIndex]
     const names = [
       ...keySelectorNames[row.key],
-      ...getPathSelectorNames(template, tableUrl.hostPath, isWwwOptional),
+      ...getPathSelectorNames(template, tableUrl.hostPath, isWwwOptional, isCaseFree),
     ]
 
     // A passed query takes every parameter, so none names a feed the row doesn't know.
@@ -2156,9 +2165,8 @@ const createTable = <const Row extends UrlRow>({
         return false
       }
 
-      // A fixed value is read in any case, as the template reads it.
       return !rowFixedQuery.some(([fixedName, fixedValue]) => {
-        return isNameOf(name, fixedName) && isAnyOf(value, fixedValue, (text) => text.toLowerCase())
+        return isNameOf(name, fixedName) && isSameFixedValue(value, fixedValue, isCaseFree)
       })
     })
   }
@@ -2281,14 +2289,21 @@ const createTable = <const Row extends UrlRow>({
 
       const isCheckRefused = template.toRefusal(params) !== undefined
 
-      if (!isCheckRefused && !hasUnlistedSelector(template, tableUrl, isWwwOptional)) {
+      const isSelectorListed = !hasUnlistedSelector(template, tableUrl, isWwwOptional, false)
+      // A fixed value the URL gives in another case needs the fixed case mark.
+      const isSelectorCaseFree =
+        !isSelectorListed &&
+        hasFixedCaseMark &&
+        !hasUnlistedSelector(template, tableUrl, isWwwOptional, true)
+
+      if (!isCheckRefused && (isSelectorListed || isSelectorCaseFree)) {
         const taken: TakenTemplate = {
           template,
           params,
           lowercaseNames,
           tableUrl,
           isWwwOptional,
-          isMarkNeeded: isPipeRead || read.isCaseBlind || !spelledRead,
+          isMarkNeeded: isPipeRead || read.isCaseBlind || !spelledRead || isSelectorCaseFree,
         }
 
         if (spelledRead) {

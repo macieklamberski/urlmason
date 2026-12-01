@@ -7242,11 +7242,27 @@ describe('defineTable', () => {
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the main URL of an alias given a fixed value of the main URL in another case', () => {
+    it('should return undefined for an alias given a fixed value of the main URL in another case', () => {
+      const value = 'https://old.example.com/bob?format=RSS'
+
+      expect(moves.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should write the main URL of an alias given a fixed value of the main URL in another case under the fixed case mark', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+        ],
+        { lenient: { fixedCase: true } },
+      )
       const value = 'https://old.example.com/bob?format=RSS'
       const expected = 'https://example.com/feed.php?format=rss&u=bob'
 
-      expect(moves.getMainUrl(value)).toBe(expected)
+      expect(table.getMainUrl(value)).toBe(expected)
     })
 
     it('should write the main URL of an alias given a value of the main URL escaped', () => {
@@ -7530,6 +7546,30 @@ describe('defineTable', () => {
       const value = 'https://example.com/rss?q=BY%3Aalice'
 
       expect(escapedFixed.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a fixed value of the main URL in another case read through an alias', () => {
+      const value = 'https://example.com/rss?type=Post&q=by:alice'
+
+      expect(escapedFixed.readUrl(value)).toBeUndefined()
+    })
+
+    it('should mark a fixed value of the main URL in another case read through an alias as lenient under the fixed case mark', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+        ],
+        { lenient: { fixedCase: true } },
+      )
+      const value = 'https://example.com/rss?type=Post&q=by:alice'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+      expect(match?.isLenientMatch).toBe(true)
     })
   })
 
