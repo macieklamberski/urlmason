@@ -134,6 +134,20 @@ describe('toLowerCaseValue', () => {
     expect(toLowerCaseValue(value)).toBe(expected)
   })
 
+  it('should write an escaped unreserved character as the character in lowercase', () => {
+    const value = 'AB%44C'
+    const expected = 'abdc'
+
+    expect(toLowerCaseValue(value)).toBe(expected)
+  })
+
+  it('should keep the escape of a reserved character', () => {
+    const value = 'A%2BB'
+    const expected = 'a%2Bb'
+
+    expect(toLowerCaseValue(value)).toBe(expected)
+  })
+
   it('should write a letter outside ASCII in lowercase', () => {
     const value = 'CAFÉ'
     const expected = 'café'
