@@ -3458,7 +3458,7 @@ describe('defineTable', () => {
       }
       const readBack = (table: SpellingTable, url: string) => {
         const match = table.readUrl(url)
-        const refs = URL.parse(url)?.searchParams.getAll('ref')
+        const refs = parseUrl(url)?.searchParams.getAll('ref')
 
         return {
           key: match?.key,
