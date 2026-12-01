@@ -422,7 +422,7 @@ const lowercaseMarked = (
   const values = { ...params }
 
   for (const name of markedNames) {
-    values[name] = toAsciiLowerCase(params[name])
+    setKey(values, name, toAsciiLowerCase(params[name]))
   }
 
   const checkParams = toCheckParams(values)
@@ -507,9 +507,9 @@ const toCheckFunctions = <Rest extends Array<unknown>>(
     const hostCheck = functions[name]
 
     if (hostCheck) {
-      functions[name] = (value, ...rest) => {
+      setKey(functions, name, (value, ...rest) => {
         return hostCheck(value.replace(portRegex, ''), ...rest)
-      }
+      })
     }
   }
 
@@ -521,15 +521,15 @@ const toJobValues = (jobs: TemplateJobs | undefined, origin: SiteOrigin): UrlVal
   const values: UrlValues = {}
 
   if (jobs?.schemeName !== undefined) {
-    values[jobs.schemeName] = origin.scheme
+    setKey(values, jobs.schemeName, origin.scheme)
   }
 
   if (jobs?.hostName !== undefined) {
-    values[jobs.hostName] = origin.host
+    setKey(values, jobs.hostName, origin.host)
   }
 
   if (jobs?.parentName !== undefined) {
-    values[jobs.parentName] = origin.parent
+    setKey(values, jobs.parentName, origin.parent)
   }
 
   return values
@@ -854,11 +854,11 @@ const compileRowTemplate = ({
       const check = givenRowChecks?.[name] ?? options.checks?.[name]
 
       if (check instanceof RegExp && isAnyOf(check.flags, ['', 'i'])) {
-        splitPatterns[name] = toEntrySource(check)
+        setKey(splitPatterns, name, toEntrySource(check))
       }
 
       if (check instanceof RegExp && !check.flags) {
-        writtenSplitPatterns[name] = toEntrySource(check)
+        setKey(writtenSplitPatterns, name, toEntrySource(check))
       }
     }
   }
@@ -942,11 +942,15 @@ const compileRowTemplate = ({
     const hostCaptures: Record<string, string> = {}
 
     if (jobs.hostName !== undefined) {
-      hostCaptures[jobs.hostName] = isAnyHost ? anyHostSource : `(?:${hostSources.join('|')})`
+      setKey(
+        hostCaptures,
+        jobs.hostName,
+        isAnyHost ? anyHostSource : `(?:${hostSources.join('|')})`,
+      )
     }
 
     if (jobs.parentName !== undefined) {
-      hostCaptures[jobs.parentName] = isAnyHost ? anyHostSource : domainSource
+      setKey(hostCaptures, jobs.parentName, isAnyHost ? anyHostSource : domainSource)
     }
 
     const hostSource = toRegexSource({
@@ -992,11 +996,15 @@ const compileRowTemplate = ({
     const key = `${isWwwOptional}${isRun}${isCaseFree}`
 
     if (!escapedRegexes[key]) {
-      escapedRegexes[key] = toHostPathRegex({
-        pathPattern: compiled.toEscapedPathSource(isRun, isCaseFree),
-        flags: isCaseFree ? 'di' : 'd',
-        isWwwOptional,
-      })
+      setKey(
+        escapedRegexes,
+        key,
+        toHostPathRegex({
+          pathPattern: compiled.toEscapedPathSource(isRun, isCaseFree),
+          flags: isCaseFree ? 'di' : 'd',
+          isWwwOptional,
+        }),
+      )
     }
 
     return escapedRegexes[key]
@@ -1149,7 +1157,7 @@ const compileRowTemplate = ({
         return false
       }
 
-      params[name] = value
+      setKey(params, name, value)
     }
 
     return true
@@ -1283,11 +1291,11 @@ const compileRowTemplate = ({
 
     // A host is read with its port, as `forSite` fills it.
     if (jobs.hostName !== undefined) {
-      params[jobs.hostName] = url.host
+      setKey(params, jobs.hostName, url.host)
     }
 
     if (jobs.schemeName !== undefined) {
-      params[jobs.schemeName] = url.protocol.slice(0, -1)
+      setKey(params, jobs.schemeName, url.protocol.slice(0, -1))
     }
 
     if (reservedNames.length > 0 && !readReserved(match, tableUrl, params)) {
@@ -1349,7 +1357,7 @@ const compileRowTemplate = ({
         return false
       }
 
-      rawParams[name] = { value, part }
+      setKey(rawParams, name, { value, part })
 
       return true
     })
@@ -1378,7 +1386,7 @@ const compileRowTemplate = ({
       const lowercased = isLowercased ? toLowerCaseValue(written) : written
       const value = isPiped ? lowercased.replace(escapedPipeRegex, '|') : lowercased
 
-      groups[group] = value
+      setKey(groups, group, value)
       text = `${text.slice(0, range[0])}${value}${text.slice(range[1])}`
     }
 
@@ -1487,7 +1495,7 @@ const compileRowTemplate = ({
         ? lowercasePair(index)
         : (pairs[index].rawValue ?? '')
 
-      rawParams[name] = { value, part: 'query' }
+      setKey(rawParams, name, { value, part: 'query' })
     }
 
     for (const param of ownParams) {
@@ -1605,11 +1613,11 @@ const compileRowTemplate = ({
     }
 
     if (jobs.hostName !== undefined) {
-      rawParams[jobs.hostName] = { value: url.host, part: 'host' }
+      setKey(rawParams, jobs.hostName, { value: url.host, part: 'host' })
     }
 
     if (jobs.schemeName !== undefined) {
-      rawParams[jobs.schemeName] = { value: url.protocol.slice(0, -1), part: 'host' }
+      setKey(rawParams, jobs.schemeName, { value: url.protocol.slice(0, -1), part: 'host' })
     }
 
     return {
@@ -1804,7 +1812,7 @@ const compileRowTemplate = ({
     }
 
     for (const name of Object.keys(values)) {
-      values[name] = lowercaseValues[toBareName(name)]
+      setKey(values, name, lowercaseValues[toBareName(name)])
     }
 
     const url = builtCompiled.fill(values, encoding)
@@ -2277,7 +2285,7 @@ const createTable = <const Row extends UrlRow>({
         const value = pipedParams[name]
 
         if (isString(value)) {
-          pipedParams[name] = value.replace(escapedPipeRegex, '|')
+          setKey(pipedParams, name, value.replace(escapedPipeRegex, '|'))
         }
       }
 
@@ -2492,7 +2500,7 @@ const createTable = <const Row extends UrlRow>({
         return
       }
 
-      values[name] = sample
+      setKey(values, name, sample)
     }
 
     return template.fillUrl(values)

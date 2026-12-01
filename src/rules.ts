@@ -1,4 +1,4 @@
-import { t } from 'trousse'
+import { setKey, t } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
 import {
   basePlaceholder,
@@ -530,7 +530,7 @@ export const validateListNames = (templates: Array<NamedTemplate>): void => {
       const otherShape = shapes[name]
 
       if (otherShape === undefined) {
-        shapes[name] = shape
+        setKey(shapes, name, shape)
 
         continue
       }

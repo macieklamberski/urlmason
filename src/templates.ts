@@ -1132,7 +1132,7 @@ export const compileTemplate = ({
         const toFixedSource: MapText = (fixed) => toEscapedLiteralSource(fixed, isCaseFree, true)
         const source = toRawQuerySource(options, toFixedSource)
 
-        escapedRawRegexes[key] = new RegExp(source, isCaseFree ? 'di' : 'd')
+        setKey(escapedRawRegexes, key, new RegExp(source, isCaseFree ? 'di' : 'd'))
       }
 
       return escapedRawRegexes[key]
@@ -1371,11 +1371,15 @@ export const compileTemplate = ({
     const key = `${isCaseFree}`
 
     if (!escapedFragmentRegexes[key]) {
-      escapedFragmentRegexes[key] = toFragmentRegex({
-        ...rawFragmentOptions,
-        toFixedSource: (text) => toEscapedLiteralSource(text, isCaseFree, false),
-        flags: isCaseFree ? 'di' : 'd',
-      })
+      setKey(
+        escapedFragmentRegexes,
+        key,
+        toFragmentRegex({
+          ...rawFragmentOptions,
+          toFixedSource: (text) => toEscapedLiteralSource(text, isCaseFree, false),
+          flags: isCaseFree ? 'di' : 'd',
+        }),
+      )
     }
 
     return escapedFragmentRegexes[key]
@@ -1422,7 +1426,7 @@ export const compileTemplate = ({
         return
       }
 
-      values[name] = value
+      setKey(values, name, value)
     }
 
     return { values, isCaseBlind: copyRead.isCaseBlind }
@@ -1484,7 +1488,7 @@ export const compileTemplate = ({
         return isSameCopy(groupCaptured.name, known, groupValue, copyRead)
       }
 
-      values[groupCaptured.name] = groupValue
+      setKey(values, groupCaptured.name, groupValue)
 
       return true
     })
@@ -1573,7 +1577,7 @@ export const compileTemplate = ({
       const [value] = getQueryParamValues(getSearchParams(), name, { trimValues: false })
 
       if (value !== undefined) {
-        values[name] = value
+        setKey(values, name, value)
       }
     }
 
@@ -1581,7 +1585,7 @@ export const compileTemplate = ({
       const passed = readPassedQuery(getSearchParams(), values)
 
       if (Object.keys(passed).length > 0) {
-        values[parsed.passedName] = passed
+        setKey(values, parsed.passedName, passed)
       }
     }
 
@@ -1600,7 +1604,7 @@ export const compileTemplate = ({
         return
       }
 
-      values[name] = value
+      setKey(values, name, value)
     }
 
     // An optional name with no value, or a list with no item, is left out of the URL. An empty
@@ -1611,7 +1615,7 @@ export const compileTemplate = ({
       const value = getPlaceholderValue(givenParams, name)
 
       if (value !== undefined) {
-        values[name] = value
+        setKey(values, name, value)
       }
     }
 
