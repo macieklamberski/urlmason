@@ -3749,6 +3749,13 @@ describe('defineTable', () => {
       ],
     ]
 
+    it('should write an escaped uppercase letter of a value in lowercase', () => {
+      const value = 'https://example.com/search?q=AB%44C'
+      const expected = 'https://example.com/search?q=abdc'
+
+      expect(markedCopies.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read a marked value beside a list on a row with a base', () => {
       const table = defineTable(
         [{ key: 'archive', main: 'https://{host}{/base*}/u/{user}/archive{/date*}' }],

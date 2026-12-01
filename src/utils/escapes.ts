@@ -6,6 +6,8 @@ const tripletRegex = /^%[0-9a-f]{2}$/i
 export const singleEscapeRegex = /(%[0-9a-f]{2})/i
 // A run of escapes, as `%E0%A4%85`, kept by `split`.
 const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
+// A character of RFC 3986's unreserved set.
+const unreservedRegex = /^[\w\-.~]$/
 // An ASCII character outside RFC 3986's unreserved set.
 const otherAsciiRegex = /^[^\w\-.~\P{ASCII}]$/u
 // The characters `encodeURIComponent` leaves that RFC 6570 encodes outside the unreserved set.
@@ -41,11 +43,20 @@ export const isUtf8Text = (text: string): boolean => {
   }
 }
 
-// A value in lowercase, with its percent escapes as written.
+// A value in lowercase, with its percent escapes as written but those of an unreserved character,
+// which RFC 3986 makes the same as the character, so `AB%44C` is `abdc`, as `ABDC` is.
 export const toLowerCaseValue = (value: string): string => {
   return value
     .split(singleEscapeRegex)
-    .map((piece, index) => (index % 2 === 1 ? piece : piece.toLowerCase()))
+    .map((piece, index) => {
+      if (index % 2 === 0) {
+        return piece.toLowerCase()
+      }
+
+      const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
+
+      return unreservedRegex.test(character) ? character.toLowerCase() : piece
+    })
     .join('')
 }
 
