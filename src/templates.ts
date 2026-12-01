@@ -49,6 +49,9 @@ import {
   decodeUnreservedEscapes,
   encodeDecoded,
   encodeStrictValue,
+  pathKeptRegex,
+  queryKeptRegex,
+  queryNameKeptRegex,
   singleEscapeRegex,
 } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
@@ -169,9 +172,9 @@ type FragmentRegexOptions = {
 
 type CompiledNameFlag = {
   text: string
-  // The name with its fixed text as a pretty and a strict build write it, placeholders kept.
-  writtenText: string
-  strictText: string
+  // The name as the template writes it, its escapes kept, so a fixed escape never reads as a
+  // placeholder.
+  rawText: string
   // The names of URL pairs it takes, decoded, and as written for a URL read in its own spelling.
   regex: RegExp
   rawRegex: RegExp
@@ -194,10 +197,7 @@ type CompiledParam = TemplateParam & {
   // The pair as the template writes it: whole for a flag and a fixed value, `name=` where a value
   // fills it.
   pair: QueryPair
-  // The value with its fixed text as a pretty and a strict build write it, placeholders kept, and
-  // the pair a strict build writes for a fixed value.
-  writtenText: string
-  strictText: string
+  // The pair a strict build writes for a fixed value.
   strictPair: QueryPair
   // The values the template takes, decoded, and the ones of a URL in its own spelling.
   regex: RegExp
@@ -263,7 +263,10 @@ export type CompiledTemplate = {
   orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
   // A value as a pretty build writes it in a part of the URL other than the host.
   encodeValue: (value: string, part: TextPart) => string
-  // A pair as its text writes it.
+  // Fixed text of a query value and of a name as a pretty build writes it, and a pair as its text
+  // writes it.
+  encodeFixedQueryText: MapText
+  encodeFixedQueryName: MapText
   toWrittenPair: (text: string) => QueryPair
 }
 
@@ -638,7 +641,7 @@ const encodePathText = (text: string, part: TextPart): string => {
 }
 
 const encodePathValue = (value: string, part: TextPart): string => {
-  return encodeDecoded(value, (text) => encodePathText(text, part))
+  return encodeDecoded(value, (text) => encodePathText(text, part), pathKeptRegex)
 }
 
 // A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own
@@ -662,10 +665,11 @@ export const encodeLiteral = (text: string, part: TextPart): string => {
         return piece
       }
 
-      return encodeParserText(decodeUnreservedEscapes(piece), part).replace(
-        nonAsciiRegex,
-        encodeURIComponent,
-      )
+      const encodeText: MapText = (text) => {
+        return encodeParserText(text, part).replace(nonAsciiRegex, encodeURIComponent)
+      }
+
+      return encodeDecoded(piece, encodeText, pathKeptRegex)
     })
     .join('')
 }
@@ -680,7 +684,9 @@ const encodeStrictLiteral = (text: string, part: TextPart): string => {
         return piece
       }
 
-      return encodeLiteral(piece, part).replace(unsafeTextRegex, encodeURIComponent)
+      return encodeParserText(decodeUnreservedEscapes(piece), part)
+        .replace(nonAsciiRegex, encodeURIComponent)
+        .replace(unsafeTextRegex, encodeURIComponent)
     })
     .join('')
 }
@@ -1132,7 +1138,11 @@ export const compileTemplate = ({
   // Fixed query text as the template writes it is built as a value is: an escape kept unless it
   // encodes an unreserved character, and a `+` written as `%20`, since a query reads it as a space.
   const encodeFixedQueryText = (text: string): string => {
-    return encodeDecoded(text.replaceAll('+', '%20'), encodeQueryPiece)
+    return encodeDecoded(text.replaceAll('+', '%20'), encodeQueryPiece, queryKeptRegex)
+  }
+  // A name keeps `=` escaped too, which would end it.
+  const encodeFixedQueryName = (text: string): string => {
+    return encodeDecoded(text.replaceAll('+', '%20'), encodeQueryPiece, queryNameKeptRegex)
   }
   // A strict build also escapes every character RFC 3986 keeps out of a query, as `[` and `|`.
   const encodeStrictFixedQueryText = (text: string): string => {
@@ -1189,7 +1199,6 @@ export const compileTemplate = ({
       rawRegex: new RegExp(toRawQuerySource(options), 'd'),
     }
   }
-  const toPlaceholder: MapText = (name) => `{${name}}`
   const params = parsed.params.map((param): CompiledParam => {
     const options: QueryRegexOptions = {
       text: param.value,
@@ -1197,18 +1206,16 @@ export const compileTemplate = ({
       writtenCapture: queryCapture,
       mapLiteral: encodeQueryText,
     }
-    const writtenText = mapTemplate(param.rawValue, toPlaceholder, encodeFixedQueryText)
-    const strictText = mapTemplate(param.rawValue, toPlaceholder, encodeStrictFixedQueryText)
     const writtenOptions: QueryRegexOptions = {
       ...options,
-      text: writtenText,
-      mapLiteral: (literal) => literal,
+      text: param.rawValue,
+      mapLiteral: encodeFixedQueryText,
     }
     const regexes = {
       ...toQueryRegexes(options),
       rawRegex: new RegExp(toRawQuerySource(writtenOptions), 'd'),
     }
-    const writtenName = encodeFixedQueryText(param.rawName)
+    const writtenName = encodeFixedQueryName(param.rawName)
     const toOwnPair = (name: string, text: string): QueryPair => {
       return toPair(param.isFlag ? name : `${name}=${param.isFilled ? '' : text}`)
     }
@@ -1231,10 +1238,11 @@ export const compileTemplate = ({
     return {
       ...param,
       writtenName,
-      pair: toOwnPair(writtenName, writtenText),
-      writtenText,
-      strictText,
-      strictPair: toOwnPair(encodeStrictFixedQueryText(param.rawName), strictText),
+      pair: toOwnPair(writtenName, encodeFixedQueryText(param.rawValue)),
+      strictPair: toOwnPair(
+        encodeStrictFixedQueryText(param.rawName),
+        encodeStrictFixedQueryText(param.rawValue),
+      ),
       ...regexes,
       toEscapedRawRegex,
     }
@@ -1242,7 +1250,6 @@ export const compileTemplate = ({
   // A flag's name is read as a path segment is: a value stops at a slash.
   const nameFlags = parsed.nameFlags.map((text, index): CompiledNameFlag => {
     const rawText = parsed.writtenNameFlags[index]
-    const writtenText = mapTemplate(rawText, toPlaceholder, encodeFixedQueryText)
     const options: QueryRegexOptions = {
       text,
       capture: pathCapture,
@@ -1251,14 +1258,13 @@ export const compileTemplate = ({
     }
     const writtenOptions: QueryRegexOptions = {
       ...options,
-      text: writtenText,
-      mapLiteral: (literal) => literal,
+      text: rawText,
+      mapLiteral: encodeFixedQueryName,
     }
 
     return {
       text,
-      writtenText,
-      strictText: mapTemplate(rawText, toPlaceholder, encodeStrictFixedQueryText),
+      rawText,
       ...toQueryRegexes(options),
       rawRegex: new RegExp(toRawQuerySource(writtenOptions), 'd'),
     }
@@ -1728,7 +1734,7 @@ export const compileTemplate = ({
   const writtenPath = encodeLiteral(path, 'path')
   const strictPath = encodeStrictLiteral(path, 'path')
   const encodePrettyQueryValue = (value: string): string => {
-    return encodeDecoded(value, encodeQueryPiece)
+    return encodeDecoded(value, encodeQueryPiece, queryKeptRegex)
   }
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
   const strictFragment =
@@ -1798,8 +1804,8 @@ export const compileTemplate = ({
         continue
       }
 
-      const writtenText = isStrict ? own.strictText : own.writtenText
-      const text = fillQueryValue(writtenText, encodeQueryItem, (literal) => literal)
+      const encodeFixedText = isStrict ? encodeStrictFixedQueryText : encodeFixedQueryText
+      const text = fillQueryValue(own.rawValue, encodeQueryItem, encodeFixedText)
 
       pairs.push(appendValue(ownPair, text))
     }
@@ -1816,9 +1822,9 @@ export const compileTemplate = ({
     }
 
     for (const flag of nameFlags) {
-      const writtenText = isStrict ? flag.strictText : flag.writtenText
+      const encodeFixedText = isStrict ? encodeStrictFixedQueryText : encodeFixedQueryName
 
-      pairs.push(toWrittenPair(fillQueryValue(writtenText, encodeFlagValue, (literal) => literal)))
+      pairs.push(toWrittenPair(fillQueryValue(flag.rawText, encodeFlagValue, encodeFixedText)))
     }
 
     if (hasFlagSlash) {
@@ -1924,6 +1930,8 @@ export const compileTemplate = ({
     claimFlags,
     orderPairs,
     encodeValue,
+    encodeFixedQueryText,
+    encodeFixedQueryName,
     toWrittenPair,
   }
 }

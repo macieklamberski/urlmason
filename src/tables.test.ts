@@ -2923,18 +2923,32 @@ describe('defineTable', () => {
       expect(notes.buildUrl('note', value)).toBe(expected)
     })
 
-    it('should keep an escaped sub-delimiter in a path value as an escape', () => {
+    it('should decode an escaped sub-delimiter a path reads the same raw in a value', () => {
       const value = { title: 'Hello%21' }
-      const expected = 'https://example.com/notes/Hello%21'
+      const expected = 'https://example.com/notes/Hello!'
 
       expect(notes.buildUrl('note', value)).toBe(expected)
     })
 
-    it('should keep an escaped reserved character in a query value as an escape', () => {
+    it('should decode an escaped reserved character a query reads the same raw in a value', () => {
       const value = { query: 'a%2Cb' }
-      const expected = 'https://example.com/search?q=a%2Cb'
+      const expected = 'https://example.com/search?q=a,b'
 
       expect(notes.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should keep an escaped ampersand in a query value', () => {
+      const value = { query: 'a%26b' }
+      const expected = 'https://example.com/search?q=a%26b'
+
+      expect(notes.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should keep an escaped slash in a path value', () => {
+      const value = { title: 'a%2Fb' }
+      const expected = 'https://example.com/notes/a%2Fb'
+
+      expect(notes.buildUrl('note', value)).toBe(expected)
     })
 
     it('should write a percent sign that starts no escape as an escape', () => {
@@ -6310,15 +6324,24 @@ describe('defineTable', () => {
     const escapedValue = defineTable([
       { key: 'search', main: 'https://example.com/search?q=a%7Cb&page={page}' },
     ])
+    const ampersandValue = defineTable([
+      { key: 'search', main: 'https://example.com/search?q=a%26b&page={page}' },
+    ])
     const unreservedValue = defineTable([
       { key: 'search', main: 'https://example.com/search?q=a%72b&page={page}' },
     ])
     const escapedName = defineTable([
       { key: 'search', main: 'https://example.com/search?a%7Cb={page}' },
     ])
+    const equalsName = defineTable([
+      { key: 'search', main: 'https://example.com/search?a%3Db={page}' },
+    ])
     const escapedFlag = defineTable([
       { key: 'search', main: 'https://example.com/search?a%7Cb{page}' },
     ])
+    const escapedPath = defineTable([{ key: 'post', main: 'https://example.com/a%7Cb/{id}' }])
+    const bracePath = defineTable([{ key: 'post', main: 'https://example.com/a%7Bb%7D/{id}' }])
+    const slashPath = defineTable([{ key: 'post', main: 'https://example.com/a%2Fb/{id}' }])
     const unreservedPath = defineTable([
       { key: 'post', main: 'https://example.com/a%72chive/{id}' },
     ])
@@ -6334,11 +6357,18 @@ describe('defineTable', () => {
     const rawPipePath = defineTable([{ key: 'post', main: 'https://example.com/a|b/{id}' }])
     const rawPipeFragment = defineTable([{ key: 'post', main: 'https://example.com/{id}#a|b' }])
 
-    it('should build an escape in a fixed query value as the row writes it', () => {
+    it('should build an escape a query reads the same raw decoded in a fixed value', () => {
       const value = { page: '2' }
-      const expected = 'https://example.com/search?q=a%7Cb&page=2'
+      const expected = 'https://example.com/search?q=a|b&page=2'
 
       expect(escapedValue.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should keep an escaped ampersand in a fixed query value', () => {
+      const value = { page: '2' }
+      const expected = 'https://example.com/search?q=a%26b&page=2'
+
+      expect(ampersandValue.buildUrl('search', value)).toBe(expected)
     })
 
     it('should build an escaped unreserved character in a fixed query value decoded', () => {
@@ -6348,18 +6378,46 @@ describe('defineTable', () => {
       expect(unreservedValue.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build an escape in a query name as the row writes it', () => {
+    it('should build an escape a query reads the same raw decoded in a name', () => {
       const value = { page: '2' }
-      const expected = 'https://example.com/search?a%7Cb=2'
+      const expected = 'https://example.com/search?a|b=2'
 
       expect(escapedName.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build an escape in the fixed text of a flag as the row writes it', () => {
+    it('should keep an escaped equals sign in a name', () => {
       const value = { page: '2' }
-      const expected = 'https://example.com/search?a%7Cb2'
+      const expected = 'https://example.com/search?a%3Db=2'
+
+      expect(equalsName.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should build an escape a query reads the same raw decoded in the fixed text of a flag', () => {
+      const value = { page: '2' }
+      const expected = 'https://example.com/search?a|b2'
 
       expect(escapedFlag.buildUrl('search', value)).toBe(expected)
+    })
+
+    it('should build an escape a path reads the same raw decoded in fixed path text', () => {
+      const value = { id: '5' }
+      const expected = 'https://example.com/a|b/5'
+
+      expect(escapedPath.buildUrl('post', value)).toBe(expected)
+    })
+
+    it('should keep an escaped brace a parser escapes in fixed path text', () => {
+      const value = { id: '5' }
+      const expected = 'https://example.com/a%7Bb%7D/5'
+
+      expect(bracePath.buildUrl('post', value)).toBe(expected)
+    })
+
+    it('should keep an escaped slash in fixed path text', () => {
+      const value = { id: '5' }
+      const expected = 'https://example.com/a%2Fb/5'
+
+      expect(slashPath.buildUrl('post', value)).toBe(expected)
     })
 
     it('should build an escaped unreserved character in fixed path text decoded', () => {
@@ -6376,9 +6434,9 @@ describe('defineTable', () => {
       expect(unreservedFragment.buildUrl('post', value)).toBe(expected)
     })
 
-    it('should write the main URL of a URL spelled as the row writes it unchanged', () => {
+    it('should write the main URL of a URL spelled with the escape as the row builds it', () => {
       const value = 'https://example.com/search?q=a%7Cb&page=2'
-      const expected = 'https://example.com/search?q=a%7Cb&page=2'
+      const expected = 'https://example.com/search?q=a|b&page=2'
 
       expect(escapedValue.getMainUrl(value)).toBe(expected)
     })
@@ -6395,6 +6453,13 @@ describe('defineTable', () => {
       const expected = 'https://example.com/search?q=%5Bx%5D2'
 
       expect(rawBrackets.buildUrl('search', value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should keep an escape in a fixed query value in a strict build', () => {
+      const value = { page: '2' }
+      const expected = 'https://example.com/search?q=a%7Cb&page=2'
+
+      expect(escapedValue.buildUrl('search', value, { encoding: 'strict' })).toBe(expected)
     })
 
     it('should escape raw brackets in a query name in a strict build', () => {
@@ -6427,17 +6492,25 @@ describe('defineTable', () => {
       },
     ])
 
-    it('should build the braces escaped as the row writes them', () => {
+    it('should build the braces raw as a query reads them the same', () => {
       const value = { username: 'alice' }
       const expected =
-        'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D'
+        'https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'
 
       expect(profiles.buildUrl('profile', value)).toBe(expected)
     })
 
+    it('should build the braces escaped as the row writes them in a strict build', () => {
+      const value = { username: 'alice' }
+      const expected =
+        'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D'
+
+      expect(profiles.buildUrl('profile', value, { encoding: 'strict' })).toBe(expected)
+    })
+
     it('should read back the URL it builds as exact', () => {
       const value =
-        'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D'
+        'https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'
       const expected = {
         values: { username: 'alice' },
         isExactMatch: true,
@@ -6446,12 +6519,11 @@ describe('defineTable', () => {
       expect(profiles.readUrl(value)).toMatchObject(expected)
     })
 
-    it('should read the URL with the braces raw as not exact', () => {
+    it('should read the URL with the braces escaped as the row writes them', () => {
       const value =
-        'https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'
+        'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D'
       const expected = {
         values: { username: 'alice' },
-        isExactMatch: false,
       }
 
       expect(profiles.readUrl(value)).toMatchObject(expected)

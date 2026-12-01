@@ -10,6 +10,12 @@ const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
 const unreservedRegex = /^[\w\-.~]$/
 // An ASCII character outside RFC 3986's unreserved set.
 const otherAsciiRegex = /^[^\w\-.~\P{ASCII}]$/u
+// The characters a pretty build keeps escaped in a part: those a parser escapes there itself, and
+// those that change what a server reads, as `+` read as a space, `&` splitting a query and `/`
+// splitting a path. Every other escape is decoded, so `Hello%21` builds `Hello!`.
+export const queryKeptRegex = /^[\0-\x20"#%&'+<>\x7F]$/
+export const queryNameKeptRegex = /^[\0-\x20"#%&'+<=>\x7F]$/
+export const pathKeptRegex = /^[\0-\x20"#%+/<>?\\^`{}\x7F]$/
 // The characters `encodeURIComponent` leaves that RFC 6570 encodes outside the unreserved set.
 const subDelimiterRegex = /[!'()*]/g
 
@@ -97,7 +103,7 @@ export const toDecodedUnit = (segment: string, index: number): string => {
 // 3986 makes an escape the same as its character only for those, so `%2B` stays, since a server
 // reads `c%2B%2B` and `c++` as different paths. An escape that decodes to no character, as `%E0%A4`
 // of a cut-off `अ`, stays as written, as `{+x}` keeps it.
-const encodeEscapeRun = (run: string, encode: MapText): string => {
+const encodeEscapeRun = (run: string, encode: MapText, keptRegex: RegExp): string => {
   let written = ''
   let index = 0
 
@@ -105,7 +111,7 @@ const encodeEscapeRun = (run: string, encode: MapText): string => {
     const unit = toDecodedUnit(run, index)
     // decodePercent keeps an escape that opens no character as written.
     const decoded = decodePercent(unit)
-    const isKept = decoded === unit || otherAsciiRegex.test(decoded)
+    const isKept = decoded === unit || keptRegex.test(decoded)
 
     // A kept escape of a character is written in uppercase hex, as `encode` writes one.
     const keptUnit = decoded === unit ? unit : unit.toUpperCase()
@@ -117,14 +123,18 @@ const encodeEscapeRun = (run: string, encode: MapText): string => {
   return written
 }
 
-// A value with its valid escapes of unreserved and non-ASCII characters decoded and written again
-// by `encode`, so `%7E` and `~` are one value while `Hello%21` stays, and a URL read and built
-// again is the URL it was.
-export const encodeDecoded = (value: string, encode: MapText): string => {
+// A value with its valid escapes decoded and written again by `encode`, but those of a character
+// `keptRegex` takes, so `%7E` and `~` are one value. By default that is every ASCII character
+// outside the unreserved set, so a URL read and built again is the URL it was.
+export const encodeDecoded = (
+  value: string,
+  encode: MapText,
+  keptRegex: RegExp = otherAsciiRegex,
+): string => {
   return value
     .split(escapeRunRegex)
     .map((piece, index) => {
-      return index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode)
+      return index % 2 === 0 ? encode(piece) : encodeEscapeRun(piece, encode, keptRegex)
     })
     .join('')
 }
