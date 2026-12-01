@@ -254,13 +254,22 @@ describe('parseTemplate', () => {
     expect(throwing).toThrow(expected)
   })
 
-  it('should throw for an escaped brace that decodes to a placeholder in a fixed value', () => {
+  it('should read an escaped brace pair in a fixed value as fixed text', () => {
     const value = 'https://example.com/search.pl?format=rss&q=su%3A%7BClero%7D'
-    const expected =
-      'Not a URL template: https://example.com/search.pl?format=rss&q=su%3A%7BClero%7D'
-    const throwing = () => parseTemplate(value)
+    const expected: Partial<ParsedTemplate> = {
+      names: [],
+    }
 
-    expect(throwing).toThrow(expected)
+    expect(parseTemplate(value)).toMatchObject(expected)
+  })
+
+  it('should read only the literal braces in a value as a placeholder', () => {
+    const value = 'https://example.com/graphql?query=%7Buser(name:%22{name}%22)%7Bavatar%7D%7D'
+    const expected: Partial<ParsedTemplate> = {
+      names: ['name'],
+    }
+
+    expect(parseTemplate(value)).toMatchObject(expected)
   })
 
   it('should throw for a parameter the template names twice', () => {

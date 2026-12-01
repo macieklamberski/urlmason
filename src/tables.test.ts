@@ -6299,6 +6299,51 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with an escaped brace in fixed query text', () => {
+    const profiles = defineTable([
+      {
+        key: 'profile',
+        main: 'https://example.com/graphql?query=%7Buser(username:%22{username}%22)%7Bprofile%7Bthumbnail%7D%7D%7D',
+      },
+    ])
+
+    it('should build the braces as fixed text', () => {
+      const value = { username: 'alice' }
+      const expected =
+        'https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'
+
+      expect(profiles.buildUrl('profile', value)).toBe(expected)
+    })
+
+    it('should read back the URL it builds', () => {
+      const value =
+        'https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'
+      const expected = {
+        values: { username: 'alice' },
+        isExactMatch: true,
+      }
+
+      expect(profiles.readUrl(value)).toMatchObject(expected)
+    })
+
+    it('should read the URL with the braces escaped as the row writes them', () => {
+      const value =
+        'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D'
+      const expected = {
+        values: { username: 'alice' },
+      }
+
+      expect(profiles.readUrl(value)).toMatchObject(expected)
+    })
+
+    it('should not read a URL with other text inside the braces', () => {
+      const value =
+        'https://example.com/graphql?query={user(username:%22alice%22){profile{avatar}}}'
+
+      expect(profiles.readUrl(value)).toBeUndefined()
+    })
+  })
+
   describe('with a question mark inside a query', () => {
     it('should write an alias that gives a parameter of the main URL behind a name that opens with a question mark', () => {
       const value = 'https://old.example.com/feed??page=2&alt=rss'
