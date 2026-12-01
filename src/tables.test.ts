@@ -2849,11 +2849,11 @@ describe('defineTable', () => {
   })
 
   describe('with a flag parameter written with an equals sign', () => {
-    it('should mark the URL as exact', () => {
+    it('should not mark the URL as exact', () => {
       const value = 'https://feeds.example.com/list.php?xml='
       const match = flaggedMain.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(true)
+      expect(match?.isExactMatch).toBe(false)
     })
 
     it('should write the flag without the equals sign', () => {
@@ -4664,11 +4664,11 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a flag written with an equals sign and no value as exact', () => {
+    it('should not mark a flag written with an equals sign and no value as exact', () => {
       const value = 'https://example.com/spip.php?article12='
       const match = nameFlags.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(true)
+      expect(match?.isExactMatch).toBe(false)
     })
 
     it('should write the main URL of an alias given the flag of the main URL with an equals sign', () => {
