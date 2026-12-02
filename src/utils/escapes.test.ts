@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test'
 import {
-  decodeUnreservedEscapes,
   encodeDecoded,
   encodeStrictValue,
+  escapeValue,
   execUnescaped,
   isUtf8Text,
   toDecodedText,
@@ -120,29 +120,6 @@ describe('isUtf8Text', () => {
     const value = ''
 
     expect(isUtf8Text(value)).toBe(true)
-  })
-})
-
-describe('decodeUnreservedEscapes', () => {
-  it('should decode the escape of an unreserved character', () => {
-    const value = 'a%72b'
-    const expected = 'arb'
-
-    expect(decodeUnreservedEscapes(value)).toBe(expected)
-  })
-
-  it('should keep the escape of a character outside the unreserved set', () => {
-    const value = 'a%7Cb'
-    const expected = 'a%7Cb'
-
-    expect(decodeUnreservedEscapes(value)).toBe(expected)
-  })
-
-  it('should keep an escape of a byte that is no character on its own', () => {
-    const value = 'caf%C3%A9'
-    const expected = 'caf%C3%A9'
-
-    expect(decodeUnreservedEscapes(value)).toBe(expected)
   })
 })
 
@@ -448,5 +425,14 @@ describe('execUnescaped', () => {
     const value = 'post-x'
 
     expect(execUnescaped(slugIdRegex, value, false)).toBeUndefined()
+  })
+})
+
+describe('escapeValue', () => {
+  it('should encode every run of text outside ASCII', () => {
+    const value = 'café thé'
+    const expected = 'caf%C3%A9%20th%C3%A9'
+
+    expect(escapeValue(value, 'query')).toBe(expected)
   })
 })

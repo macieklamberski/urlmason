@@ -6527,6 +6527,34 @@ describe('defineTable', () => {
       expect(notes.getMainUrl(value)).toBe(expected)
     })
 
+    it('should escape a raw plus in a path value', () => {
+      const value = 'https://example.com/notes/c++'
+      const expected = 'https://example.com/notes/c%2B%2B'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a plus in a query value as the space it reads as', () => {
+      const value = 'https://example.com/search?q=a+b'
+      const expected = 'https://example.com/search?q=a%20b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should escape a stray percent sign in a path value', () => {
+      const value = 'https://example.com/notes/a%b'
+      const expected = 'https://example.com/notes/a%25b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build a plus in a path value escaped', () => {
+      const value = { title: 'c++' }
+      const expected = 'https://example.com/notes/c%2B%2B'
+
+      expect(notes.buildUrl('note', value)).toBe(expected)
+    })
+
     it('should keep an escaped ampersand in a query value', () => {
       const value = 'https://example.com/search?q=a%26b'
       const expected = 'https://example.com/search?q=a%26b'
@@ -7882,9 +7910,9 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep a plus sign of a value behind escaped fixed text of a path', () => {
+    it('should escape a plus sign of a value behind escaped fixed text of a path', () => {
       const value = 'https://example.com/thread%3A12/c++'
-      const expected = 'https://example.com/thread:12/c++'
+      const expected = 'https://example.com/thread:12/c%2B%2B'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })

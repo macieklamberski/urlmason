@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { defineTable } from './tables.js'
 import {
-  encodeParserText,
   isTypedValue,
   type ListSplit,
   type ParsedTemplate,
@@ -11,6 +10,7 @@ import {
   toSlotText,
 } from './templates.js'
 import type { UrlMap, UrlValues } from './types.js'
+import { encodeParserText } from './utils/escapes.js'
 
 type ThrowCase = {
   value: string

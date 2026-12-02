@@ -1,4 +1,5 @@
 import { decodePercent, getSequenceLength, toPercentEscape } from 'trousse'
+import type { UrlEncoding } from '../types.js'
 import type { MapText } from './texts.js'
 
 const tripletRegex = /^%[0-9a-f]{2}$/i
@@ -10,12 +11,9 @@ const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
 const unreservedRegex = /^[\w\-.~]$/
 // An ASCII character outside RFC 3986's unreserved set.
 const otherAsciiRegex = /^[^\w\-.~\P{ASCII}]$/u
-// The characters a pretty build keeps escaped in a part: those a parser escapes there itself, and
-// those that change what a server reads, as `+` read as a space, `&` splitting a query and `/`
-// splitting a path. Every other escape is decoded, so `Hello%21` builds `Hello!`.
-export const queryKeptRegex = /^[\0-\x20"#%&'+<>\x7F]$/
-export const queryNameKeptRegex = /^[\0-\x20"#%&'+<=>\x7F]$/
-export const pathKeptRegex = /^[\0-\x20"#%+/<>?\\^`{}\x7F]$/
+// A lone surrogate has no UTF-8 form and stays as given. A control character is no URL character,
+// so it is encoded with the rest.
+const nonAsciiRegex = /[^\p{ASCII}\p{Cs}]+|\p{Cc}+/gu
 // The characters `encodeURIComponent` leaves that RFC 6570 encodes outside the unreserved set.
 const subDelimiterRegex = /[!'()*]/g
 
@@ -62,23 +60,6 @@ export const toLowerCaseValue = (value: string): string => {
       const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
 
       return unreservedRegex.test(character) ? character.toLowerCase() : piece
-    })
-    .join('')
-}
-
-// A text with the escapes of unreserved characters decoded, which RFC 3986 makes the same as the
-// characters, and every other escape kept, so `a%72b%7C` is `arb%7C`.
-export const decodeUnreservedEscapes = (text: string): string => {
-  return text
-    .split(singleEscapeRegex)
-    .map((piece, index) => {
-      if (index % 2 === 0) {
-        return piece
-      }
-
-      const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
-
-      return unreservedRegex.test(character) ? character : piece
     })
     .join('')
 }
@@ -142,6 +123,160 @@ export const encodeDecoded = (
 // A value as RFC 6570 writes it: every character outside the unreserved set encoded, `%` too.
 export const encodeStrictValue = (value: string): string => {
   return encodeURIComponent(value).replace(subDelimiterRegex, toPercentEscape)
+}
+
+// The parts of a URL a text is spelled for. A query name is a query value that also escapes `=`.
+export type SpelledPart = 'path' | 'fragment' | 'query' | 'queryName'
+
+// What a parser escapes in each part: the URL standard's percent-encode sets, and `\` it reads as
+// `/` in a path. See: https://url.spec.whatwg.org/#path-percent-encode-set.
+const parserCharacters = { path: ' "<>\\^`{}', fragment: ' "<>`', query: ` "<>'` }
+// A value also escapes what changes a server's read: `#`, `%` and `+`, read as a space, everywhere,
+// `/`, `?` and `\` in a path or a fragment, `&` in a query and `=` in a name.
+const valueCharacters = {
+  path: `${parserCharacters.path}#%+/?`,
+  fragment: `${parserCharacters.fragment}#%+/?\\`,
+  query: `${parserCharacters.query}#%&+`,
+  queryName: `${parserCharacters.query}#%&+=`,
+}
+// The characters RFC 3986 keeps out of a path, a query and a fragment, as `[` and `|`, which a
+// strict build escapes in a template's text.
+const unsafeTextRegex = /[^\w%.~!$&'()*+,;=:@/?-]/g
+// The ASCII characters outside RFC 6570's unreserved and reserved sets, but the control ones.
+const unreservedOtherRegex = /[^\w\-.~:/?#[\]@!$&'()*+,;=\P{ASCII}\p{Cc}]/gu
+const strayPercentRegex = /%(?![0-9a-f]{2})/gi
+export const reservedEndRegex = /[?#]/
+const hashRegex = /#/
+// The characters with a meaning inside a regex character class.
+const classSyntaxRegex = /[\\\]^-]/g
+const queryParts = ['query', 'queryName']
+
+const toCharacterSource = (characters: string): string => {
+  return `[\\0-\\x20\\x7F${characters.replace(classSyntaxRegex, '\\$&')}]`
+}
+const toCharacterRegexes = (characters: string) => {
+  const source = toCharacterSource(characters)
+
+  return { one: new RegExp(`^${source}$`), every: new RegExp(source, 'g') }
+}
+const parserRegexes = {
+  path: toCharacterRegexes(parserCharacters.path),
+  fragment: toCharacterRegexes(parserCharacters.fragment),
+  query: toCharacterRegexes(parserCharacters.query),
+}
+const valueRegexes = {
+  path: toCharacterRegexes(valueCharacters.path),
+  fragment: toCharacterRegexes(valueCharacters.fragment),
+  query: toCharacterRegexes(valueCharacters.query),
+  queryName: toCharacterRegexes(valueCharacters.queryName),
+}
+
+const isQueryPart = (part: SpelledPart): part is 'query' | 'queryName' => {
+  return queryParts.includes(part)
+}
+
+// Text with each character a regex takes escaped, and every character outside ASCII.
+const escapeCharacters = (text: string, regex: RegExp): string => {
+  return text.replace(regex, toPercentEscape).replace(nonAsciiRegex, encodeURIComponent)
+}
+
+// Text with the characters a URL parser escapes in a part escaped, whatever the runtime's parser
+// does. In a path a `?` opens the query and a `#` the fragment, as a rest value writes them.
+export const encodeParserText = (text: string, part: keyof typeof parserRegexes): string => {
+  const end = part === 'fragment' ? -1 : text.search(part === 'path' ? reservedEndRegex : hashRegex)
+
+  if (end === -1) {
+    return text.replace(parserRegexes[part].every, toPercentEscape)
+  }
+
+  const head = text.slice(0, end).replace(parserRegexes[part].every, toPercentEscape)
+  const rest = encodeParserText(text.slice(end + 1), text[end] === '#' ? 'fragment' : 'query')
+
+  return `${head}${text[end]}${rest}`
+}
+
+// Query text with each `+` as the space a query reads it as.
+export const toSpacedText = (text: string): string => {
+  return text.replaceAll('+', '%20')
+}
+
+// Text of a value with the part's value characters escaped as they stand, a `%` too.
+export const escapeValue = (text: string, part: SpelledPart): string => {
+  return escapeCharacters(text, valueRegexes[part].every)
+}
+
+// A value in a part. Pretty decodes each escape but those of the part's value characters, and
+// escapes those characters, so `Hello%21` and `Hello!` build `Hello!` and `c++` builds `c%2B%2B`.
+// Strict writes it as RFC 6570 does, every character outside the unreserved set escaped, `%` too.
+export const spellValue = (
+  value: string,
+  part: SpelledPart,
+  encoding: UrlEncoding = 'pretty',
+): string => {
+  if (encoding === 'strict') {
+    return encodeStrictValue(value)
+  }
+
+  return encodeDecoded(value, (piece) => escapeValue(piece, part), valueRegexes[part].one)
+}
+
+// A value as a URL or a template spells it, a `+` in a query read as the space it is. Pretty
+// spells it as `spellValue` does. Strict escapes every character outside the unreserved set but
+// keeps each escape of one, so a URL read and spelled again is the URL it was.
+export const spellUrlValue = (
+  text: string,
+  part: SpelledPart,
+  encoding: UrlEncoding = 'pretty',
+): string => {
+  const spaced = isQueryPart(part) ? toSpacedText(text) : text
+
+  return encoding === 'strict' ? encodeDecoded(spaced, encodeStrictValue) : spellValue(spaced, part)
+}
+
+// A template's own text, its structure kept: a raw character of a path or a fragment as a parser
+// writes it, `/` included, and an escape as a value's. Query text sits in a value and is spelled as
+// one. Strict also escapes what RFC 3986 keeps out of the part, and keeps every escape.
+export const spellText = (
+  text: string,
+  part: SpelledPart,
+  encoding: UrlEncoding = 'pretty',
+): string => {
+  const written = isQueryPart(part) ? toSpacedText(text) : text
+  const rawRegex = isQueryPart(part) ? valueRegexes[part].every : parserRegexes[part].every
+
+  if (encoding === 'strict') {
+    return encodeDecoded(written, (piece) => {
+      return escapeCharacters(piece, rawRegex).replace(unsafeTextRegex, toPercentEscape)
+    })
+  }
+
+  return encodeDecoded(
+    written,
+    (piece) => escapeCharacters(piece, rawRegex),
+    valueRegexes[part].one,
+  )
+}
+
+// A reserved value, as `{+x}`, which reads as written: every escape kept and a stray `%` escaped.
+// Pretty escapes only what a parser escapes in the part. Strict escapes, as RFC 6570 does,
+// everything outside the unreserved and reserved sets.
+export const spellReserved = (
+  value: string,
+  part: keyof typeof parserRegexes,
+  encoding: UrlEncoding = 'pretty',
+): string => {
+  if (encoding !== 'strict') {
+    const written = value.replace(strayPercentRegex, '%25')
+
+    return encodeParserText(written, part).replace(nonAsciiRegex, encodeURIComponent)
+  }
+
+  return value
+    .split(singleEscapeRegex)
+    .map((piece, index) => {
+      return index % 2 === 1 ? piece : escapeCharacters(piece, unreservedOtherRegex)
+    })
+    .join('')
 }
 
 // A match of a regex on a text with its unreserved escapes decoded, which RFC 3986 makes the same
