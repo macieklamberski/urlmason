@@ -19,7 +19,8 @@ export type UrlLenient = {
   // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
   pipeEscape?: boolean | undefined
   // A host the row writes or `hosts` lists read with or without `www` in front, as
-  // `www.blog.example.com` for `blog.example.com`. The main URL writes the row's host.
+  // `www.blog.example.com` for `blog.example.com`, and read as the host without `www`, so a
+  // `{host}` value and the main URL hold the host the row writes or `hosts` lists.
   hostWww?: boolean | undefined
   // `www` in front of a tenant label read as that tenant, as `www.alice.example.com` for
   // `alice.example.com`. The main URL writes the host without `www`.
