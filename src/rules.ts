@@ -45,7 +45,8 @@ export type TemplateNameLists = {
 // The values each template of a table writes, and the names its row checks and value case mark
 // give.
 export type CheckNames = {
-  templates: Array<NamedTemplate & { rowIndex: number }>
+  // Each template's names, with the ones it reads as written, `{+name}` and `{#name}`.
+  templates: Array<NamedTemplate & { rowIndex: number; reservedNames?: Array<string> }>
   rowCheckNames: Array<Array<string>>
   caseNames: Array<string>
 }
@@ -396,6 +397,15 @@ export const validateCheckNames = (names: CheckNames): void => {
 
   if (caseName !== undefined) {
     throw new Error(t(locales.errors.unknownCaseName, { name: caseName }))
+  }
+
+  // A reserved value is read and built as the URL writes it, so its case is never the mark's.
+  const reservedCaseName = names.caseNames.find((name) => {
+    return names.templates.some((template) => template.reservedNames?.includes(name))
+  })
+
+  if (reservedCaseName !== undefined) {
+    throw new Error(t(locales.errors.reservedCaseName, { name: reservedCaseName }))
   }
 
   const templatesByRow = Map.groupBy(names.templates, (template) => template.rowIndex)

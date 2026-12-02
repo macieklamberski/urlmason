@@ -145,6 +145,70 @@ const timeRun = (run: () => unknown): number => {
 }
 
 describe('defineTable', () => {
+  describe('with a reserved value no URL holds as given', () => {
+    const reserved = defineTable([
+      { key: 'path', main: 'https://example.com/r/{+value}/feed' },
+      { key: 'fragment', main: 'https://example.com/f{#value}' },
+    ])
+
+    it('should build no pretty path a value with a space would read back as another', () => {
+      const value = { value: 'a b' }
+
+      expect(reserved.buildUrl('path', value)).toBeUndefined()
+    })
+
+    it('should build no pretty fragment a value with a quote would read back as another', () => {
+      const value = { value: 'a"b' }
+
+      expect(reserved.buildUrl('fragment', value)).toBeUndefined()
+    })
+
+    it('should build a value given as the URL writes it', () => {
+      const value = { value: 'a%20b' }
+      const expected = 'https://example.com/r/a%20b/feed'
+
+      expect(reserved.buildUrl('path', value)).toBe(expected)
+    })
+
+    it('should build a decoded value from its raw value', () => {
+      const value = { value: 'Win 64/Release' }
+      const rawValues = { value: 'Win%2064/Release' }
+      const expected = 'https://example.com/r/Win%2064/Release/feed'
+
+      expect(reserved.buildUrl('path', value, { rawValues })).toBe(expected)
+    })
+
+    it('should build no value whose raw value decodes to another value', () => {
+      const value = { value: 'win 64' }
+      const rawValues = { value: 'Win%2064' }
+
+      expect(reserved.buildUrl('path', value, { rawValues })).toBeUndefined()
+    })
+
+    it('should build a strict value with a space as RFC 6570 does', () => {
+      const value = { value: 'a b' }
+      const expected = 'https://example.com/r/a%20b/feed'
+
+      expect(reserved.buildUrl('path', value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should build a strict value with a pipe as RFC 6570 does', () => {
+      const value = { value: 'a|b' }
+      const expected = 'https://example.com/r/a%7Cb/feed'
+
+      expect(reserved.buildUrl('path', value, { encoding: 'strict' })).toBe(expected)
+    })
+  })
+
+  it('should throw for a value case mark of a reserved value', () => {
+    const value = [{ key: 'raw', main: 'https://example.com/raw/{+path}/feed.xml' }]
+    const throwing = () => defineTable(value, { lenient: { valueCase: ['path'] } })
+
+    expect(throwing).toThrow(
+      'The valueCase mark names path, a value a template reads as written with {+path} or {#path}',
+    )
+  })
+
   const strict: UrlWriteOptions = { encoding: 'strict' }
   const anyHostOptions: UrlReadOptions = { isAnyHost: true }
   const tenantDomains: UrlTableOptions = { hosts: { tenant: ['example.com'] } }
@@ -9596,13 +9660,21 @@ describe('defineTable', () => {
       expect(snapshots.buildUrl('reader', value, strict)).toBe(expected)
     })
 
-    it('should encode a character outside the reserved and unreserved sets', () => {
+    it('should build no pretty URL for a character outside the reserved and unreserved sets', () => {
       const value = {
         url: 'a b|"c"é[1]',
       }
-      const expected = 'https://reader.example.com/a%20b|%22c%22%C3%A9[1]'
 
-      expect(snapshots.buildUrl('reader', value)).toBe(expected)
+      expect(snapshots.buildUrl('reader', value)).toBeUndefined()
+    })
+
+    it('should encode a character outside the reserved and unreserved sets strictly', () => {
+      const value = {
+        url: 'a b|"c"é[1]',
+      }
+      const expected = 'https://reader.example.com/a%20b%7C%22c%22%C3%A9[1]'
+
+      expect(snapshots.buildUrl('reader', value, strict)).toBe(expected)
     })
 
     it('should build a bare pipe that reads back', () => {
@@ -9614,30 +9686,38 @@ describe('defineTable', () => {
       expect(snapshots.buildUrl('reader', value)).toBe(expected)
     })
 
-    it('should build no URL for a pipe under strict encoding', () => {
+    it('should build a pipe as RFC 6570 does under strict encoding', () => {
       const value = {
         url: 'a|b',
       }
+      const expected = 'https://reader.example.com/a%7Cb'
 
-      expect(snapshots.buildUrl('reader', value, strict)).toBeUndefined()
+      expect(snapshots.buildUrl('reader', value, strict)).toBe(expected)
     })
 
-    it('should escape the text of a value behind its question mark as a parser does a query', () => {
+    it('should build no pretty URL for a value a parser escapes behind its question mark', () => {
       const value = {
         url: "https://example.com/?q=it's",
       }
-      const expected = 'https://reader.example.com/https://example.com/?q=it%27s'
 
-      expect(snapshots.buildUrl('reader', value)).toBe(expected)
+      expect(snapshots.buildUrl('reader', value)).toBeUndefined()
     })
 
-    it('should keep an escape and encode a bare percent sign', () => {
+    it('should build no pretty URL for a value with a bare percent sign', () => {
+      const value = {
+        url: '100%/%41%zz',
+      }
+
+      expect(snapshots.buildUrl('reader', value)).toBeUndefined()
+    })
+
+    it('should keep an escape and encode a bare percent sign strictly', () => {
       const value = {
         url: '100%/%41%zz',
       }
       const expected = 'https://reader.example.com/100%25/%41%25zz'
 
-      expect(snapshots.buildUrl('reader', value)).toBe(expected)
+      expect(snapshots.buildUrl('reader', value, strict)).toBe(expected)
     })
 
     it('should build a list as its items joined by commas', () => {
@@ -9837,7 +9917,7 @@ describe('defineTable', () => {
 
     it('should build a value beside another one in its segment', () => {
       const value = {
-        path: 'docs/café',
+        path: 'docs/caf%C3%A9',
         extension: 'pdf',
       }
       const expected = 'https://files.example.com/docs/caf%C3%A9.pdf'
@@ -10413,7 +10493,7 @@ describe('defineTable', () => {
     it('should build the whole fragment with its reserved characters kept', () => {
       const value = {
         page: 'setup',
-        section: 'install/mac os?step=2',
+        section: 'install/mac%20os?step=2',
       }
       const expected = 'https://docs.example.com/setup#install/mac%20os?step=2'
 
