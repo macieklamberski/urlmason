@@ -105,7 +105,12 @@ export const encodings: Array<UrlEncoding> = ['pretty', 'strict']
 // biome-ignore lint/style/noProcessEnv: The run count is the one setting of the property suite.
 export const numRuns = Number(process.env.PROPERTY_RUNS ?? 100)
 
-export const runOptions: fc.Parameters<unknown> = { numRuns, maxSkipsPerRun: 1000 }
+// A fixed seed, so a run and its failure replay the same on CI. `random` explores new cases.
+// biome-ignore lint/style/noProcessEnv: The seed is the other setting of the property suite.
+const givenSeed = process.env.PROPERTY_SEED ?? '20261202'
+const seed = givenSeed === 'random' ? undefined : Number(givenSeed)
+
+export const runOptions: fc.Parameters<unknown> = { numRuns, maxSkipsPerRun: 1000, seed }
 
 // The time a test of `numRuns` runs takes, for bun's per-test limit.
 export const timeout = Math.max(5000, numRuns * 100)

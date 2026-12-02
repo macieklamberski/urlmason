@@ -7482,6 +7482,12 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
+    it.todo('should build a value the value case mark lowercased into its own row', () => {
+      // `https://{user}.example.org/legacy/feed` beside `https://{host}/legacy/{a}` with valueCase
+      // `a`: `/legacy/FEED` on a tenant host reads as the page `feed`, whose build `/feed` the feed
+      // row reads instead.
+    })
+
     it.todo('should not read www in front of a tenant through a function entry', () => {
       // `https://{host}/x` on exact `[(host) => host === 'example.com']` and tenant `example.org`,
       // no marks: `https://www.alice.example.org/x` reads as exact host `www.alice.example.org`
