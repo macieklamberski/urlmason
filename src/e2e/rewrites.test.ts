@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { encodings, runOptions } from './constants.js'
-import { isPendingReservedSlashFix, namedConfigurations, urlCase } from './generators.js'
+import { namedConfigurations, urlCase } from './generators.js'
 
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   const configurations = fc.constant(configuration)
@@ -25,8 +25,6 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   it('should read a main URL as exact, with the key and values of the URL it came from', () => {
     const property = fc.property(urlCase(configurations), (urlCase) => {
       const match = urlCase.table.readUrl(urlCase.url)
-
-      fc.pre(!isPendingReservedSlashFix(configuration, match?.row))
 
       for (const encoding of encodings) {
         // A strict main URL writes `|` in a `{+x}` value as `%7C`, which reads only through
