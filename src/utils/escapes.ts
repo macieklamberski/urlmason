@@ -164,6 +164,13 @@ const parserRegexes = {
   fragment: toCharacterRegexes(parserCharacters.fragment),
   query: toCharacterRegexes(parserCharacters.query),
 }
+// A template's own text keeps every raw character but a parser's and a stray `%`.
+const textRegexes = {
+  path: toCharacterRegexes(`${parserCharacters.path}%`),
+  fragment: toCharacterRegexes(`${parserCharacters.fragment}%`),
+  query: toCharacterRegexes(`${parserCharacters.query}%`),
+  queryName: toCharacterRegexes(`${parserCharacters.query}%`),
+}
 const valueRegexes = {
   path: toCharacterRegexes(valueCharacters.path),
   fragment: toCharacterRegexes(valueCharacters.fragment),
@@ -233,28 +240,23 @@ export const spellUrlValue = (
   return encoding === 'strict' ? encodeDecoded(spaced, encodeStrictValue) : spellValue(spaced, part)
 }
 
-// A template's own text, its structure kept: a raw character of a path or a fragment as a parser
-// writes it, `/` included, and an escape as a value's. Query text sits in a value and is spelled as
-// one. Strict also escapes what RFC 3986 keeps out of the part, and keeps every escape.
+// A template's own text as its author spells it: a raw character kept, `/` and `+` included, but
+// one a parser escapes and a stray `%`, and an escape decoded as a value's is. Strict also escapes
+// what RFC 3986 keeps out of the part, and keeps every escape.
 export const spellText = (
   text: string,
   part: SpelledPart,
   encoding: UrlEncoding = 'pretty',
 ): string => {
-  const written = isQueryPart(part) ? toSpacedText(text) : text
-  const rawRegex = isQueryPart(part) ? valueRegexes[part].every : parserRegexes[part].every
+  const rawRegex = textRegexes[part].every
 
   if (encoding === 'strict') {
-    return encodeDecoded(written, (piece) => {
+    return encodeDecoded(text, (piece) => {
       return escapeCharacters(piece, rawRegex).replace(unsafeTextRegex, toPercentEscape)
     })
   }
 
-  return encodeDecoded(
-    written,
-    (piece) => escapeCharacters(piece, rawRegex),
-    valueRegexes[part].one,
-  )
+  return encodeDecoded(text, (piece) => escapeCharacters(piece, rawRegex), valueRegexes[part].one)
 }
 
 // A reserved value, as `{+x}`, which reads as written: every escape kept and a stray `%` escaped.

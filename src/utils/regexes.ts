@@ -4,6 +4,12 @@ import { singleEscapeRegex } from './escapes.js'
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 const hexLetterRegex = /[a-f]/i
+// A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
+// `%`, which split or end the path or open an escape.
+const pathTextRegex = /^[!-~]$(?<![/?#%])/
+
+// A `%` that opens no escape, as a template's stray `%` reads in a URL.
+const strayPercentSource = '(?:%25|%(?![0-9A-Fa-f]{2}))'
 
 // The alternatives of a pattern outside any group or class, as `^\d+$` and `^x$` of `^\d+$|^x$`.
 export const splitAlternatives = (source: string): Array<string> => {
@@ -96,8 +102,18 @@ export const toEscapedLiteralSource = (
   return text
     .split(singleEscapeRegex)
     .map((piece, index) => {
+      // A `%25` the template writes for its own stray `%` takes that `%` too. A path reads an
+      // escape and its character the same, as `%2B` and `+`, but for what splits or ends it.
       if (index % 2 === 1) {
-        return toLiteralSource(piece)
+        const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
+
+        if (piece === '%25') {
+          return strayPercentSource
+        }
+
+        return isSlashEscapable || !pathTextRegex.test(character)
+          ? toLiteralSource(piece)
+          : `(?:${toLiteralSource(piece)}|${escapeRegex(character)})`
       }
 
       return [...piece]
