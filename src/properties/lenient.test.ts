@@ -150,12 +150,6 @@ describe('with the host www mark', () => {
 
         fc.pre(spec.host.kind === 'tenant')
 
-        // TODO: A `{host}` row with a function in `hosts.exact` reads `www` in front of a tenant
-        // without any www mark. See the todo in src/tables.test.ts.
-        fc.pre(
-          !urlCase.specs.some(({ host }) => host.kind === 'exact' && host.entry === 'function'),
-        )
-
         const url = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
 
         fc.pre(url !== undefined)
