@@ -4,7 +4,6 @@ import { encodings, runOptions } from './constants.js'
 import {
   buildCase,
   getRow,
-  isPendingReservedSlashFix,
   namedConfigurations,
   normalizeValues,
   readByRow,
@@ -49,10 +48,6 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
         // Strict writes `|` as `%7C`, which a `{+x}` value reads back as written, `%7C`, unless
         // `pipeEscape` reads it as `|`: README "Reserved values", ledger 2026-12-02-1ebe.
         if (encoding === 'strict' && !configuration.pipeEscape && String(raw).includes('|')) {
-          continue
-        }
-
-        if (isPendingReservedSlashFix(configuration, match.row)) {
           continue
         }
 

@@ -1012,7 +1012,11 @@ const compileRowTemplate = ({
   }
   // A path that ends open takes any slash behind it, and an empty path is the root a URL always
   // has.
-  const hasSlash = path && !isOpenEnded ? path.endsWith('/') : undefined
+  // A value that reads as written and ends the path takes a slash behind it as its own, as an
+  // open tail does, so the path has no trailing slash to check.
+  const pathEndName = reservedNames.find((name) => path.endsWith(`{${name}}`))
+  const hasSlash =
+    path && !isOpenEnded && pathEndName === undefined ? path.endsWith('/') : undefined
   const isSlashFree =
     hasSlash !== undefined && (rowLenient?.trailingSlash ?? lenient?.trailingSlash) === true
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
@@ -1140,11 +1144,16 @@ const compileRowTemplate = ({
       return
     }
 
-    if (name !== restName) {
-      return writtenPath.slice(start, end)
+    if (name === restName) {
+      return `${writtenPath.slice(start)}${readWrittenRest(tableUrl)}`
     }
 
-    return `${writtenPath.slice(start)}${readWrittenRest(tableUrl)}`
+    // The decoded path leaves out its trailing slash, which a value that ends the path holds.
+    if (name === pathEndName) {
+      return writtenPath.slice(start)
+    }
+
+    return writtenPath.slice(start, end)
   }
 
   const readReserved = (
@@ -1400,7 +1409,8 @@ const compileRowTemplate = ({
 
   // A path with the trailing slash the template writes, where the slash mark covers it.
   const respellSlash = (pathname: string): string => {
-    if (!isSlashFree) {
+    // A path that ends in the slash the template writes keeps it, a run before it included.
+    if (!isSlashFree || pathname.endsWith('/') === hasSlash) {
       return pathname
     }
 

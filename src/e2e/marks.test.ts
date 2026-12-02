@@ -4,7 +4,6 @@ import { fixedHosts, lenientMarks, pipeEscapeRegex, queryMarks, runOptions } fro
 import {
   configuration,
   getRow,
-  isPendingReservedSlashFix,
   namedConfigurations,
   respellings,
   rowSpec,
@@ -45,11 +44,6 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
         fc.pre(!(mark === 'semicolonSeparator' && urlCase.url.includes(';')))
         fc.pre(!(mark === 'ampersandEntity' && urlCase.url.includes('&amp;')))
         fc.pre(!(mark === 'pipeEscape' && pipeEscapeRegex.test(urlCase.url)))
-
-        // TODO: Under `slashRun` the template's slash in front of a `{+x}` takes a run the value
-        // held without the mark. See the todo in src/tables.test.ts.
-        fc.pre(!(mark === 'slashRun' && match.row.main.includes('{+raw}')))
-        fc.pre(!isPendingReservedSlashFix(marked, match.row))
 
         const markedMatch = markedCase.table.readUrl(urlCase.url)
 
@@ -163,10 +157,9 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
       // `trailingSlash` covers a path that ends in fixed text, one value or a list: README.
       fc.pre(!(mark === 'trailingSlash' && openEnds.includes(lastPart)))
 
-      // TODO: Under `slashRun` the template's slash in front of a `{+x}` takes a run, the read
-      // stays exact and the pretty main URL keeps the run. See the todo in src/tables.test.ts.
-      fc.pre(!(mark === 'slashRun' && row.main.includes('{+raw}')))
-      fc.pre(!isPendingReservedSlashFix(urlCase.configuration, row))
+      // A `{+x}` keeps a run in front of it in its value as written, so doubling that slash
+      // gives another value, not a respelling: README, `slashRun`.
+      fc.pre(!(mark === 'slashRun' && row.main.includes('/{+raw}')))
 
       // A `{+x}` at the end of a template takes the rest of the URL as written, query included:
       // README, "Reserved values".

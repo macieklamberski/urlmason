@@ -58,7 +58,6 @@ export const keys = ['feed', 'page', 'post']
 
 export const exactHostRegex = /^example\.com$/
 export const placeholderRegex = /\{[?/+#]?([^}*]+)\*?\}/g
-export const reservedEndRegex = /\{\+raw\}\/?(?:$|[?#]|\{\?)/
 export const queryRegex = /\?[^#]*/
 export const originPathRegex = /^([a-z]+:\/\/[^/?#]*)([^?#]*)/
 export const httpsRegex = /^https:/
