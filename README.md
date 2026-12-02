@@ -219,7 +219,7 @@ A template is a full URL written in the [RFC 6570](https://www.rfc-editor.org/rf
 | `{+name}` | At the end of a template with no query or fragment, the rest of the URL | `https://example.com/proxy/{+url}` |
 | `{#name}` | The whole fragment as written, at the end of a template | `https://example.com/{page}{#section}` |
 
-A placeholder's job in the scheme, the host and the query comes from where it sits, so any name works there, as `{?extra*}` for a passed query, and a name like `host` in the path is an ordinary value. `base` and `tail` are the two keywords: `{/base*}` goes only right behind the host and `{/tail*}` only at the end of the path, and a template that writes either name anywhere else throws.
+A placeholder's job in the scheme, the host and the query comes from where it sits, so any name works there, as `{?extra*}` for a passed query, and a name like `host` in the path is an ordinary value. `base` and `tail` are the two keywords: `{/base*}` goes only right behind the host and `{/tail*}` only at the end of the path, and a template that writes either name anywhere else throws. `{/tail*}` reads whatever follows without returning it as a value, so a URL with segments behind the tail is never exact and gets no main URL.
 
 <details>
 <summary>Values, lists and maps</summary>
@@ -335,9 +335,9 @@ Fixed text the template writes follows the same rule as values, in every part, b
 <details>
 <summary>Escapes each encoding keeps</summary>
 
-A pretty build keeps an escape, in uppercase hex, of `%`, `#` and `+` in every part, of `&` and `'` in a query, of `=` in a query name, and of `/`, `?` and `\` in a path. It also keeps the escape of a character a parser escapes itself in the part, as `%7B` in a path, and one that decodes to no character, as `%E0%A4` of a cut-off `अ`. So `?q=%7Bid%7D` builds `?q={id}`, `?q=a%26b` builds `?q=a%26b` and `/a%72chive` builds `/archive`.
+A pretty build keeps an escape, in uppercase hex, of `%`, `#` and `+` in every part, of `&` and `'` in a query, of `=` in a query name, and of `/`, `?` and `\` in a path and a fragment value. It also keeps the escape of a character a parser escapes itself in the part, as `%7B` in a path, and one that decodes to no character, as `%E0%A4` of a cut-off `अ`. So `?q=%7Bid%7D` builds `?q={id}`, `?q=a%26b` builds `?q=a%26b` and `/a%72chive` builds `/archive`.
 
-A strict build keeps the escapes fixed text writes and escapes every character RFC 3986 keeps out of the part, so `?q=[x]` builds `?q=%5Bx%5D` and `/a|b` builds `/a%7Cb`.
+A strict build keeps the escapes fixed text writes, but decodes one of a letter, a digit or `-._~`, which RFC 3986 makes the same as the character, and escapes every character RFC 3986 keeps out of the part. So `?q=[x]` builds `?q=%5Bx%5D`, `/a|b` builds `/a%7Cb` and `/a%72chive` builds `/archive`.
 
 </details>
 
@@ -362,7 +362,7 @@ RFC 6570 defines how a template builds a URL. Reading one back is urlmason's own
 - A template is a full URL, and each placeholder reads from one part of it.
 - A name in `{?a,b}` or `{&a,b}` may hold a hyphen, as `{?max-results}`, since platforms write them that way.
 - `{?a,b}` ends a URL with no query, and `{&a,b}` one behind a query.
-- An empty value or a list with no item builds no URL, and an empty path segment is never read as a value.
+- An empty value or a list with no item builds no URL outside the query's optional names, and an empty path segment is never read as a value.
 - `{+x}` reads its value as written, and a list right in front of it shares its segments with it.
 - A template may write a fragment, and then reads only a URL that carries it.
 - A value inside the name of a flag stops at a slash.
@@ -382,7 +382,7 @@ An empty path segment is never read as a value. A URL reads only the slashes its
 <details>
 <summary><a id="reserved-values-and-lists-in-front-of-them"></a>Reserved values and lists in front of them</summary>
 
-`{+x}` sits in the path or the fragment and reads its value as written, never decoded. In front of fixed text it takes the shortest text that lets the whole URL read. At the end of a template with no query and no fragment it takes the rest of the URL, query and fragment included, so a URL inside a URL comes back whole. It builds the same under both encodings, but for `|`, which pretty writes as it is and strict as `%7C`.
+`{+x}` sits in the path or the fragment and reads its value as written, never decoded. In front of fixed text it takes the shortest text that lets the whole URL read. At the end of a template with no query and no fragment it takes the rest of the URL, query and fragment included, so a URL inside a URL comes back whole. It builds the same under both encodings, but for `|` anywhere and `\`, `^`, `{` and `}` in a fragment, which pretty writes as they are. Strict escapes them, which a value read as written reads back as another, so a strict build of one returns `undefined`.
 
 A `{x}` value reads `%7C` as `|`, but a `{+x}` or `{#x}` value reads as written, so `a%7Cb` and `a|b` are two values there. A strict build and a strict main URL write `|` as `%7C`, so a `{+x}` or `{#x}` value holding `|` gets neither, unless the table or the row sets `pipeEscape`. Under it a strict build writes `a|b` as `a%7Cb`, the strict main URL of `/p/a|b/feed` is `/p/a%7Cb/feed`, which reads back `a|b`, and the pretty main URL of `/p/a%7Cb/feed` is `/p/a|b/feed`, as a pretty build writes it.
 
@@ -456,9 +456,9 @@ const table = defineTable(rows, {
 
 Each lenient mark reads another spelling of a URL as its template's. A read that needed a mark is a lenient match and never an exact one, and `getMainUrl` writes the template's spelling, or for `valueCase` the value in lowercase:
 
-- `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text or one value. Without it, `/feed/` reads only where a template or an alias writes `/feed/`.
+- `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text, one value or a list. Without it, `/feed/` reads only where a template or an alias writes `/feed/`.
 - `textCase` reads the text of the templates outside placeholders, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, `/Rss.aspx` reads only where a template or an alias writes `/Rss.aspx`, since a server can treat path letters as case-sensitive, and `format=RSS` beside an alias of a row that writes `format=rss` reads nothing either. Its earlier name, `fixedCase`, still works.
-- `valueCase` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`, with an escaped letter or digit written as itself, as `abdc` for `AB%44C`.
+- `valueCase` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`, with an escaped letter or digit written as itself, as `abdc` for `AB%44C`. A value whose check refuses it in lowercase stays as written, as `en-US` under `/^[a-z]{2}-[A-Z]{2}$/`.
 - `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, which changes how [a strict build writes `|`](#reserved-values-and-lists-in-front-of-them).
@@ -487,7 +487,7 @@ Returns the row a URL is and its values, or `undefined`. A value reads decoded, 
 <details>
 <summary>When a read is exact</summary>
 
-A platform can answer any other spelling with another feed. A URL with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}` or `/%74opic` for `/topic`, or a parameter given twice with one value. Its main URL writes the template's spelling, keeps `https` where the row writes `http`, and keeps each value as the URL spelled it, so `/c%2B%2B` stays `/c%2B%2B`. That holds for fixed text with an escaped reserved character too, so `/topic%3A12/c%2B%2B` on `/topic:{id}/{slug}` comes out `/topic:12/c%2B%2B`.
+A platform can answer any other spelling with another feed. A URL with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}` or `/%74opic` for `/topic`, or a parameter given twice with one value. Its main URL writes the template's spelling, keeps `https` where the row writes `http`, and writes each value by the pretty rule, so `/c%2B%2B` stays `/c%2B%2B`. A query name escaped where the template writes it raw, as `?%74ype=rss` for `?type=rss`, gets no main URL, since servers read an escaped name differently. That holds for fixed text with an escaped reserved character too, so `/topic%3A12/c%2B%2B` on `/topic:{id}/{slug}` comes out `/topic:12/c%2B%2B`.
 
 </details>
 
@@ -505,7 +505,7 @@ Builds the first URL the values fill, or `undefined`. The key's rows are tried i
 <details>
 <summary>Values a build refuses</summary>
 
-A built URL reads back the values it was built from, and the checks see each value as the URL writes it, so `a%20b` is checked as `a b`. A value that fails its check, one the URL would read back as another value, and one outside the types, such as a nested map or text cut inside an emoji, return `undefined`. The build doesn't fall back to an alias that has no place for the value, so a page that fails its check never builds the home feed. A value that only a row's own check refuses skips that row and moves on to the next one.
+A built URL reads back the values it was built from, but for two RFC 6570 spellings: an empty optional value, as `{?a}` with `''`, builds `?a=`, which reads no `a`, and a string given to a passed query, as `{?extra*}` with `'hello'`, builds `?extra=hello`, which reads as the map `{ extra: 'hello' }`. The checks see each value as the URL writes it, so `a%20b` is checked as `a b`. A value that fails its check, one the URL would read back as another value, and one outside the types, such as a nested map or text cut inside an emoji, return `undefined`. The build doesn't fall back to an alias that has no place for the value, so a page that fails its check never builds the home feed. A value that only a row's own check refuses skips that row and moves on to the next one.
 
 </details>
 
