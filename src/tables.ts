@@ -1568,12 +1568,15 @@ const compileRowTemplate = ({
       respelledPairs[index] = toPair(respelledName.text)
     }
 
-    // A flag given twice, as `?article12&%61rticle12`, is read differently from server to server.
+    // A flag given twice, as `?article12&%61rticle12`, is read differently from server to server,
+    // but a loose read takes a copy spelled as the flag it read, as a parameter's.
+    const claimedNames = flagIndexes.map((index) => pairs[index]?.rawName)
     const hasFlagCopy = flagNames.some((name, index) => {
       return (
         name !== undefined &&
         !flagIndexes.includes(index) &&
-        compiled.readFlagName(name, params) !== undefined
+        compiled.readFlagName(name, params) !== undefined &&
+        !(isLoose && claimedNames.includes(pairs[index].rawName))
       )
     })
 
@@ -1832,17 +1835,6 @@ const compileRowTemplate = ({
       Object.entries(values).map(([name, value]) => [toBareName(name), value]),
     )
     const lowercaseValues = lowercaseMarked(bareValues, lenient?.valueCase, checks, rowChecks)
-    const refusal = toRefusal(lowercaseValues)
-
-    // A page value the caller never gave, refused by a check, is a page this template builds no
-    // URL on, so the other templates of the key still build.
-    if (refusal && !toRefusal(omit(lowercaseValues, Object.keys(siteParams)))) {
-      return {}
-    }
-
-    if (refusal) {
-      return { refusal }
-    }
 
     for (const name of Object.keys(values)) {
       setKey(values, name, lowercaseValues[toBareName(name)])
@@ -1855,28 +1847,33 @@ const compileRowTemplate = ({
     const tableUrl = parsedUrl && toTableUrl(parsedUrl)
     const base = hasBase ? { base: values['base*'] } : undefined
     const writtenParams = tableUrl && readMatch(tableUrl, builtRegex, false, base)?.values
+    // The checks see each value as the URL writes it, as `a%20b` as `a b` and `Alice` in a host
+    // as `alice`, and a value no URL writes as given.
+    const readValues = writtenParams
+      ? lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks)
+      : lowercaseValues
+    const refusal = toRefusal(readValues)
+
+    // A page value the caller never gave, refused by a check, is a page this template builds no
+    // URL on, so the other templates of the key still build.
+    if (refusal && !toRefusal(omit(readValues, Object.keys(siteParams)))) {
+      return {}
+    }
+
+    if (refusal) {
+      return { refusal }
+    }
 
     // A value that moves or breaks the URL builds none, as one a check refuses.
     if (!url || !writtenParams) {
       return { refusal: 'table' }
     }
 
-    const readValues = lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks)
     const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
       return isReadBack(placeholder, value, readValues[toBareName(placeholder)])
     })
 
-    if (!isBuiltAsGiven) {
-      return { refusal: 'table' }
-    }
-
-    const readRefusal = toRefusal(readValues)
-
-    if (readRefusal) {
-      return { refusal: readRefusal }
-    }
-
-    return { url, tableUrl: undefined }
+    return isBuiltAsGiven ? { url } : { refusal: 'table' }
   }
 
   const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
@@ -2933,7 +2930,7 @@ const createTable = <const Row extends UrlRow>({
       const rest =
         writeQuery(stayingPairs) === writeQuery(pairs)
           ? `${writeQuery(rawRead.pairs)}${rawRead.hash ?? readQuery(tableUrl).hash}`
-          : `${writeQuery(stayingPairs)}${rawRead.hash ?? url.hash}`
+          : `${writeQuery(stayingPairs)}${rawRead.hash ?? readQuery(tableUrl).hash}`
 
       return `${origin ?? url.origin}${rawRead.pathname}${rest}`
     }
@@ -3038,7 +3035,7 @@ const createTable = <const Row extends UrlRow>({
 
     // A fragment the main URL writes is built strictly too, and any other stays as given.
     const hashStart = main.hasFragment ? builtUrl.indexOf('#') : builtUrl.length
-    const hash = main.hasFragment ? builtUrl.slice(hashStart) : parsedMainUrl.hash
+    const hash = main.hasFragment ? builtUrl.slice(hashStart) : cutHref(parsedMainUrl).hash
     const builtBody = builtUrl.slice(0, hashStart)
     const queryStart = builtBody.includes('?') ? builtBody.indexOf('?') : builtBody.length
     // The build wrote every pair the row names, its optional ones and flags included, and a passed

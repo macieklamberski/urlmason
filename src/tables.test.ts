@@ -37,6 +37,8 @@ const doubledDigitRegex = /^(\d)\1$/
 const lettersAndPipesRegex = /^[a-z|]+$/
 const hyphenFreeRegex = /^[^-]+$/
 const caseFreeLettersRegex = /^[a-z]+$/i
+const lowercaseWordsRegex = /^[a-z ]+$/
+const hostLabelRegex = /^[a-z0-9-]+$/
 const formatRegex = /^(?:rss|atom)$/
 const wordRegex = /^[\w-]+$/
 const lettersRegex = /^[a-z]+$/
@@ -2890,6 +2892,16 @@ describe('defineTable', () => {
       const match = flaggedMain.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should write a flag with a value given twice in one spelling once', () => {
+      const table = defineTable([
+        { key: 'article', main: 'https://example.com/spip.php?article{id}' },
+      ])
+      const value = 'https://example.com/spip.php?article12&article12'
+      const expected = 'https://example.com/spip.php?article12'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
 
     it('should return undefined for an alias that gives a value of the main URL with an equals sign after it', () => {
@@ -6701,11 +6713,18 @@ describe('defineTable', () => {
       expect(marked.getMainUrl(value)).toBe(expected)
     })
 
-    it('should drop a bare fragment mark of a URL it writes the query of in another order', () => {
+    it('should keep a bare fragment mark of a URL it writes the query of in another order', () => {
       const value = 'https://example.com/feed?q=news&type=RSS#'
-      const expected = 'https://example.com/feed?type=RSS&q=news'
+      const expected = 'https://example.com/feed?type=RSS&q=news#'
 
       expect(unsorted.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a bare fragment mark of a URL it writes strictly', () => {
+      const value = 'https://example.com/feed?q=news&type=RSS#'
+      const expected = 'https://example.com/feed?type=RSS&q=news#'
+
+      expect(unsorted.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
     })
 
     it('should keep a bare fragment mark of a URL it writes the flag of', () => {
@@ -7807,6 +7826,35 @@ describe('defineTable', () => {
       const value = 'https://example.com//12'
 
       expect(table.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
+  })
+
+  describe('with checks on values a build writes', () => {
+    const checkedNotes = defineTable([{ key: 'note', main: 'https://example.com/n/{note}' }], {
+      checks: { note: lowercaseWordsRegex },
+    })
+    const checkedBlogs = defineTable([{ key: 'blog', main: 'https://{user}.example.com/feed' }], {
+      checks: { user: hostLabelRegex },
+    })
+
+    it('should check an escaped value as the decoded value the URL writes', () => {
+      const value = { note: 'a%20b' }
+      const expected = 'https://example.com/n/a%20b'
+
+      expect(checkedNotes.buildUrl('note', value)).toBe(expected)
+    })
+
+    it('should check a host value as the lowercase label the URL writes', () => {
+      const value = { user: 'Alice' }
+      const expected = 'https://alice.example.com/feed'
+
+      expect(checkedBlogs.buildUrl('blog', value)).toBe(expected)
+    })
+
+    it('should refuse a host value whose written label fails its check', () => {
+      const value = { user: 'al_ice' }
+
+      expect(checkedBlogs.buildUrl('blog', value)).toBeUndefined()
     })
   })
 
