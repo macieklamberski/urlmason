@@ -2194,10 +2194,10 @@ describe('defineTable', () => {
       expect(table.isOwnHost(value)).toBe(false)
     })
 
-    it('should return true for www in front of a tenant label a row of one placeholder reads', () => {
+    it('should return false for www in front of a tenant label a row of one placeholder reads', () => {
       const value = 'https://www.alice.example.com/about'
 
-      expect(owned.isOwnHost(value)).toBe(true)
+      expect(owned.isOwnHost(value)).toBe(false)
     })
 
     it('should return true for www in front of a tenant label under the tenant www mark', () => {
@@ -7614,10 +7614,24 @@ describe('defineTable', () => {
       // row reads instead.
     })
 
-    it.todo('should not read www in front of a tenant through a function entry', () => {
-      // `https://{host}/x` on exact `[(host) => host === 'example.com']` and tenant `example.org`,
-      // no marks: `https://www.alice.example.org/x` reads as exact host `www.alice.example.org`
-      // and isOwnHost is true. A string or a pattern entry reads nothing.
+    it('should not read www in front of a tenant through a function entry', () => {
+      const isExampleCom = (host: string): boolean => host === 'example.com'
+      const table = defineTable([{ key: 'site', main: 'https://{host}/x' }], {
+        hosts: { exact: [isExampleCom], tenant: ['example.org'] },
+      })
+      const value = 'https://www.alice.example.org/x'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not take www in front of a tenant through a function entry as its own host', () => {
+      const isExampleCom = (host: string): boolean => host === 'example.com'
+      const table = defineTable([{ key: 'site', main: 'https://{host}/x' }], {
+        hosts: { exact: [isExampleCom], tenant: ['example.org'] },
+      })
+      const value = 'https://www.alice.example.org/x'
+
+      expect(table.isOwnHost(value)).toBe(false)
     })
   })
 
