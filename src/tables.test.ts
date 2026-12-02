@@ -1798,6 +1798,24 @@ describe('defineTable', () => {
   })
 
   describe('buildUrl', () => {
+    const pages = defineTable([
+      { key: 'rss', main: 'https://example.com/feed' },
+      { key: 'page', main: 'https://example.com/{page}' },
+    ])
+
+    it('should build nothing for a value whose URL the table reads as another key', () => {
+      const value = { page: 'feed' }
+
+      expect(pages.buildUrl('page', value)).toBeUndefined()
+    })
+
+    it('should build a value whose URL the table reads as its own key', () => {
+      const value = { page: 'about' }
+      const expected = 'https://example.com/about'
+
+      expect(pages.buildUrl('page', value)).toBe(expected)
+    })
+
     const journalHosts = defineTable([
       { key: 'journal', main: 'https://{journal}.example.com/feed' },
     ])
@@ -7608,10 +7626,17 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it.todo('should build a value the value case mark lowercased into its own row', () => {
-      // `https://{user}.example.org/legacy/feed` beside `https://{host}/legacy/{a}` with valueCase
-      // `a`: `/legacy/FEED` on a tenant host reads as the page `feed`, whose build `/feed` the feed
-      // row reads instead.
+    it('should build nothing for a value the value case mark lowercased into another row', () => {
+      const table = defineTable(
+        [
+          { key: 'rss', main: 'https://example.com/feed' },
+          { key: 'page', main: 'https://example.com/{page}' },
+        ],
+        { lenient: { valueCase: ['page'] } },
+      )
+      const match = table.readUrl('https://example.com/FEED')
+
+      expect(table.buildUrl('page', match?.values)).toBeUndefined()
     })
 
     it.todo('should not read www in front of a tenant through a function entry', () => {

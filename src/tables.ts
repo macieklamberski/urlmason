@@ -2242,7 +2242,23 @@ const createTable = <const Row extends UrlRow>({
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
       const builds = templates.map((candidate) => {
-        return candidate.getUrl(params, buildOptions?.encoding, site, buildOptions?.rawValues)
+        const build = candidate.getUrl(
+          params,
+          buildOptions?.encoding,
+          site,
+          buildOptions?.rawValues,
+        )
+
+        // A URL the table reads as another key names something other than what was asked for, as
+        // a page `feed` beside a fixed `/feed` row. A URL no row reads, as one on a host only an
+        // any-host read takes, still builds.
+        const readKey = build.url === undefined ? undefined : readOwn(build.url)?.key
+
+        if (readKey !== undefined && readKey !== key) {
+          return { refusal: 'row' as const }
+        }
+
+        return build
       })
 
       if (builds.some((build) => build.refusal === 'table')) {
