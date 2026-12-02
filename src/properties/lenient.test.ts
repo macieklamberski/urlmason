@@ -193,10 +193,6 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
         // README, "Reserved values".
         fc.pre(!(isQueryMark(mark) && row.main.endsWith('{+raw}')))
 
-        // TODO: Under `slashRun` a path with `{slug}-{id}` reads no run on its trailing slash. See
-        // the todo in src/tables.test.ts.
-        fc.pre(!(mark === 'slashRun' && spec.path.some((part) => part.kind === 'pair')))
-
         const mainUrl = urlCase.table.getMainUrl(url)
         const respelled = respellings[mark]?.(url) ?? url
 
