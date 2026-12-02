@@ -35,33 +35,22 @@ import {
   validateTenantHost,
 } from './rules.js'
 import {
-  basePlaceholder,
   type CompiledTemplate,
   compileTemplate,
   encodeLiteral,
   encodeReservedSlot,
   type FlagValueCheck,
-  isMultiSegment,
-  isTypedValue,
   type ListSplit,
-  mapTemplate,
-  openTailName,
   type ParsedTemplate,
   parseTemplate,
-  placeholderRegex,
   sharedPartMaxLength,
-  splitPath,
   type TemplateJobs,
   type TemplatePart,
   type TemplateRead,
   type TextPart,
   toAsciiHost,
-  toBareName,
   toRegexSource,
-  toSlotText,
   toValueParts,
-  toValueText,
-  unmarkBraces,
 } from './templates.js'
 import type {
   UrlBuildOptions,
@@ -87,8 +76,20 @@ import {
   toDecodedText,
   toLowerCaseValue,
   toSpacedText,
+  toUpperCaseEscapes,
 } from './utils/escapes.js'
-import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import { hasDotSegment, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import {
+  basePlaceholder,
+  isMultiSegment,
+  mapTemplate,
+  openTailName,
+  placeholderRegex,
+  splitPath,
+  toBareName,
+  toPlaceholderNames,
+  unmarkBraces,
+} from './utils/placeholders.js'
 import {
   appendValue,
   cutHref,
@@ -108,7 +109,9 @@ import {
   writeQuery,
 } from './utils/queries.js'
 import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
+import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
+import { isSameValue, isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
 
 // One URL of a row: its main one or an alias.
 type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
@@ -365,14 +368,15 @@ const anchorsRegex = /^\^|\$$/g
 const plainValueRegex = /^[\w.~-]+$/
 const captureRegex = /\(\?<p\d+>/g
 const escapedPipeRegex = /%7c/gi
-const percentEscapeRegex = /%[0-9a-f]{2}/gi
 const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
 const portRegex = /:\d+$/
 
-// A value as a URL spells it, with each escape a pretty build decodes in the part written raw, so
-// `Hello%21` is `Hello!` while `c%2B%2B` stays, and every raw character kept as the URL spells it.
+// Text with `%7C` and `%7c` as the `|` the pipe escape mark reads them as.
+const toPipeText = (text: string): string => {
+  return text.replace(escapedPipeRegex, '|')
+}
 
 // The host a row whose host is one placeholder is read on in any-host reads, with the path behind
 // the base as its path.
@@ -406,17 +410,6 @@ const toAsciiLowerCase = (value: UrlValue): UrlValue => {
   return Array.isArray(value) ? value.map(toAsciiLowerCaseText) : toAsciiLowerCaseText(value)
 }
 
-// Text with the hex of its escapes in uppercase, as a template writes them.
-const toUpperCaseEscapes = (text: string): string => {
-  return text.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
-}
-
-const toCheckParams = (params: Record<string, UrlValue>): Record<string, string> => {
-  return Object.fromEntries(
-    Object.entries(params).map(([name, value]) => [name, toValueText(value)]),
-  )
-}
-
 // The values with every one the value case mark covers in lowercase, as its main URL holds them.
 // Where a table check or any row check refuses that set, as `en-US` in lowercase, every value stays
 // as written.
@@ -447,35 +440,6 @@ const lowercaseMarked = (
     })
 
   return isRefused ? params : values
-}
-
-// Two values read the same: two strings, or two lists of the same segments.
-const isSameValue = (
-  left: UrlValue | undefined,
-  right: UrlValue | undefined,
-  isSame: (left: string, right: string) => boolean,
-): boolean => {
-  if (left === right) {
-    return true
-  }
-
-  // A passed query reads the same under each name, in any order of the names.
-  if (isPlainObject(left) && isPlainObject(right)) {
-    const names = Object.keys(left)
-
-    return (
-      names.length === Object.keys(right).length &&
-      names.every((name) => isSameValue(left[name], right[name], isSame))
-    )
-  }
-
-  if (!Array.isArray(left) || !Array.isArray(right)) {
-    return isString(left) && isString(right) && isSame(left, right)
-  }
-
-  return (
-    left.length === right.length && left.every((segment, index) => isSame(segment, right[index]))
-  )
 }
 
 // Whether the path behind the base holds fixed text, as `viewtopic.php`, which shows where the
@@ -546,21 +510,6 @@ const toJobValues = (jobs: TemplateJobs | undefined, origin: SiteOrigin): UrlVal
   }
 
   return values
-}
-
-// A row the table keeps to itself, so an edit of a row given, returned or selected changes no read.
-const copyRow = <Row extends UrlRow>(row: Row): Row => {
-  const copy = { ...row }
-
-  if (row.checks) {
-    copy.checks = { ...row.checks }
-  }
-
-  if (row.lenient) {
-    copy.lenient = { ...row.lenient }
-  }
-
-  return copy
 }
 
 const toTableUrl = (url: URL): TableUrl => {
@@ -864,7 +813,7 @@ const compileRowTemplate = ({
   const writtenSplitPatterns: Record<string, string> = {}
 
   for (const part of toValueParts(parsed)) {
-    const partNames = [...part.matchAll(placeholderRegex)].map(([, name]) => name)
+    const partNames = toPlaceholderNames(part)
 
     for (const name of partNames.length > 1 ? partNames : []) {
       const check = givenRowChecks?.[name] ?? options.checks?.[name]
@@ -965,7 +914,7 @@ const compileRowTemplate = ({
     })
     // A host label holding two values or more limits the host as a path segment does.
     const hasSharedLabel = host.split('.').some((label) => {
-      return [...label.matchAll(placeholderRegex)].length > 1
+      return toPlaceholderNames(label).length > 1
     })
     const hostGuard = hasSharedLabel ? toLengthGuard(sharedPartMaxLength, '/') : ''
     const prefixSource = `${hostGuard}${fixedPrefixSource}`
@@ -1016,11 +965,7 @@ const compileRowTemplate = ({
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
   // A flag's value sits in its name, so it is spelled as a name.
-  const flagValueNames = new Set(
-    parsed.nameFlags.flatMap((text) =>
-      [...text.matchAll(placeholderRegex)].map(([, name]) => name),
-    ),
-  )
+  const flagValueNames = new Set(parsed.nameFlags.flatMap(toPlaceholderNames))
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
   const flagShapes = parsed.nameFlags.map((text) =>
@@ -1386,7 +1331,7 @@ const compileRowTemplate = ({
 
       const written = text.slice(range[0], range[1])
       const lowercased = isLowercased ? toLowerCaseValue(written) : written
-      const value = isPiped ? lowercased.replace(escapedPipeRegex, '|') : lowercased
+      const value = isPiped ? toPipeText(lowercased) : lowercased
 
       setKey(groups, group, value)
       text = `${text.slice(0, range[0])}${value}${text.slice(range[1])}`
@@ -1746,7 +1691,7 @@ const compileRowTemplate = ({
       parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
 
     // A `.` or `..` segment is resolved away by a parser, so the URL would name another path.
-    if (!isFilled || filledPath.split('/').some((segment) => dotSegmentRegex.test(segment))) {
+    if (!isFilled || hasDotSegment(filledPath)) {
       return
     }
 
@@ -1768,7 +1713,7 @@ const compileRowTemplate = ({
     return `https://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
   }
 
-  const hostNames = [...host.matchAll(placeholderRegex)].map(([, name]) => name)
+  const hostNames = toPlaceholderNames(host)
   const checkNames = [
     ...built.names.map(toBareName),
     ...parsed.optionalNames,
@@ -1778,7 +1723,7 @@ const compileRowTemplate = ({
 
   // A reserved value as text, with `%7C` as `|` where the pipe escape mark covers it.
   const toPipedText = (name: string, text: string): string => {
-    return pipeNames.includes(name) ? text.replace(escapedPipeRegex, '|') : text
+    return pipeNames.includes(name) ? toPipeText(text) : text
   }
 
   // Whether a value reads back as it was built: decoded, a reserved value as a pretty build writes
@@ -1794,7 +1739,7 @@ const compileRowTemplate = ({
     // A reserved value reads as the URL writes it, so `|` built strictly as `%7C` reads as another.
     if (everyReservedName.includes(name)) {
       const part = reservedNames.includes(name) ? 'path' : 'fragment'
-      const writtenText = toPipedText(name, encodeReservedSlot(value, false, part))
+      const writtenText = toPipedText(name, encodeReservedSlot(value, part))
       const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
 
       return writtenText === readText
@@ -2328,7 +2273,7 @@ const createTable = <const Row extends UrlRow>({
         const value = pipedParams[name]
 
         if (isString(value)) {
-          setKey(pipedParams, name, value.replace(escapedPipeRegex, '|'))
+          setKey(pipedParams, name, toPipeText(value))
         }
       }
 
@@ -2889,7 +2834,7 @@ const createTable = <const Row extends UrlRow>({
     const { restName } = template
     const hasReserved = restName !== undefined
     const isRestPiped = hasReserved && template.pipeNames.includes(restName)
-    const reservedRest = isRestPiped ? writtenRest.replace(escapedPipeRegex, '|') : writtenRest
+    const reservedRest = isRestPiped ? toPipeText(writtenRest) : writtenRest
     const pairs = hasReserved ? [] : rawRead.pairs.filter((pair) => pair.text)
     // A parameter the main URL does not name stays, only when its `{?a,b}` names it where it has
     // one, and never under `isQueryKept: false`.

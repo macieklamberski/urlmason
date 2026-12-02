@@ -6,15 +6,11 @@ import {
   escapeRegex,
   execOn,
   getQueryParamValues,
-  isAnyOf,
-  isBoolean,
   isHttpUrl,
   isNullish,
-  isNumber,
   isObject,
   isPlainObject,
   isPresent,
-  isString,
   parseUrl,
   setKey,
   trimArray,
@@ -54,7 +50,21 @@ import {
   spellValue,
 } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
-import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import { hasDotSegment, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import {
+  basePlaceholder,
+  isMultiSegment,
+  mapTemplate,
+  markEscapedBraces,
+  openTailName,
+  openTailSuffix,
+  placeholderRegex,
+  placeholderTextRegex,
+  splitPath,
+  toBareName,
+  toPlaceholderNames,
+  unmarkBraces,
+} from './utils/placeholders.js'
 import {
   appendValue,
   entityPrefix,
@@ -67,8 +77,14 @@ import {
   writeBase,
   writeQuery,
 } from './utils/queries.js'
-import { toEscapedLiteralSource, toLengthGuard, toLiteralSource } from './utils/regexes.js'
+import {
+  toEscapedLiteralSource,
+  toLengthGuard,
+  toLiteralSource,
+  toRunSource,
+} from './utils/regexes.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
+import { toMapEntries, toMapItems, toValueText } from './utils/values.js'
 
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
 
@@ -303,24 +319,6 @@ type CompileOptions = {
   isSlashRun?: boolean
 }
 
-// A list holds the slash in front of it, `{/name*}`, which the name leaves out.
-export const placeholderRegex = /\{\/?(\w+\*?)\}/g
-
-// An escaped brace in a query value is fixed text, as `%7Bid%7D`. It is held as a private-use mark
-// while the value is decoded, so no placeholder is read in it, and written back as the brace.
-const escapedBraceRegex = /%7([bd])/gi
-const braceMarkRegex = /[\uE000\uE001]/g
-
-const markEscapedBraces: MapText = (text) => {
-  return text.replace(escapedBraceRegex, (_escape, letter: string) => {
-    return isAnyOf(letter, 'b') ? '\uE000' : '\uE001'
-  })
-}
-
-export const unmarkBraces: MapText = (text) => {
-  return text.replace(braceMarkRegex, (mark) => (mark === '\uE000' ? '{' : '}'))
-}
-
 // A host ends where a path, a query or a list starts, as `{host}{/base*}`.
 const templateRegex =
   /^(?<scheme>https?|\{\w+\}):\/\/(?<host>(?:[^/?#{]|\{[^/{}]*\})+)(?<path>(?:\/|\{\/)[^?#]*)?(?<search>\?(?!\?)[^#]*)?$/i
@@ -332,22 +330,13 @@ const reservedRegex = /\{\+(\w+)\}/g
 const listSplitRegex = /\{\/(?<list>\w+)\*\}\/\{\+(?<reserved>\w+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentSuffixRegex = /\{#(\w+)\}$/
-// A placeholder as written, kept by `split`.
-const placeholderTextRegex = /(\{\/?\w+\*?\})/
 const wholePlaceholderRegex = /^\{(\w+)\}$/
-const slashRunRegex = /\/+/
 
 // The characters that end a host in a URL.
 const hostDelimiterRegex = /[/?#@\\]/
-const loneSurrogateRegex = /\p{Cs}/u
 
-// The folder a site sits in, `{/base*}` behind the host.
-export const basePlaceholder = '{/base*}'
 // The label a host label is converted in front of.
 const contextLabel = 'example'
-// The open tail: `{/tail*}` at the end of a path, which checks see as the value `tail`.
-export const openTailName = 'tail'
-export const openTailSuffix = '{/tail*}'
 
 // The lists that may hold no segment: the folder and the open tail.
 const emptyListNames = ['base*', `${openTailName}*`]
@@ -386,7 +375,7 @@ const toEndingGuard = (
   toFixedSource: MapText = escapeRegex,
 ): string => {
   const hasSharedSegment = splitPath(text).some((segment) => {
-    return [...segment.matchAll(placeholderRegex)].length > 1
+    return toPlaceholderNames(segment).length > 1
   })
   const ending = mapLiteral(text.split(placeholderRegex).at(-1) ?? '')
 
@@ -395,11 +384,6 @@ const toEndingGuard = (
   }
 
   return `(?=[^]*${toRunSource(ending, toFixedSource, isSlashRun)}$)`
-}
-
-// Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.
-const toRunSource = (text: string, toSource: MapText, isSlashRun: boolean): string => {
-  return isSlashRun ? text.split(slashRunRegex).map(toSource).join('/+') : toSource(text)
 }
 
 // A text split at its placeholders holds one between each two pieces of fixed text.
@@ -424,14 +408,6 @@ const pathCapture: Capture = {
 const writtenPathCapture: Capture = { ...pathCapture, segmentMaxLength: writtenPartMaxLength }
 // A query value can hold a line break, which `.` leaves out.
 const queryCapture: Capture = { source: '[^]+', unit: '[^]' }
-
-export const isMultiSegment = (placeholder: string): boolean => {
-  return placeholder.endsWith('*')
-}
-
-export const toBareName = (placeholder: string): string => {
-  return isMultiSegment(placeholder) ? placeholder.slice(0, -1) : placeholder
-}
 
 // A value as its group reads it. The path is matched with a decoded `%` and `/` written as `%25`
 // and `%2F`, so a value there decodes once more, and a list is cut at the slashes left.
@@ -466,43 +442,6 @@ const toJobs = (scheme: string, host: string): TemplateJobs => {
 
 const isEmptyList = (placeholder: string): boolean => {
   return emptyListNames.includes(placeholder)
-}
-
-// A map as the names and values it holds, one after another, as `['lang', 'en']`.
-const toMapItems = (map: UrlMap): Array<string> => {
-  return toMapEntries(map).flat()
-}
-
-// A map as its names and values, a name with a list once per item.
-const toMapEntries = (map: UrlMap): Array<[string, string]> => {
-  return Object.entries(map).flatMap(([name, value]) => {
-    return coerceArray(value).map((item): [string, string] => [name, item])
-  })
-}
-
-// Text a value builds from: a string, a number or a boolean, or nothing. A lone surrogate, as text
-// cut inside an emoji, has no UTF-8 form.
-const isTypedText = (item: unknown): boolean => {
-  if (isString(item)) {
-    return !loneSurrogateRegex.test(item)
-  }
-
-  return isNullish(item) || isNumber(item) || isBoolean(item)
-}
-
-// Whether a value builds: text, a list of text, or a map of text or lists of text.
-export const isTypedValue = (value: unknown): boolean => {
-  if (Array.isArray(value)) {
-    return value.every(isTypedText)
-  }
-
-  if (!isObject(value)) {
-    return isTypedText(value)
-  }
-
-  return Object.entries(value).every(([name, item]) => {
-    return isTypedText(name) && coerceArray(item).every(isTypedText)
-  })
 }
 
 // A value as the types write it: a number or a boolean as its text, null as no value, and a map of
@@ -567,37 +506,6 @@ const getPlaceholderValue = (params: UrlValues, placeholder: string): UrlValue |
   return segments
 }
 
-// A path with the slash of each list moved in front of its brace, `/{name*}`, so it splits into
-// its segments at every slash.
-export const splitPath = (path: string): Array<string> => {
-  return path.replaceAll('{/', '/{').split('/')
-}
-
-// A value as one text, as its slot writes it: in a list slot a segment per item and a `name=value`
-// segment per name of a map, and in a slot of one value its items joined by commas.
-export const toSlotText = (value: UrlValue, placeholder: string): string => {
-  if (!isMultiSegment(placeholder)) {
-    return (isPlainObject(value) ? toMapItems(value) : coerceArray(value)).join(',')
-  }
-
-  if (!isPlainObject(value)) {
-    return coerceArray(value).join('/')
-  }
-
-  return toMapEntries(value)
-    .map(([name, item]) => `${name}=${item}`)
-    .join('/')
-}
-
-// A value as text, as a check sees it: a list as its segments joined by `/`.
-export const toValueText = (value: UrlValue): string => {
-  if (isPlainObject(value)) {
-    return toMapItems(value).join(',')
-  }
-
-  return Array.isArray(value) ? value.join('/') : value
-}
-
 // A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own
 // commas encoded, so the separators stay apart from them.
 const encodeSlot = (value: UrlValue, encode: MapText): string => {
@@ -619,31 +527,14 @@ export const encodeLiteral = (text: string, part: TextPart, encoding?: UrlEncodi
 }
 
 // A reserved value in its slot. A list is its items joined by commas, each item's own kept.
-export const encodeReservedSlot = (value: UrlValue, isStrict: boolean, part: TextPart): string => {
+export const encodeReservedSlot = (
+  value: UrlValue,
+  part: TextPart,
+  encoding?: UrlEncoding,
+): string => {
   const items = isPlainObject(value) ? toMapItems(value) : coerceArray(value)
 
-  return items.map((item) => spellReserved(item, part, isStrict ? 'strict' : 'pretty')).join(',')
-}
-
-// A template text with each placeholder and each piece of text around one written anew. A list
-// holds the slash in front of it, so a list written as nothing leaves out the slash too.
-export const mapTemplate = (
-  text: string,
-  mapPlaceholder: MapText,
-  mapLiteral: MapText = (literal) => literal,
-): string => {
-  return text
-    .split(placeholderRegex)
-    .map((piece, index) => {
-      if (index % 2 === 0) {
-        return mapLiteral(piece)
-      }
-
-      const value = mapPlaceholder(piece)
-
-      return isMultiSegment(piece) && value ? `/${value}` : value
-    })
-    .join('')
+  return items.map((item) => spellReserved(item, part, encoding)).join(',')
 }
 
 // A value behind another value and fixed text never holds that text with more of the value after
@@ -911,8 +802,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   const fragmentText = givenFragment ?? ''
   const fragmentReservedNames = [...fragmentText.matchAll(reservedRegex)].map(([, name]) => name)
   const fragment = givenFragment?.replace(reservedRegex, '{$1}')
-  const placeholders = [...`${base}${fragmentText}`.matchAll(placeholderRegex)]
-  const placeholderNames = placeholders.map(([, name]) => toBareName(name))
+  const placeholderNames = toPlaceholderNames(`${base}${fragmentText}`).map(toBareName)
 
   const names: TemplateNameLists = {
     template,
@@ -964,7 +854,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     search,
     isOpen,
     jobs,
-    names: [...templateText.matchAll(placeholderRegex)].map(([, name]) => name),
+    names: toPlaceholderNames(templateText),
     params,
     optionalNames,
     reservedNames,
@@ -1087,9 +977,7 @@ export const compileTemplate = ({
 
     return `^${rawGuard}${rawSource}$`
   }
-  const toQueryRegexes = (
-    options: QueryRegexOptions,
-  ): Pick<CompiledParam, 'regex' | 'rawRegex'> => {
+  const toQueryRegexes = (options: QueryRegexOptions): Pick<CompiledParam, 'regex'> => {
     const { text, capture } = options
     const source = toRegexSource({
       text,
@@ -1101,10 +989,7 @@ export const compileTemplate = ({
     const isShared = countValues(text.split(placeholderRegex)) > 1
     const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
 
-    return {
-      regex: new RegExp(`^${guard}${source}$`, 'i'),
-      rawRegex: new RegExp(toRawQuerySource(options), 'd'),
-    }
+    return { regex: new RegExp(`^${guard}${source}$`, 'i') }
   }
   const params = parsed.params.map((param): CompiledParam => {
     const options: QueryRegexOptions = {
@@ -1679,7 +1564,7 @@ export const compileTemplate = ({
         // A reserved value is written as RFC 6570 writes it, or as a parser writes it in the part.
         // One with a `?` or a `#` in front of more of the path would move that path into a query.
         if (reservedNames.includes(name) || fragmentReservedNames.includes(name)) {
-          const written = encodeReservedSlot(value, isStrict, part)
+          const written = encodeReservedSlot(value, part, encoding)
           const isInPath = reservedNames.includes(name) && name !== restName
 
           if (isInPath && reservedEndRegex.test(written)) {
@@ -1801,7 +1686,7 @@ export const compileTemplate = ({
     // The value that ends the template can hold a query, which is no part of the path.
     const [ownPath] = filledPath.split(reservedEndRegex, 1)
 
-    if (isMoved || ownPath.split('/').some((segment) => dotSegmentRegex.test(segment))) {
+    if (isMoved || hasDotSegment(ownPath)) {
       return
     }
 

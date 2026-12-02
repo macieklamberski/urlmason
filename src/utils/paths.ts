@@ -5,6 +5,11 @@ export const trailingSlashRegex = /\/$/
 // A `.` or `..` segment is resolved away by a parser, so a URL holding one names another path.
 export const dotSegmentRegex = /^(?:\.|%2e){1,2}$/i
 
+// Whether a path holds a `.` or `..` segment.
+export const hasDotSegment = (path: string): boolean => {
+  return path.split('/').some((segment) => dotSegmentRegex.test(segment))
+}
+
 // A path a list or a string of segments names, as `['forum']` or `/forum/`, without empty ones.
 export const toSegments = (value: string | Array<string> | undefined): Array<string> => {
   return (isString(value) ? value.split('/') : (value ?? [])).filter((segment) => segment)

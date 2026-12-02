@@ -1,9 +1,11 @@
-import { escapeRegex } from 'trousse'
-import { singleEscapeRegex } from './escapes.js'
+import { escapeRegex, toPercentEscape } from 'trousse'
+import { mapEscapes, singleEscapeRegex, toEscapedCharacter } from './escapes.js'
+import type { MapText } from './texts.js'
 
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 const hexLetterRegex = /[a-f]/i
+const slashesRegex = /\/+/
 // A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
 // `%`, which split or end the path or open an escape.
 const pathTextRegex = /^[!-~]$(?<![/?#%])/
@@ -72,21 +74,14 @@ const toHexDigitSource = (digit: string): string => {
 
 // Fixed text as a pattern that takes each of its escapes in either case of hex.
 export const toLiteralSource = (text: string): string => {
-  return text
-    .split(singleEscapeRegex)
-    .map((piece, index) => {
-      if (index % 2 === 0) {
-        return escapeRegex(piece)
-      }
-
-      return `%${toHexDigitSource(piece[1])}${toHexDigitSource(piece[2])}`
-    })
-    .join('')
+  return mapEscapes(text, escapeRegex, (triplet) => {
+    return `%${toHexDigitSource(triplet[1])}${toHexDigitSource(triplet[2])}`
+  })
 }
 
 // A character's escape in either case of hex, as `%3[aA]` for `:`.
 const toEscapeSource = (character: string): string => {
-  const hex = character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+  const hex = toPercentEscape(character).slice(1)
 
   return `%${toHexDigitSource(hex[0])}${toHexDigitSource(hex[1])}`
 }
@@ -105,7 +100,7 @@ export const toEscapedLiteralSource = (
       // A `%25` the template writes for its own stray `%` takes that `%` too. A path reads an
       // escape and its character the same, as `%2B` and `+`, but for what splits or ends it.
       if (index % 2 === 1) {
-        const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
+        const character = toEscapedCharacter(piece)
 
         if (piece === '%25') {
           return strayPercentSource
@@ -132,4 +127,9 @@ export const toEscapedLiteralSource = (
         .join('')
     })
     .join('')
+}
+
+// Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.
+export const toRunSource = (text: string, toSource: MapText, isSlashRun: boolean): string => {
+  return isSlashRun ? text.split(slashesRegex).map(toSource).join('/+') : toSource(text)
 }
