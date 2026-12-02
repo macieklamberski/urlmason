@@ -2053,8 +2053,14 @@ const createTable = <const Row extends UrlRow>({
     }
 
     const bareHost = hostname.slice('www.'.length)
+    // `www` in front of a tenant's host is the tenant `www` mark's to read.
+    const isTenantHost = isListedIn(
+      bareHost.slice(bareHost.indexOf('.') + 1),
+      options.hosts?.tenant,
+    )
     const namedHosts = claimed.filter((candidate) => candidate.isNamedHost)
-    const url = takesAsGiven(bareHost, namedHosts) ? parseUrl(tableUrl.url.href) : undefined
+    const isTaken = !isTenantHost && takesAsGiven(bareHost, namedHosts)
+    const url = isTaken ? parseUrl(tableUrl.url.href) : undefined
 
     if (!url) {
       return tableUrl

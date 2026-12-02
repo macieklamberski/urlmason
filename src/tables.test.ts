@@ -8275,6 +8275,36 @@ describe('defineTable', () => {
         expect(readWww(hostMarked, value)).toBeUndefined()
       })
 
+      it('should not read www in front of a tenant beside a host row under the host www mark', () => {
+        const table = defineTable([...tenantRows, hostRow], {
+          hosts: { tenant: ['example.com'] },
+          lenient: { hostWww: true },
+        })
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(readWww(table, value)).toBeUndefined()
+      })
+
+      it('should not read www in front of a tenant of a pattern domain beside a host row', () => {
+        const table = defineTable([...tenantRows, hostRow], {
+          hosts: { tenant: [exampleHostRegex] },
+          lenient: { hostWww: true },
+        })
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(readWww(table, value)).toBeUndefined()
+      })
+
+      it('should not read www in front of a tenant of a function domain beside a host row', () => {
+        const table = defineTable([...tenantRows, hostRow], {
+          hosts: { tenant: [isExampleHost] },
+          lenient: { hostWww: true },
+        })
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(readWww(table, value)).toBeUndefined()
+      })
+
       it('should read www in front of a tenant under the tenant www mark', () => {
         const value = 'https://www.alice.example.com/bob/feed'
         const expected: WwwRead = {
