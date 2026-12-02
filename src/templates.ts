@@ -389,7 +389,10 @@ const toEndingGuard = (
     return ''
   }
 
-  return `(?=[^]*${toRunSource(ending, toFixedSource, isSlashRun)}$)`
+  // Under the slash run mark the path takes a run behind its ending too.
+  const trailingRun = isSlashRun ? '/*' : ''
+
+  return `(?=[^]*${toRunSource(ending, toFixedSource, isSlashRun)}${trailingRun}$)`
 }
 
 // A text split at its placeholders holds one between each two pieces of fixed text.

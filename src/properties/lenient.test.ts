@@ -150,12 +150,6 @@ describe('with the host www mark', () => {
 
         fc.pre(spec.host.kind === 'tenant')
 
-        // TODO: A `{host}` row with a function in `hosts.exact` reads `www` in front of a tenant
-        // without any www mark. See the todo in src/tables.test.ts.
-        fc.pre(
-          !urlCase.specs.some(({ host }) => host.kind === 'exact' && host.entry === 'function'),
-        )
-
         const url = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
 
         fc.pre(url !== undefined)
@@ -198,10 +192,6 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
         // A `{+x}` at the end of a template takes the rest of the URL as written, query included:
         // README, "Reserved values".
         fc.pre(!(isQueryMark(mark) && row.main.endsWith('{+raw}')))
-
-        // TODO: Under `slashRun` a path with `{slug}-{id}` reads no run on its trailing slash. See
-        // the todo in src/tables.test.ts.
-        fc.pre(!(mark === 'slashRun' && spec.path.some((part) => part.kind === 'pair')))
 
         const mainUrl = urlCase.table.getMainUrl(url)
         const respelled = respellings[mark]?.(url) ?? url
