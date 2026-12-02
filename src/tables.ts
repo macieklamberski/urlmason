@@ -80,7 +80,7 @@ import {
   toUpperCaseEscapes,
 } from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
-import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import { hasDotSegment, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   basePlaceholder,
   isMultiSegment,
@@ -373,6 +373,11 @@ const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
 const portRegex = /:\d+$/
+
+// Text with `%7C` and `%7c` as the `|` the pipe escape mark reads them as.
+const toPipeText = (text: string): string => {
+  return text.replace(escapedPipeRegex, '|')
+}
 
 // The host a row whose host is one placeholder is read on in any-host reads, with the path behind
 // the base as its path.
@@ -1348,7 +1353,7 @@ const compileRowTemplate = ({
 
       const written = text.slice(range[0], range[1])
       const lowercased = isLowercased ? toLowerCaseValue(written) : written
-      const value = isPiped ? lowercased.replace(escapedPipeRegex, '|') : lowercased
+      const value = isPiped ? toPipeText(lowercased) : lowercased
 
       setKey(groups, group, value)
       text = `${text.slice(0, range[0])}${value}${text.slice(range[1])}`
@@ -1705,7 +1710,7 @@ const compileRowTemplate = ({
       parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
 
     // A `.` or `..` segment is resolved away by a parser, so the URL would name another path.
-    if (!isFilled || filledPath.split('/').some((segment) => dotSegmentRegex.test(segment))) {
+    if (!isFilled || hasDotSegment(filledPath)) {
       return
     }
 
@@ -1737,7 +1742,7 @@ const compileRowTemplate = ({
 
   // A reserved value as text, with `%7C` as `|` where the pipe escape mark covers it.
   const toPipedText = (name: string, text: string): string => {
-    return pipeNames.includes(name) ? text.replace(escapedPipeRegex, '|') : text
+    return pipeNames.includes(name) ? toPipeText(text) : text
   }
 
   // Whether a value reads back as it was built: decoded, a reserved value as a pretty build writes
@@ -1753,7 +1758,7 @@ const compileRowTemplate = ({
     // A reserved value reads as the URL writes it, so `|` built strictly as `%7C` reads as another.
     if (everyReservedName.includes(name)) {
       const part = reservedNames.includes(name) ? 'path' : 'fragment'
-      const writtenText = toPipedText(name, encodeReservedSlot(value, false, part))
+      const writtenText = toPipedText(name, encodeReservedSlot(value, part))
       const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
 
       return writtenText === readText
@@ -2292,7 +2297,7 @@ const createTable = <const Row extends UrlRow>({
         const value = pipedParams[name]
 
         if (isString(value)) {
-          setKey(pipedParams, name, value.replace(escapedPipeRegex, '|'))
+          setKey(pipedParams, name, toPipeText(value))
         }
       }
 
@@ -2839,7 +2844,7 @@ const createTable = <const Row extends UrlRow>({
     const { restName } = template
     const hasReserved = restName !== undefined
     const isRestPiped = hasReserved && template.pipeNames.includes(restName)
-    const reservedRest = isRestPiped ? writtenRest.replace(escapedPipeRegex, '|') : writtenRest
+    const reservedRest = isRestPiped ? toPipeText(writtenRest) : writtenRest
     const pairs = hasReserved ? [] : rawRead.pairs.filter((pair) => pair.text)
     // A parameter the main URL does not name stays, only when its `{?a,b}` names it where it has
     // one, and never under `isQueryKept: false`.

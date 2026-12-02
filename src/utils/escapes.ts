@@ -48,21 +48,29 @@ export const isUtf8Text = (text: string): boolean => {
   }
 }
 
+// A text with each plain piece and each escape, as `%2F`, written anew.
+export const mapEscapes = (text: string, mapText: MapText, mapEscape: MapText): string => {
+  return text
+    .split(singleEscapeRegex)
+    .map((piece, index) => (index % 2 === 0 ? mapText(piece) : mapEscape(piece)))
+    .join('')
+}
+
+// The character an escape of one byte writes, as `/` for `%2F`.
+export const toEscapedCharacter = (triplet: string): string => {
+  return String.fromCharCode(Number.parseInt(triplet.slice(1), 16))
+}
+
 // A value in lowercase, with its percent escapes as written but those of an unreserved character,
 // which RFC 3986 makes the same as the character, so `AB%44C` is `abdc`, as `ABDC` is.
 export const toLowerCaseValue = (value: string): string => {
-  return value
-    .split(singleEscapeRegex)
-    .map((piece, index) => {
-      if (index % 2 === 0) {
-        return piece.toLowerCase()
-      }
+  const toLowerCaseEscape: MapText = (triplet) => {
+    const character = toEscapedCharacter(triplet)
 
-      const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
+    return unreservedRegex.test(character) ? character.toLowerCase() : triplet
+  }
 
-      return unreservedRegex.test(character) ? character.toLowerCase() : piece
-    })
-    .join('')
+  return mapEscapes(value, (text) => text.toLowerCase(), toLowerCaseEscape)
 }
 
 // The text at an index of a segment that decodes on its own: a character, or the escapes of one.
@@ -274,12 +282,11 @@ export const spellReserved = (
     return encodeParserText(written, part).replace(nonAsciiRegex, encodeURIComponent)
   }
 
-  return value
-    .split(singleEscapeRegex)
-    .map((piece, index) => {
-      return index % 2 === 1 ? piece : escapeCharacters(piece, unreservedOtherRegex)
-    })
-    .join('')
+  return mapEscapes(
+    value,
+    (text) => escapeCharacters(text, unreservedOtherRegex),
+    (triplet) => triplet,
+  )
 }
 
 // A match of a regex on a text with its unreserved escapes decoded, which RFC 3986 makes the same
@@ -298,7 +305,7 @@ export const execUnescaped = (
   let written = 0
 
   for (const [index, piece] of text.split(singleEscapeRegex).entries()) {
-    const character = String.fromCharCode(Number.parseInt(piece.slice(1), 16))
+    const character = toEscapedCharacter(piece)
 
     if (index % 2 === 1 && unreservedRegex.test(character)) {
       escapes.push(decoded.length)

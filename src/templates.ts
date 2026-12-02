@@ -47,7 +47,7 @@ import {
   spellValue,
 } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
-import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import { hasDotSegment, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   basePlaceholder,
   isMultiSegment,
@@ -521,10 +521,14 @@ export const encodeLiteral = (text: string, part: TextPart, encoding?: UrlEncodi
 }
 
 // A reserved value in its slot. A list is its items joined by commas, each item's own kept.
-export const encodeReservedSlot = (value: UrlValue, isStrict: boolean, part: TextPart): string => {
+export const encodeReservedSlot = (
+  value: UrlValue,
+  part: TextPart,
+  encoding?: UrlEncoding,
+): string => {
   const items = isPlainObject(value) ? toMapItems(value) : coerceArray(value)
 
-  return items.map((item) => spellReserved(item, part, isStrict ? 'strict' : 'pretty')).join(',')
+  return items.map((item) => spellReserved(item, part, encoding)).join(',')
 }
 
 // A value behind another value and fixed text never holds that text with more of the value after
@@ -952,9 +956,7 @@ export const compileTemplate = ({
 
     return `^${rawGuard}${rawSource}$`
   }
-  const toQueryRegexes = (
-    options: QueryRegexOptions,
-  ): Pick<CompiledParam, 'regex' | 'rawRegex'> => {
+  const toQueryRegexes = (options: QueryRegexOptions): Pick<CompiledParam, 'regex'> => {
     const { text, capture } = options
     const source = toRegexSource({
       text,
@@ -966,10 +968,7 @@ export const compileTemplate = ({
     const isShared = countValues(text.split(placeholderRegex)) > 1
     const guard = isShared ? toLengthGuard(sharedPartMaxLength) : ''
 
-    return {
-      regex: new RegExp(`^${guard}${source}$`, 'i'),
-      rawRegex: new RegExp(toRawQuerySource(options), 'd'),
-    }
+    return { regex: new RegExp(`^${guard}${source}$`, 'i') }
   }
   const params = parsed.params.map((param): CompiledParam => {
     const options: QueryRegexOptions = {
@@ -1544,7 +1543,7 @@ export const compileTemplate = ({
         // A reserved value is written as RFC 6570 writes it, or as a parser writes it in the part.
         // One with a `?` or a `#` in front of more of the path would move that path into a query.
         if (reservedNames.includes(name) || fragmentReservedNames.includes(name)) {
-          const written = encodeReservedSlot(value, isStrict, part)
+          const written = encodeReservedSlot(value, part, encoding)
           const isInPath = reservedNames.includes(name) && name !== restName
 
           if (isInPath && reservedEndRegex.test(written)) {
@@ -1666,7 +1665,7 @@ export const compileTemplate = ({
     // The value that ends the template can hold a query, which is no part of the path.
     const [ownPath] = filledPath.split(reservedEndRegex, 1)
 
-    if (isMoved || ownPath.split('/').some((segment) => dotSegmentRegex.test(segment))) {
+    if (isMoved || hasDotSegment(ownPath)) {
       return
     }
 
