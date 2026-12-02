@@ -344,7 +344,7 @@ A strict build keeps the escapes fixed text writes and escapes every character R
 <details>
 <summary>Main URLs under each encoding</summary>
 
-`getMainUrl` takes the same option. Pretty writes each value from the URL's own spelling by the pretty rule, so `/notes/Hello%21` gives `/notes/Hello!` while `/notes/c%2B%2B` stays, since the value read no longer says its `+` was escaped. A reserved value and a list stay as the URL spells them. Strict builds the main URL from the values it reads, so a strict main URL equals a strict build of the same values. A value that moves to another part of the URL, as from the query into the path, is written as a pretty build writes it there, so `?id=a%3Ab` moves into the path as `/a:b`. A plus moves into a path as `%2B`, so `?cat=c%2B%2B` gives `/c%2B%2B`, since a server can read a raw `+` there as a space.
+`getMainUrl` takes the same option. Pretty writes each value from the URL's own spelling by the pretty rule, so `/notes/Hello%21` gives `/notes/Hello!` while `/notes/c%2B%2B` stays, since the value read no longer says its `+` was escaped. A list and a passed query follow the same rule, so `/labels/a%3Ab` gives `/labels/a:b` while `/labels/a%2Fb` stays. A reserved value stays as the URL spells it, since it reads as written. Strict builds the main URL from the values it reads, so a strict main URL equals a strict build of the same values. A value that moves to another part of the URL, as from the query into the path, is written as a pretty build writes it there, so `?id=a%3Ab` moves into the path as `/a:b`. A plus moves into a path as `%2B`, so `?cat=c%2B%2B` gives `/c%2B%2B`, since a server can read a raw `+` there as a space.
 
 </details>
 

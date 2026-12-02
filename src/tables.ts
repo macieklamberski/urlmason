@@ -86,6 +86,7 @@ import {
   isUtf8Text,
   pathKeptRegex,
   queryKeptRegex,
+  queryNameKeptRegex,
   singleEscapeRegex,
   toDecodedText,
   toLowerCaseValue,
@@ -373,10 +374,19 @@ const portRegex = /:\d+$/
 
 // A value as a URL spells it, with each escape a pretty build decodes in the part written raw, so
 // `Hello%21` is `Hello!` while `c%2B%2B` stays, and every raw character kept as the URL spells it.
-const toPrettySpelling = (text: string, part: TextPart): string => {
-  const keptRegex = part === 'query' ? queryKeptRegex : pathKeptRegex
-
+const toPrettySpelling = (text: string, keptRegex: RegExp): string => {
   return encodeDecoded(text, (piece) => piece.replace(nonAsciiRegex, encodeURIComponent), keptRegex)
+}
+
+// A pair of a passed query as a pretty build writes it, its name and its value each by the rule.
+const toPrettyPair = (pair: QueryPair): QueryPair => {
+  const name = toPrettySpelling(pair.rawName, queryNameKeptRegex)
+
+  return toPair(
+    pair.rawValue === undefined
+      ? name
+      : `${name}=${toPrettySpelling(pair.rawValue, queryKeptRegex)}`,
+  )
 }
 
 // The host a row whose host is one placeholder is read on in any-host reads, with the path behind
@@ -1037,7 +1047,6 @@ const compileRowTemplate = ({
     hasSlash !== undefined && (rowLenient?.trailingSlash ?? lenient?.trailingSlash) === true
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
-  const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
   const flagShapes = parsed.nameFlags.map((text) =>
@@ -1669,12 +1678,13 @@ const compileRowTemplate = ({
     return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
   }
 
-  // A reserved value and a list read as written, and a host takes no escape a parser keeps.
+  // A reserved value reads as written, and a host takes no escape a parser keeps.
   const toMainSpelling = (name: string, rawParam: RawParams[string]): string => {
     const { value, part } = rawParam
-    const isAsWritten = part === 'host' || everyReservedName.includes(name) || listNames.has(name)
+    const isAsWritten = part === 'host' || everyReservedName.includes(name)
+    const keptRegex = part === 'query' ? queryKeptRegex : pathKeptRegex
 
-    return isAsWritten ? value : toPrettySpelling(value, part)
+    return isAsWritten ? value : toPrettySpelling(value, keptRegex)
   }
   const hasPrettierValue: RowTemplate['hasPrettierValue'] = (rawParams) => {
     return Object.entries(rawParams).some(([name, rawParam]) => {
@@ -2902,7 +2912,10 @@ const createTable = <const Row extends UrlRow>({
 
     // A respelled or loosely read URL is written from its values, as an alias is, so the main URL
     // has the slash, the fixed text and the one copy of each pair its template writes.
-    const isPrettySpelled = !main.hasPrettierValue(rawRead.params)
+    const isPrettySpelled =
+      !main.hasPrettierValue(rawRead.params) &&
+      (main.passedName === undefined ||
+        pairs.every((pair) => toPrettyPair(pair).text === pair.text))
 
     if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
       const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
@@ -2931,9 +2944,9 @@ const createTable = <const Row extends UrlRow>({
     const isOwnFlag = (pair: QueryPair): boolean => {
       return template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)
     }
-    const keptPairs = pairs.filter((pair) => {
-      return !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair)
-    })
+    const keptPairs = pairs
+      .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
+      .map((pair) => (main.passedName === undefined ? pair : toPrettyPair(pair)))
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
