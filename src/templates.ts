@@ -74,7 +74,12 @@ import {
   writeBase,
   writeQuery,
 } from './utils/queries.js'
-import { toEscapedLiteralSource, toLengthGuard, toLiteralSource } from './utils/regexes.js'
+import {
+  toEscapedLiteralSource,
+  toLengthGuard,
+  toLiteralSource,
+  toRunSource,
+} from './utils/regexes.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import { toMapEntries, toMapItems, toValueText } from './utils/values.js'
 
@@ -320,7 +325,6 @@ const listSplitRegex = /\{\/(?<list>\w+)\*\}\/\{\+(?<reserved>\w+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentSuffixRegex = /\{#(\w+)\}$/
 const wholePlaceholderRegex = /^\{(\w+)\}$/
-const slashRunRegex = /\/+/
 
 // The characters that end a host in a URL.
 const hostDelimiterRegex = /[/?#@\\]/
@@ -374,11 +378,6 @@ const toEndingGuard = (
   }
 
   return `(?=[^]*${toRunSource(ending, toFixedSource, isSlashRun)}$)`
-}
-
-// Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.
-const toRunSource = (text: string, toSource: MapText, isSlashRun: boolean): string => {
-  return isSlashRun ? text.split(slashRunRegex).map(toSource).join('/+') : toSource(text)
 }
 
 // A text split at its placeholders holds one between each two pieces of fixed text.

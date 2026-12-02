@@ -4,6 +4,7 @@ import {
   splitAlternatives,
   toLengthGuard,
   toLiteralSource,
+  toRunSource,
 } from './regexes.js'
 
 describe('groupReferenceRegex', () => {
@@ -211,5 +212,23 @@ describe('toLiteralSource', () => {
     const value = ''
 
     expect(toLiteralSource(value)).toBe(value)
+  })
+})
+
+describe('toRunSource', () => {
+  const toSource = (text: string): string => `<${text}>`
+
+  it('should take a run of slashes for each slash under the slash run mark', () => {
+    const value = 'a/b'
+    const expected = '<a>/+<b>'
+
+    expect(toRunSource(value, toSource, true)).toBe(expected)
+  })
+
+  it('should write the text whole without the slash run mark', () => {
+    const value = 'a/b'
+    const expected = '<a/b>'
+
+    expect(toRunSource(value, toSource, false)).toBe(expected)
   })
 })

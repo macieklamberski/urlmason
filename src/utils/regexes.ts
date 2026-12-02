@@ -1,9 +1,11 @@
-import { escapeRegex } from 'trousse'
+import { escapeRegex, toPercentEscape } from 'trousse'
 import { singleEscapeRegex } from './escapes.js'
+import type { MapText } from './texts.js'
 
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 const hexLetterRegex = /[a-f]/i
+const slashesRegex = /\/+/
 // A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
 // `%`, which split or end the path or open an escape.
 const pathTextRegex = /^[!-~]$(?<![/?#%])/
@@ -86,7 +88,7 @@ export const toLiteralSource = (text: string): string => {
 
 // A character's escape in either case of hex, as `%3[aA]` for `:`.
 const toEscapeSource = (character: string): string => {
-  const hex = character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+  const hex = toPercentEscape(character).slice(1)
 
   return `%${toHexDigitSource(hex[0])}${toHexDigitSource(hex[1])}`
 }
@@ -132,4 +134,9 @@ export const toEscapedLiteralSource = (
         .join('')
     })
     .join('')
+}
+
+// Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.
+export const toRunSource = (text: string, toSource: MapText, isSlashRun: boolean): string => {
+  return isSlashRun ? text.split(slashesRegex).map(toSource).join('/+') : toSource(text)
 }

@@ -77,6 +77,7 @@ import {
   toDecodedText,
   toLowerCaseValue,
   toSpacedText,
+  toUpperCaseEscapes,
 } from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
@@ -111,6 +112,7 @@ import {
   writeQuery,
 } from './utils/queries.js'
 import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
+import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import { isSameValue, isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
 
@@ -367,14 +369,10 @@ const anchorsRegex = /^\^|\$$/g
 const plainValueRegex = /^[\w.~-]+$/
 const captureRegex = /\(\?<p\d+>/g
 const escapedPipeRegex = /%7c/gi
-const percentEscapeRegex = /%[0-9a-f]{2}/gi
 const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
 const portRegex = /:\d+$/
-
-// A value as a URL spells it, with each escape a pretty build decodes in the part written raw, so
-// `Hello%21` is `Hello!` while `c%2B%2B` stays, and every raw character kept as the URL spells it.
 
 // The host a row whose host is one placeholder is read on in any-host reads, with the path behind
 // the base as its path.
@@ -406,11 +404,6 @@ const toAsciiLowerCase = (value: UrlValue): UrlValue => {
   }
 
   return Array.isArray(value) ? value.map(toAsciiLowerCaseText) : toAsciiLowerCaseText(value)
-}
-
-// Text with the hex of its escapes in uppercase, as a template writes them.
-const toUpperCaseEscapes = (text: string): string => {
-  return text.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
 }
 
 // The values with every one the value case mark covers in lowercase, as its main URL holds them.
@@ -513,21 +506,6 @@ const toJobValues = (jobs: TemplateJobs | undefined, origin: SiteOrigin): UrlVal
   }
 
   return values
-}
-
-// A row the table keeps to itself, so an edit of a row given, returned or selected changes no read.
-const copyRow = <Row extends UrlRow>(row: Row): Row => {
-  const copy = { ...row }
-
-  if (row.checks) {
-    copy.checks = { ...row.checks }
-  }
-
-  if (row.lenient) {
-    copy.lenient = { ...row.lenient }
-  }
-
-  return copy
 }
 
 const toTableUrl = (url: URL): TableUrl => {

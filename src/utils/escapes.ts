@@ -7,6 +7,7 @@ const tripletRegex = /^%[0-9a-f]{2}$/i
 export const singleEscapeRegex = /(%[0-9a-f]{2})/i
 // A run of escapes, as `%E0%A4%85`, kept by `split`.
 const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
+const percentEscapeRegex = /%[0-9a-f]{2}/gi
 // A character of RFC 3986's unreserved set.
 const unreservedRegex = /^[\w\-.~]$/
 // An ASCII character outside RFC 3986's unreserved set.
@@ -354,4 +355,9 @@ export const execUnescaped = (
   )
 
   return result
+}
+
+// Text with the hex of its escapes in uppercase, as a template writes them.
+export const toUpperCaseEscapes = (text: string): string => {
+  return text.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
 }
