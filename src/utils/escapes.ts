@@ -244,16 +244,12 @@ export const spellUrlValue = (
   part: SpelledPart,
   encoding: UrlEncoding = 'pretty',
 ): string => {
-  if (isQueryPart(part)) {
-    const spaced = toSpacedText(text)
-
-    return encoding === 'strict'
-      ? encodeDecoded(spaced, encodeStrictValue)
-      : spellValue(spaced, part)
+  if (encoding === 'strict') {
+    return encodeDecoded(isQueryPart(part) ? toSpacedText(text) : text, encodeStrictValue)
   }
 
-  if (encoding === 'strict') {
-    return encodeDecoded(text, encodeStrictValue)
+  if (isQueryPart(part)) {
+    return spellValue(toSpacedText(text), part)
   }
 
   return text
