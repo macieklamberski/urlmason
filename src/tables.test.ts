@@ -1809,17 +1809,26 @@ describe('defineTable', () => {
       expect(pages.buildUrl('page', value)).toBeUndefined()
     })
 
-    it('should build nothing for a row whose URL a row of its key of another shape reads', () => {
-      const table = defineTable(
-        [
-          { key: 'feed', main: 'https://example.com/{a}' },
-          { key: 'feed', main: 'https://example.com/feed' },
-        ],
-        { isFallThrough: true },
-      )
-      const select = (row: UrlRow): boolean => row.main.endsWith('/feed')
+    it('should build a row whose URL a row of its key reads in another spelling', () => {
+      const table = defineTable([
+        { key: 'channel', main: 'https://example.com/feed?id=UC{channel}' },
+        { key: 'channel', main: 'https://example.com/feed?id={channelId}' },
+      ])
+      const value = { channelId: 'UCabc' }
+      const expected = 'https://example.com/feed?id=UCabc'
 
-      expect(table.buildUrl('feed', {}, { select })).toBeUndefined()
+      expect(table.buildUrl('channel', value)).toBe(expected)
+    })
+
+    it('should build a build-only row whose URL a row of another key reads', () => {
+      const table = defineTable([
+        { key: 'playlist', main: 'https://example.com/feed?list={listId}' },
+        { key: 'videos', main: 'https://example.com/feed?list=UULF{channel}', isBuildOnly: true },
+      ])
+      const value = { channel: 'abc' }
+      const expected = 'https://example.com/feed?list=UULFabc'
+
+      expect(table.buildUrl('videos', value)).toBe(expected)
     })
 
     it('should build a key whose template another key shares', () => {
@@ -1831,6 +1840,17 @@ describe('defineTable', () => {
       const expected = 'https://example.com/rss?c=5'
 
       expect(table.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should build a key whose template another key writes with another placeholder name', () => {
+      const table = defineTable([
+        { key: 'blog', main: 'https://{username}.example.org/feed' },
+        { key: 'channel', main: 'https://{subdomain}.example.org/feed' },
+      ])
+      const value = { subdomain: 'alice' }
+      const expected = 'https://alice.example.org/feed'
+
+      expect(table.buildUrl('channel', value)).toBe(expected)
     })
 
     it('should build a value whose URL the table reads as its own key', () => {
