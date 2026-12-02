@@ -10,6 +10,7 @@ export type {
   UrlLenient,
   UrlMap,
   UrlMatch,
+  UrlRawValues,
   UrlReadOptions,
   UrlRow,
   UrlRowCheck,

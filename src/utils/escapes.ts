@@ -236,17 +236,44 @@ export const spellValue = (
   return encodeDecoded(value, (piece) => escapeValue(piece, part), valueRegexes[part].one)
 }
 
-// A value as a URL or a template spells it, a `+` in a query read as the space it is. Pretty
-// spells it as `spellValue` does. Strict escapes every character outside the unreserved set but
-// keeps each escape of one, so a URL read and spelled again is the URL it was.
+// A value as a URL spells it, a query `+` read as a space. Pretty spells it as `spellValue` does
+// but keeps a raw path or fragment `+`, which servers read as a plus or a space. Strict escapes
+// every character outside the unreserved set but keeps each escape of one.
 export const spellUrlValue = (
   text: string,
   part: SpelledPart,
   encoding: UrlEncoding = 'pretty',
 ): string => {
-  const spaced = isQueryPart(part) ? toSpacedText(text) : text
+  if (encoding === 'strict') {
+    return encodeDecoded(isQueryPart(part) ? toSpacedText(text) : text, encodeStrictValue)
+  }
 
-  return encoding === 'strict' ? encodeDecoded(spaced, encodeStrictValue) : spellValue(spaced, part)
+  if (isQueryPart(part)) {
+    return spellValue(toSpacedText(text), part)
+  }
+
+  return text
+    .split('+')
+    .map((piece) => spellValue(piece, part))
+    .join('+')
+}
+
+// A value spelled as the URL it was read from wrote it, so a raw path or fragment `+` stays raw.
+// A spelling that decodes to another value, a query, where a raw `+` is a space, and a strict
+// build spell the value as `spellValue` does.
+export const spellWrittenValue = (
+  value: string,
+  part: SpelledPart,
+  encoding: UrlEncoding = 'pretty',
+  rawValue?: string,
+): string => {
+  const isWritten =
+    encoding === 'pretty' &&
+    rawValue !== undefined &&
+    !isQueryPart(part) &&
+    decodePercent(rawValue) === value
+
+  return isWritten ? spellUrlValue(rawValue, part) : spellValue(value, part, encoding)
 }
 
 // A template's own text as its author spells it: a raw character kept, `/` and `+` included, but

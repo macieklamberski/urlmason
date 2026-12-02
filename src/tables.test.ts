@@ -1529,6 +1529,7 @@ describe('defineTable', () => {
       const value = 'https://www.example.com/embed/x8abc'
       const expected: UrlMatch<string, PlayerRow> = {
         key: 'video',
+        rawValues: { videoId: 'x8abc' },
         values: { videoId: 'x8abc' },
         row: playerRows[0],
         isAliasMatch: false,
@@ -6514,6 +6515,260 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with raw values', () => {
+    const pages = defineTable(
+      [
+        { key: 'tag', main: 'https://example.com/tag/{tag}' },
+        { key: 'labels', main: 'https://example.com/labels{/labels*}' },
+        { key: 'post', main: 'https://example.com/p/{slug}-{id}' },
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}' },
+        { key: 'section', main: 'https://example.com/app#{section}' },
+        { key: 'raw', main: 'https://example.com/raw/{+target}' },
+        { key: 'search', main: 'https://example.com/search?q={query}' },
+        { key: 'by', main: 'https://example.com/by?q=by:{user}' },
+        { key: 'find', main: 'https://example.com/find{?term}' },
+        { key: 'extra', main: 'https://example.com/extra{?params*}' },
+        { key: 'article', main: 'https://example.com/spip.php?article{ref}' },
+      ],
+      { checks: { id: digitsRegex } },
+    )
+    const tenants = defineTable([{ key: 'blog', main: 'https://{blog}.example.com/feed' }], {
+      hosts: { tenant: ['example.com'] },
+    })
+    const hosts = defineTable([{ key: 'site', main: 'https://{host}/feed' }], {
+      hosts: { exact: ['example.org'] },
+    })
+    const sites = defineTable([{ key: 'tag', main: '{scheme}://{host}{/base*}/tag/{tag}' }])
+    const cased = defineTable([{ key: 'tag', main: 'https://example.com/tag/{tag}' }], {
+      lenient: { valueCase: ['tag'] },
+    })
+    it('should read a path value as written', () => {
+      const value = 'https://example.com/tag/Hyde+Park'
+      const expected = { tag: 'Hyde+Park' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read an escaped plus in a path value as written', () => {
+      const value = 'https://example.com/tag/Hyde%2BPark'
+      const expected = { tag: 'Hyde%2BPark' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read an escaped letter in a path value as written', () => {
+      const value = 'https://example.com/tag/caf%C3%A9'
+      const expected = { tag: 'caf%C3%A9' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a list segment by segment', () => {
+      const value = 'https://example.com/labels/c++/Hyde%2BPark'
+      const expected = { labels: ['c++', 'Hyde%2BPark'] }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read values that share a segment', () => {
+      const value = 'https://example.com/p/a+b-12'
+      const expected = {
+        slug: 'a+b',
+        id: '12',
+      }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a value in front of an open tail', () => {
+      const value = 'https://example.com/topics/Best+of+2006/page/2'
+      const expected = { topic: 'Best+of+2006' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a fragment value', () => {
+      const value = 'https://example.com/app#Hyde+Park'
+      const expected = { section: 'Hyde+Park' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a reserved value', () => {
+      const value = 'https://example.com/raw/a%20b+c'
+      const expected = { target: 'a%20b+c' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a query value', () => {
+      const value = 'https://example.com/search?q=Hyde+Park'
+      const expected = { query: 'Hyde+Park' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a query value inside fixed text', () => {
+      const value = 'https://example.com/by?q=by:Hyde+Park'
+      const expected = { user: 'Hyde+Park' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read an optional query value', () => {
+      const value = 'https://example.com/find?term=a%2Bb'
+      const expected = { term: 'a%2Bb' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a passed query', () => {
+      const value = 'https://example.com/extra?x=a+b&y=c'
+      const expected = { params: { x: 'a+b', y: 'c' } }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a value in a flag name', () => {
+      const value = 'https://example.com/spip.php?articlea%2Bb'
+      const expected = { ref: 'a%2Bb' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a tenant label', () => {
+      const value = 'https://alice.example.com/feed'
+      const expected = { blog: 'alice' }
+      const rawValues = tenants.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a host', () => {
+      const value = 'https://example.org/feed'
+      const expected = { host: 'example.org' }
+      const rawValues = hosts.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read a base on any host as written', () => {
+      const value = 'https://example.net/my+site/tag/a+b'
+      const expected = {
+        scheme: 'https',
+        host: 'example.net',
+        base: ['my+site'],
+        tag: 'a+b',
+      }
+      const rawValues = sites.readUrl(value, { isAnyHost: true })?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+
+    it('should read a value the value case mark lowercases in lowercase', () => {
+      const value = 'https://example.com/tag/Hyde+Park'
+      const expected = { tag: 'hyde+park' }
+      const rawValues = cased.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+
+    it('should build a value the value case mark lowercased from its raw value', () => {
+      const value = 'https://example.com/tag/Hyde+Park'
+      const expected = 'https://example.com/tag/hyde+park'
+      const match = cased.readUrl(value)
+      const built = cased.buildUrl('tag', match?.values, { rawValues: match?.rawValues })
+
+      expect(built).toBe(expected)
+    })
+  })
+
+  describe('with a plus kept as the URL writes it', () => {
+    const pages = defineTable([
+      { key: 'tag', main: 'https://example.com/tag/{tag}' },
+      { key: 'labels', main: 'https://example.com/labels{/labels*}' },
+      { key: 'search', main: 'https://example.com/search?q={tag}' },
+      { key: 'section', main: 'https://example.com/app#{tag}' },
+    ])
+    const feeds = defineTable([
+      { key: 'tag', main: 'https://example.com/tag/{tag}/feed' },
+      { key: 'labels', main: 'https://example.com/feeds{/labels*}.xml' },
+      { key: 'search', main: 'https://example.com/feed?q={tag}' },
+      { key: 'section', main: 'https://example.com/feed#{tag}' },
+    ])
+
+    it('should build a raw plus in a path value from its raw value', () => {
+      const value = { tag: 'Hyde+Park' }
+      const rawValues = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/Hyde+Park/feed'
+
+      expect(feeds.buildUrl('tag', value, { rawValues })).toBe(expected)
+    })
+
+    it('should build each plus of a value as its raw value writes it', () => {
+      const value = { tag: 'a+b+c' }
+      const rawValues = { tag: 'a+b%2Bc' }
+      const expected = 'https://example.com/tag/a+b%2Bc/feed'
+
+      expect(feeds.buildUrl('tag', value, { rawValues })).toBe(expected)
+    })
+
+    it('should build a list segment by segment from its raw value', () => {
+      const value = { labels: ['c++', 'a+b'] }
+      const rawValues = { labels: ['c++', 'a%2Bb'] }
+      const expected = 'https://example.com/feeds/c++/a%2Bb.xml'
+
+      expect(feeds.buildUrl('labels', value, { rawValues })).toBe(expected)
+    })
+
+    it('should build a raw plus in a fragment value from its raw value', () => {
+      const value = { tag: 'Hyde+Park' }
+      const rawValues = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/feed#Hyde+Park'
+
+      expect(feeds.buildUrl('section', value, { rawValues })).toBe(expected)
+    })
+
+    it('should escape a plus in a path value without a raw value', () => {
+      const value = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/Hyde%2BPark/feed'
+
+      expect(feeds.buildUrl('tag', value)).toBe(expected)
+    })
+
+    it('should escape a plus in a path value whose raw value decodes to another value', () => {
+      const value = { tag: 'hyde+park' }
+      const rawValues = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/hyde%2Bpark/feed'
+
+      expect(feeds.buildUrl('tag', value, { rawValues })).toBe(expected)
+    })
+
+    it('should escape a plus moved from a path into a query', () => {
+      const value = { tag: 'Hyde+Park' }
+      const rawValues = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/feed?q=Hyde%2BPark'
+
+      expect(feeds.buildUrl('search', value, { rawValues })).toBe(expected)
+    })
+
+    it('should escape a plus in a path value in a strict build', () => {
+      const value = { tag: 'Hyde+Park' }
+      const rawValues = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/Hyde%2BPark/feed'
+
+      expect(feeds.buildUrl('tag', value, { rawValues, encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should build the main URL of a path read with a raw plus', () => {
+      const value = 'https://example.com/tag/Hyde+Park'
+      const match = pages.readUrl(value)
+      const expected = 'https://example.com/tag/Hyde+Park/feed'
+
+      const built = feeds.buildUrl('tag', match?.values, { rawValues: match?.rawValues })
+
+      expect(built).toBe(expected)
+    })
+  })
+
   describe('with escapes in a value of a main URL', () => {
     const notes = defineTable([
       { key: 'note', main: 'https://example.com/notes/{title}' },
@@ -6544,11 +6799,17 @@ describe('defineTable', () => {
       expect(notes.getMainUrl(value)).toBe(expected)
     })
 
-    it('should escape a raw plus in a path value', () => {
+    it('should keep a raw plus in a path value as written', () => {
+      const value = 'https://example.com/notes/c++'
+
+      expect(notes.getMainUrl(value)).toBe(value)
+    })
+
+    it('should escape a raw plus in a path value in strict encoding', () => {
       const value = 'https://example.com/notes/c++'
       const expected = 'https://example.com/notes/c%2B%2B'
 
-      expect(notes.getMainUrl(value)).toBe(expected)
+      expect(notes.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
     })
 
     it('should write a plus in a query value as the space it reads as', () => {
@@ -8142,9 +8403,9 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should escape a plus sign of a value behind escaped fixed text of a path', () => {
+    it('should keep a plus sign of a value behind escaped fixed text of a path', () => {
       const value = 'https://example.com/thread%3A12/c++'
-      const expected = 'https://example.com/thread:12/c%2B%2B'
+      const expected = 'https://example.com/thread:12/c++'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
@@ -10087,6 +10348,7 @@ describe('defineTable', () => {
           scheme: 'https',
           host: 'example.org',
         },
+        rawValues: { host: 'example.org', scheme: 'https', topicId: '5' },
         row: {
           key: 'topic',
           main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}',
@@ -10361,6 +10623,7 @@ describe('defineTable', () => {
           scheme: 'https',
           host: 'example.org',
         },
+        rawValues: { host: 'example.org', scheme: 'https', topicId: '5' },
         row: {
           key: 'topic',
           main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}',
@@ -11037,6 +11300,7 @@ describe('defineTable', () => {
         values: {
           username: 'alice',
         },
+        rawValues: { username: 'alice' },
         row: {
           key: 'profile',
           main: 'https://example.com/{username}{/tail*}',
@@ -11057,6 +11321,7 @@ describe('defineTable', () => {
           username: 'alice',
           channel: 'my-channel',
         },
+        rawValues: { channel: 'my-channel', username: 'alice' },
         row: {
           key: 'channel',
           main: 'https://example.com/{username}/{channel}{/tail*}',
@@ -11076,6 +11341,7 @@ describe('defineTable', () => {
         values: {
           username: 'alice',
         },
+        rawValues: { username: 'alice' },
         row: {
           key: 'profile',
           main: 'https://example.com/{username}{/tail*}',
@@ -11095,6 +11361,7 @@ describe('defineTable', () => {
         values: {
           username: 'alice',
         },
+        rawValues: { username: 'alice' },
         row: {
           key: 'profile',
           main: 'https://example.com/{username}{/tail*}',
@@ -11112,6 +11379,7 @@ describe('defineTable', () => {
       const expected: UrlMatch<string, UrlRow> = {
         key: 'editorial',
         values: {},
+        rawValues: {},
         row: {
           key: 'editorial',
           main: 'https://example.com/editorial{/tail*}',
@@ -11452,6 +11720,7 @@ describe('defineTable', () => {
             scheme: 'https',
             host: 'example.org',
           },
+          rawValues: { host: 'example.org', scheme: 'https', username: 'alice' },
           row: {
             key: 'profile',
             main: '{scheme}://{host}{/base*}/{username}{/tail*}',

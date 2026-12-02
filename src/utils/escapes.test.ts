@@ -6,6 +6,7 @@ import {
   escapeValue,
   execUnescaped,
   isUtf8Text,
+  spellWrittenValue,
   toDecodedText,
   toDecodedUnit,
   toLowerCaseValue,
@@ -496,5 +497,35 @@ describe('toUpperCaseEscapes', () => {
     const expected = 'a%2Fb%C3%A9'
 
     expect(toUpperCaseEscapes(value)).toBe(expected)
+  })
+})
+
+describe('spellWrittenValue', () => {
+  it('should keep a raw plus of a path spelling', () => {
+    const value = 'Hyde+Park'
+    const expected = 'Hyde+Park'
+
+    expect(spellWrittenValue(value, 'path', 'pretty', 'Hyde+Park')).toBe(expected)
+  })
+
+  it('should spell the rest of a value as a pretty build does', () => {
+    const value = 'a+b!'
+    const expected = 'a+b!'
+
+    expect(spellWrittenValue(value, 'path', 'pretty', 'a+b%21')).toBe(expected)
+  })
+
+  it('should escape a plus whose spelling decodes to another value', () => {
+    const value = 'c++'
+    const expected = 'c%2B%2B'
+
+    expect(spellWrittenValue(value, 'path', 'pretty', 'C++')).toBe(expected)
+  })
+
+  it('should escape a plus in a query', () => {
+    const value = 'Hyde+Park'
+    const expected = 'Hyde%2BPark'
+
+    expect(spellWrittenValue(value, 'query', 'pretty', 'Hyde+Park')).toBe(expected)
   })
 })
