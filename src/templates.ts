@@ -226,6 +226,7 @@ export type CompiledTemplate = {
   // The path matched on the decoded path without its trailing slash, with the open tail behind it
   // read as `tail`, and the path as the template writes it, for a URL read in its own spelling.
   readPathSource: string
+  casedPathSource: string
   rawPathSource: string
   // The path as written with each fixed character but a slash also taken as its escape, for a
   // loose read, with a run of slashes for each slash under the slash run mark.
@@ -1371,16 +1372,19 @@ export const compileTemplate = ({
     hasValueBehindReserved(path, reservedNames)
   const pathGuard = isSharedPath ? toLengthGuard(sharedPartMaxLength) : ''
   const rawPathGuard = isSharedPath ? toLengthGuard(writtenPartMaxLength) : ''
-  const pathSource = toRegexSource({
-    text: path.replace(trailingSlashRegex, ''),
-    wrapCapture: captureIn('path'),
-    capture: pathCapture,
-    captures: toPathCaptures(isSlashRun),
-    mapLiteral: decodePath,
-    patterns: splitPatterns,
-    shortNames: reservedNames,
-    isSlashRun,
-  })
+  const toPathSource = (patterns: Record<string, string>): string => {
+    return toRegexSource({
+      text: path.replace(trailingSlashRegex, ''),
+      wrapCapture: captureIn('path'),
+      capture: pathCapture,
+      captures: toPathCaptures(isSlashRun),
+      mapLiteral: decodePath,
+      patterns,
+      shortNames: reservedNames,
+      isSlashRun,
+    })
+  }
+  const pathSource = toPathSource(splitPatterns)
   const isOpenEnded = isOpen || restName !== undefined
   const encodePathLiteral: MapText = (literal) => encodeLiteral(literal, 'path')
   // A template with no path is a site, which a URL names with or without the slash of its root.
@@ -1420,9 +1424,15 @@ export const compileTemplate = ({
   const runSlashSource = isSlashRun && path && !isOpenEnded ? '/*' : ''
   // An open tail is every segment behind the path, an empty one included, as pages link them. A
   // decoded line break is part of it, which `.` leaves out.
-  const readPathSource = isOpen
-    ? `${pathGuard}${pathSource}(?:/${captureIn('path')(`${openTailName}*`, '[^]*')})?`
-    : `${readEndingGuard}${pathGuard}${pathSource}${runSlashSource}`
+  const toReadPathSource = (source: string): string => {
+    return isOpen
+      ? `${pathGuard}${source}(?:/${captureIn('path')(`${openTailName}*`, '[^]*')})?`
+      : `${readEndingGuard}${pathGuard}${source}${runSlashSource}`
+  }
+  const readPathSource = toReadPathSource(pathSource)
+  // The path with no check pattern, so a value of any case passes and only fixed text keeps its
+  // case, for the fixed case check of a URL no raw read takes.
+  const casedPathSource = toReadPathSource(toPathSource({}))
 
   const { fragment, fragmentReservedNames } = parsed
   const fragmentCaptures = Object.fromEntries(
@@ -1916,6 +1926,7 @@ export const compileTemplate = ({
     params,
     nameFlags,
     readPathSource,
+    casedPathSource,
     rawPathSource,
     toEscapedPathSource,
     captureIn,

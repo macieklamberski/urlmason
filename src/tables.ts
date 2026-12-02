@@ -164,6 +164,9 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
       isCaseFree: boolean,
       isLoose: boolean,
     ) => RawRead | undefined
+    // Whether the decoded path matches with its fixed text in the template's case, for a URL no raw
+    // read takes, as one behind an open tail.
+    isCaseKept: (tableUrl: TableUrl, isWwwOptional: boolean) => boolean
     // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
     // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
     hasNonUtf8Value: (rawRead: RawRead) => boolean
@@ -1003,6 +1006,9 @@ const compileRowTemplate = ({
   const builtRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true })
   // Matched on the path as given, with the indices a value case mark lowercases.
   const rawOptions = { pathPattern: rawPathSource, flags: 'd' }
+  const casedOptions = { pathPattern: compiled.casedPathSource, flags: '' }
+  const casedAsGivenRegex = toHostPathRegex({ ...casedOptions, isWwwOptional: false })
+  const casedOptionalWwwRegex = toHostPathRegex({ ...casedOptions, isWwwOptional: true })
   const rawAsGivenRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: false })
   const rawOptionalWwwRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: true })
   // A loose read takes fixed text of the path written with escapes, built the first time one runs.
@@ -1930,6 +1936,9 @@ const compileRowTemplate = ({
     takesHost,
     readParams,
     readRawParams,
+    isCaseKept: (tableUrl, isWwwOptional) => {
+      return (isWwwOptional ? casedOptionalWwwRegex : casedAsGivenRegex).test(tableUrl.hostPath)
+    },
     hasNonUtf8Value,
     isSlashFree,
     isSlashRun,
@@ -2232,18 +2241,15 @@ const createTable = <const Row extends UrlRow>({
   }
 
   // Fixed text in another case, as `/Blog` for `/blog`, can be another page on the server, so a
-  // template refuses a URL only the fixed case mark would let it read as written.
-  const isCaseRefused = (
+  // template refuses a URL in another case unless the fixed case mark lets it read, as a lenient
+  // match.
+  const isCaseDrifted = (
     template: RowTemplate,
     tableUrl: TableUrl,
     isWwwOptional: boolean,
     params: Record<string, UrlValue>,
     lowercaseNames: Array<string>,
   ): boolean => {
-    if (hasFixedCaseMark) {
-      return false
-    }
-
     // A loose read, so an escape never lets the case in.
     const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
       const read = template.readRawParams(
@@ -2259,7 +2265,16 @@ const createTable = <const Row extends UrlRow>({
       return read !== undefined
     }
 
-    return !isRead(false, false) && !isRead(true, false) && isRead(true, true)
+    if (isRead(false, false) || isRead(true, false)) {
+      return false
+    }
+
+    if (isRead(true, true)) {
+      return true
+    }
+
+    // A URL behind an open tail reads no raw values, so its fixed text is checked on its path.
+    return !template.isCaseKept(tableUrl, isWwwOptional)
   }
 
   // A template that takes a URL, without values where it refuses the URL.
@@ -2343,7 +2358,9 @@ const createTable = <const Row extends UrlRow>({
           !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
         )
       })
-      if (isCaseRefused(template, tableUrl, isWwwOptional, params, lowercaseNames)) {
+      const isCaseDrift = isCaseDrifted(template, tableUrl, isWwwOptional, params, lowercaseNames)
+
+      if (isCaseDrift && !hasFixedCaseMark) {
         continue
       }
 
@@ -2363,7 +2380,8 @@ const createTable = <const Row extends UrlRow>({
           lowercaseNames,
           tableUrl,
           isWwwOptional,
-          isMarkNeeded: isPipeRead || read.isCaseBlind || !spelledRead || isSelectorCaseFree,
+          isMarkNeeded:
+            isPipeRead || read.isCaseBlind || !spelledRead || isSelectorCaseFree || isCaseDrift,
         }
 
         if (spelledRead) {
