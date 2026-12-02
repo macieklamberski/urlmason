@@ -6955,6 +6955,42 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with an escaped brace in a fixed query name', () => {
+    const named = defineTable([{ key: 'item', main: 'https://example.com/n?a%7Bb=1&id={id}' }])
+
+    it('should build the brace raw as a query reads it the same', () => {
+      const value = { id: '5' }
+      const expected = 'https://example.com/n?a{b=1&id=5'
+
+      expect(named.buildUrl('item', value)).toBe(expected)
+    })
+
+    it('should build the brace escaped as the row writes it in a strict build', () => {
+      const value = { id: '5' }
+      const expected = 'https://example.com/n?a%7Bb=1&id=5'
+
+      expect(named.buildUrl('item', value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should read the URL it builds as exact', () => {
+      const value = 'https://example.com/n?a{b=1&id=5'
+      const expected = {
+        values: { id: '5' },
+        isExactMatch: true,
+      }
+
+      expect(named.readUrl(value)).toMatchObject(expected)
+    })
+
+    it('should read the name escaped as written', () => {
+      const value = 'https://example.com/n?a%7Bb=1&id=5'
+      const expected = { id: '5' }
+      const values = named.readUrl(value)?.values
+
+      expect(values).toEqual(expected)
+    })
+  })
+
   describe('with an escaped brace in fixed query text', () => {
     const profiles = defineTable([
       {
