@@ -7808,6 +7808,57 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with fixed text the template spells itself', () => {
+    const spelled = defineTable([
+      { key: 'plus', main: 'https://example.com/plus?a+b=1&v={v}' },
+      { key: 'percent', main: 'https://example.com/percent?f=a%b&v={v}' },
+      { key: 'escaped', main: 'https://example.com/escaped?a%41b=1&v={v}' },
+      { key: 'percentName', main: 'https://example.com/named?a%b=1&v={v}' },
+      { key: 'path', main: 'https://example.com/n/a%2Bb/{v}' },
+    ])
+
+    it('should build a plus in fixed query text as the template writes it', () => {
+      const value = { v: '1' }
+      const expected = 'https://example.com/plus?a+b=1&v=1'
+
+      expect(spelled.buildUrl('plus', value)).toBe(expected)
+    })
+
+    it('should return a URL with a plus in a fixed name as its own main URL', () => {
+      const value = 'https://example.com/plus?a+b=1&v=1'
+
+      expect(spelled.getMainUrl(value)).toBe(value)
+    })
+
+    it('should write a stray percent sign of fixed query text escaped', () => {
+      const value = 'https://example.com/percent?f=a%b&v=1'
+      const expected = 'https://example.com/percent?f=a%25b&v=1'
+
+      expect(spelled.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a fixed name the template escapes as a pretty build does', () => {
+      const value = 'https://example.com/escaped?a%41b=1&v=1'
+      const expected = 'https://example.com/escaped?aAb=1&v=1'
+
+      expect(spelled.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a stray percent sign of a fixed name escaped', () => {
+      const value = 'https://example.com/named?a%b=1&v=1'
+      const expected = 'https://example.com/named?a%25b=1&v=1'
+
+      expect(spelled.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a raw plus for an escaped plus of a fixed path as the template does', () => {
+      const value = 'https://example.com/n/a+b/1'
+      const expected = 'https://example.com/n/a%2Bb/1'
+
+      expect(spelled.getMainUrl(value)).toBe(expected)
+    })
+  })
+
   describe('with fixed text written with an escape', () => {
     const escapedFixed = defineTable([
       {

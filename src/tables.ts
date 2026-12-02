@@ -178,6 +178,9 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
     // Whether a value of the URL holds an escape a pretty main URL writes raw, as `Hello%21`.
     hasPrettierValue: (rawParams: RawParams) => boolean
+    // Whether a fixed name of the URL is spelled otherwise than a pretty build writes it, as the
+    // template's own `a%41b` for `aAb`.
+    hasOtherName: (pairs: Array<QueryPair>) => boolean
     // The origin of a template that writes `https` itself, with the host values as the URL has them.
     getHttpsOrigin: (rawParams: RawParams) => string | undefined
     // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
@@ -1516,7 +1519,8 @@ const compileRowTemplate = ({
     }
 
     for (const param of ownParams) {
-      if (!isGivenOnce(param.name, [param.writtenName])) {
+      // The author's own spelling of the name counts, as `a%b` beside its written `a%25b`.
+      if (!isGivenOnce(param.name, [param.writtenName, param.rawName])) {
         return
       }
 
@@ -1679,6 +1683,13 @@ const compileRowTemplate = ({
       .split('/')
       .map((segment) => spellUrlValue(segment, part))
       .join('/')
+  }
+  const hasOtherName: RowTemplate['hasOtherName'] = (pairs) => {
+    return ownParams.some((param) => {
+      const pair = pairs.find((given) => isNamed(given, param.name))
+
+      return pair !== undefined && toUpperCaseEscapes(pair.rawName) !== param.writtenName
+    })
   }
   const hasPrettierValue: RowTemplate['hasPrettierValue'] = (rawParams) => {
     return Object.entries(rawParams).some(([name, rawParam]) => {
@@ -1945,6 +1956,7 @@ const compileRowTemplate = ({
     pipeNames,
     getRawUrl,
     hasPrettierValue,
+    hasOtherName,
     getHttpsOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,
@@ -2904,6 +2916,7 @@ const createTable = <const Row extends UrlRow>({
     // has the slash, the fixed text and the one copy of each pair its template writes.
     const isPrettySpelled =
       !main.hasPrettierValue(rawRead.params) &&
+      !main.hasOtherName(pairs) &&
       (main.passedName === undefined ||
         pairs.every((pair) => toSpelledPair(pair).text === pair.text))
 

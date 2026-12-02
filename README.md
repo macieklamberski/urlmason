@@ -330,7 +330,7 @@ Builds come in two spellings, picked per call with `{ encoding }`:
 - **`pretty`, the default,** decodes an escape wherever the raw character reads the same, so `Ann Lee!` builds `/@Ann%20Lee!/feed` and `Hello%21` builds `Hello!`. A character that would change what a server reads stays escaped, so `c++` and `c%2B%2B` both build `c%2B%2B`, since a raw `+` can read as a space.
 - **`strict`** writes a value as RFC 6570 does, encoding everything outside the unreserved characters, so the same value builds `/@Ann%20Lee%21/feed`.
 
-Fixed text the template writes follows the same rule as values, in every part.
+Fixed text the template writes follows the same rule as values, in every part, but a raw character in it stays as the template writes it, `+` included, so `?a+b=1` builds `?a+b=1`. A stray `%` builds `%25`.
 
 <details>
 <summary>Escapes each encoding keeps</summary>
