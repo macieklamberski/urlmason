@@ -897,6 +897,19 @@ describe('validateCheckNames', () => {
     )
   })
 
+  it('should throw for a value case mark of a value a template reads as written', () => {
+    const value: CheckNames = {
+      templates: [{ key: 'raw', rowIndex: 0, names: ['path'], reservedNames: ['path'] }],
+      rowCheckNames: [[]],
+      caseNames: ['path'],
+    }
+    const throwing = () => validateCheckNames(value)
+
+    expect(throwing).toThrow(
+      'The valueCase mark names path, a value a template reads as written with {+path} or {#path}',
+    )
+  })
+
   it('should throw for a check of a row of a value only another row writes', () => {
     const value: CheckNames = {
       templates,

@@ -1574,7 +1574,13 @@ export const compileTemplate = ({
         // A reserved value is written as RFC 6570 writes it, or as a parser writes it in the part.
         // One with a `?` or a `#` in front of more of the path would move that path into a query.
         if (reservedNames.includes(name) || fragmentReservedNames.includes(name)) {
-          const written = encodeReservedSlot(value, part, encoding)
+          // A pretty build writes the value as the URL it was read from wrote it, as `{x}` does.
+          const isRawWritten =
+            encoding === 'pretty' &&
+            isString(value) &&
+            isString(rawValue) &&
+            decodePercent(rawValue) === value
+          const written = encodeReservedSlot(isRawWritten ? rawValue : value, part, encoding)
           const isInPath = reservedNames.includes(name) && name !== restName
 
           if (isInPath && reservedEndRegex.test(written)) {

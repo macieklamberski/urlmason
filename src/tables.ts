@@ -39,7 +39,6 @@ import {
   type CompiledTemplate,
   compileTemplate,
   encodeLiteral,
-  encodeReservedSlot,
   type FlagValueCheck,
   type ListSplit,
   type ParsedTemplate,
@@ -180,6 +179,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     isSlashRun: boolean
     // The reserved values of the path and the fragment the pipe escape mark covers.
     pipeNames: Array<string>
+    // The names the template reads as written, `{+name}` and `{#name}`.
+    reservedValueNames: Array<string>
     // The template's URL with values written as they were read, and the pairs no row names kept.
     getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
     // Whether a value of the URL holds an escape a pretty main URL writes raw, as `Hello%21`.
@@ -1823,16 +1824,26 @@ const compileRowTemplate = ({
     placeholder: string,
     value: UrlValue,
     readValue: UrlValue | undefined,
+    encoding: UrlEncoding = 'pretty',
+    rawValue?: UrlValue,
   ): boolean => {
     const name = toBareName(placeholder)
 
-    // A reserved value reads as the URL writes it, so `|` built strictly as `%7C` reads as another.
+    // A reserved value reads as the URL writes it. A strict build writes it as RFC 6570 does, and
+    // a pretty one only where it reads back as given, as `a%20b` and not `a b`, or as its raw value.
     if (everyReservedName.includes(name)) {
-      const part = reservedNames.includes(name) ? 'path' : 'fragment'
-      const writtenText = toPipedText(name, encodeReservedSlot(value, part))
-      const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
+      if (encoding === 'strict') {
+        return true
+      }
 
-      return writtenText === readText
+      const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
+      const isRawRead =
+        isString(value) &&
+        isString(rawValue) &&
+        decodePercent(rawValue) === value &&
+        toPipedText(name, rawValue) === readText
+
+      return toPipedText(name, toSlotText(value, placeholder)) === readText || isRawRead
     }
 
     const builtValue =
@@ -1905,7 +1916,9 @@ const compileRowTemplate = ({
     }
 
     const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
-      return isReadBack(placeholder, value, readValues[toBareName(placeholder)])
+      const name = toBareName(placeholder)
+
+      return isReadBack(placeholder, value, readValues[name], encoding, rawValues?.[name])
     })
 
     return isBuiltAsGiven ? { url } : { refusal: 'table' }
@@ -1969,6 +1982,7 @@ const compileRowTemplate = ({
     isSlashFree,
     isSlashRun,
     pipeNames,
+    reservedValueNames: everyReservedName,
     getRawUrl,
     hasPrettierValue,
     toRawValues,
@@ -2064,6 +2078,7 @@ const createTable = <const Row extends UrlRow>({
       key: rows[template.rowIndex].key,
       rowIndex: template.rowIndex,
       names: template.checkNames,
+      reservedNames: template.reservedValueNames,
     })),
     // A check left undefined gives no name.
     rowCheckNames: rows.map((row) => {

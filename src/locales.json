@@ -21,6 +21,7 @@
     "misplacedBase": "The template {{template}} writes {/base*} behind a host other than one placeholder, where no URL reads it",
     "checkRegexGroup": "The check of {{name}} is a pattern with a backreference or a named group, which points at another group once joined with other patterns",
     "unknownCaseName": "The valueCase mark names {{name}}, a value no template of the table writes",
+    "reservedCaseName": "The valueCase mark names {{name}}, a value a template reads as written with {+{{name}}} or {#{{name}}}",
     "unknownRowCheckName": "The {{key}} row checks {{name}}, a value none of its templates writes",
     "nonAsciiValueLabel": "The template {{template}} writes a host label with a value and text outside ASCII, which no URL reads",
     "dotSegment": "The template {{template}} writes the segment {{segment}}, which a URL parser resolves away",
