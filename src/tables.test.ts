@@ -6502,6 +6502,8 @@ describe('defineTable', () => {
       { key: 'note', main: 'https://example.com/notes/{title}' },
       { key: 'search', main: 'https://example.com/search?q={query}' },
       { key: 'link', main: 'https://example.com/link/{+target}' },
+      { key: 'label', main: 'https://example.com/labels{/labels*}' },
+      { key: 'find', main: 'https://example.com/find{?params*}' },
     ])
 
     it('should decode an escape a path reads the same raw', () => {
@@ -6530,6 +6532,41 @@ describe('defineTable', () => {
       const expected = 'https://example.com/search?q=a%26b'
 
       expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should decode an escape a path reads the same raw in a list', () => {
+      const value = 'https://example.com/labels/a%3Ab'
+      const expected = 'https://example.com/labels/a:b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped slash in a list', () => {
+      const value = 'https://example.com/labels/a%2Fb'
+      const expected = 'https://example.com/labels/a%2Fb'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should decode an escape a query reads the same raw in a passed query', () => {
+      const value = 'https://example.com/find?tag%3Aname=a%3Ab'
+      const expected = 'https://example.com/find?tag:name=a:b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep an escaped ampersand in a passed query', () => {
+      const value = 'https://example.com/find?tag=a%26b'
+      const expected = 'https://example.com/find?tag=a%26b'
+
+      expect(notes.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep escapes of a list in a strict main URL', () => {
+      const value = 'https://example.com/labels/a%3Ab'
+      const expected = 'https://example.com/labels/a%3Ab'
+
+      expect(notes.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
     })
 
     it('should keep a reserved value as written', () => {
