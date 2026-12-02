@@ -6349,9 +6349,14 @@ describe('defineTable', () => {
       // Expected: a lenient read whose main URL is `http://example.com/a`, as strict writes it.
     })
 
-    it.todo('should read a run on the trailing slash of a path with two values in a segment', () => {
-      // `https://example.com/{slug}-{id}/feed/` under slashRun reads no `/a-b/feed//`, while
-      // `https://example.com/{a}/feed/` reads `/c/feed//` as `{ a: 'c' }`.
+    it('should read a run on the trailing slash of a path with two values in a segment', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}/feed/' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/a-b/feed//'
+      const expected = 'https://example.com/a-b/feed/'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 
