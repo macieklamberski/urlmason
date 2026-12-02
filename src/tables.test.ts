@@ -560,7 +560,7 @@ describe('defineTable', () => {
     { key: 'posts', main: 'https://example.com/feed/', aliases: ['https://example.com/feed'] },
   ])
 
-  const fixedCased = defineTable(
+  const textCased = defineTable(
     [
       {
         key: 'posts',
@@ -570,6 +570,11 @@ describe('defineTable', () => {
       { key: 'search', main: 'https://example.com/search?q={query}&format=rss' },
       { key: 'app', main: 'https://example.com/app#!/feed' },
     ],
+    { lenient: { textCase: true } },
+  )
+
+  const deprecatedFixedCased = defineTable(
+    [{ key: 'posts', main: 'https://example.com/{id}/rss.aspx' }],
     { lenient: { fixedCase: true } },
   )
 
@@ -3345,7 +3350,7 @@ describe('defineTable', () => {
         slashed,
         rowSlashed,
         slashAliases,
-        fixedCased,
+        textCased,
         semicolonPassedQueries,
         entityPassedQueries,
         unkeptPassedQueries,
@@ -5167,38 +5172,45 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with the fixed case mark', () => {
+  describe('with the text case mark', () => {
+    it('should read fixed text in any case under the deprecated fixed case mark', () => {
+      const value = 'https://example.com/3751/Rss.aspx'
+      const expected = 'https://example.com/3751/rss.aspx'
+
+      expect(deprecatedFixedCased.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write fixed text of a path in the case of its template', () => {
       const value = 'https://example.com/3751/Rss.aspx'
       const expected = 'https://example.com/3751/rss.aspx'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should write fixed text of a path escaped in another case in the case of its template', () => {
       const value = 'https://example.com/3751/%52ss.aspx'
       const expected = 'https://example.com/3751/rss.aspx'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should write a fixed query value escaped in another case in the case of its template', () => {
       const value = 'https://example.com/search?q=Hello%21&format=%52SS'
       const expected = 'https://example.com/search?q=Hello!&format=rss'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should write fixed text of a fragment escaped in another case in the case of its template', () => {
       const value = 'https://example.com/app#!/%46eed'
       const expected = 'https://example.com/app#!/feed'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should read fixed text in another case as lenient', () => {
       const value = 'https://example.com/3751/Rss.aspx'
-      const match = fixedCased.readUrl(value)
+      const match = textCased.readUrl(value)
 
       expect(match?.isLenientMatch).toBe(true)
     })
@@ -5207,19 +5219,19 @@ describe('defineTable', () => {
       const value = 'https://example.com/search?q=cats&format=RSS'
       const expected = 'https://example.com/search?q=cats&format=rss'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should write a query name in the case of its template', () => {
       const value = 'https://example.com/search?Q=cats&format=rss'
       const expected = 'https://example.com/search?q=cats&format=rss'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should read fixed fragment text in another case as lenient', () => {
       const value = 'https://example.com/app#!/Feed'
-      const match = fixedCased.readUrl(value)
+      const match = textCased.readUrl(value)
 
       expect(match?.isLenientMatch).toBe(true)
     })
@@ -5228,14 +5240,14 @@ describe('defineTable', () => {
       const value = 'https://example.com/app#!/Feed'
       const expected = 'https://example.com/app#!/feed'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should write the main URL of an alias with fixed text in another case', () => {
       const value = 'https://old.example.com/3751/RSS.xml'
       const expected = 'https://example.com/3751/rss.aspx'
 
-      expect(fixedCased.getMainUrl(value)).toBe(expected)
+      expect(textCased.getMainUrl(value)).toBe(expected)
     })
   })
 
@@ -7597,7 +7609,7 @@ describe('defineTable', () => {
       expect(moves.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should write the main URL of an alias given a fixed value of the main URL in another case under the fixed case mark', () => {
+    it('should write the main URL of an alias given a fixed value of the main URL in another case under the text case mark', () => {
       const table = defineTable(
         [
           {
@@ -7606,7 +7618,7 @@ describe('defineTable', () => {
             aliases: ['https://old.example.com/{user}'],
           },
         ],
-        { lenient: { fixedCase: true } },
+        { lenient: { textCase: true } },
       )
       const value = 'https://old.example.com/bob?format=RSS'
       const expected = 'https://example.com/feed.php?format=rss&u=bob'
@@ -7847,7 +7859,7 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return no main URL for fixed text of a path escaped in another case without the fixed case mark', () => {
+    it('should return no main URL for fixed text of a path escaped in another case without the text case mark', () => {
       const value = 'https://example.com/%54opic:12/feed'
 
       expect(escapedFixed.getMainUrl(value)).toBeUndefined()
@@ -7907,7 +7919,7 @@ describe('defineTable', () => {
       expect(escapedFixed.readUrl(value)).toBeUndefined()
     })
 
-    it('should mark a fixed value of the main URL in another case read through an alias as lenient under the fixed case mark', () => {
+    it('should mark a fixed value of the main URL in another case read through an alias as lenient under the text case mark', () => {
       const table = defineTable(
         [
           {
@@ -7916,7 +7928,7 @@ describe('defineTable', () => {
             aliases: ['https://example.com/rss?q=by:{user}'],
           },
         ],
-        { lenient: { fixedCase: true } },
+        { lenient: { textCase: true } },
       )
       const value = 'https://example.com/rss?type=Post&q=by:alice'
       const match = table.readUrl(value)
@@ -9472,7 +9484,7 @@ describe('defineTable', () => {
     ])
     const openCaseFree = defineTable(
       [{ key: 'member', main: 'https://example.com/photos/{user}{/tail*}' }],
-      { lenient: { fixedCase: true } },
+      { lenient: { textCase: true } },
     )
     const openCheckedName = defineTable(
       [{ key: 'post', main: 'https://example.com/p/{name}-{id}{/tail*}' }],
@@ -9491,7 +9503,7 @@ describe('defineTable', () => {
       expect(openMembers.readUrl(value)).toBeUndefined()
     })
 
-    it('should read fixed text in another case behind which a tail follows as lenient under the fixed case mark', () => {
+    it('should read fixed text in another case behind which a tail follows as lenient under the text case mark', () => {
       const value = 'https://example.com/Photos/alice/albums'
       const match = openCaseFree.readUrl(value)
 

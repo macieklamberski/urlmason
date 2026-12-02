@@ -1900,7 +1900,7 @@ const compileRowTemplate = ({
     }
 
     // A name in another case, as `TYPE` for `type`, is read differently from server to server.
-    if (param && lenient?.fixedCase !== true && pair.name !== param.name) {
+    if (param && lenient?.textCase !== true && pair.name !== param.name) {
       return
     }
 
@@ -1990,9 +1990,10 @@ const createTable = <const Row extends UrlRow>({
     valueCase: Array.isArray(options.lenient?.valueCase)
       ? [...options.lenient.valueCase]
       : undefined,
+    textCase: options.lenient?.textCase ?? options.lenient?.fixedCase,
   }
   const hasAmpersandMark = lenient.ampersandEntity === true
-  const hasFixedCaseMark = lenient.fixedCase === true
+  const hasTextCaseMark = lenient.textCase === true
   const parsedRows = rows.map((row) => [row.main, ...(row.aliases ?? [])].map(parseTemplate))
   const givenHostNames = [
     ...parsedRows.flat().map((parsed) => parsed.jobs.hostName),
@@ -2360,7 +2361,7 @@ const createTable = <const Row extends UrlRow>({
       })
       const isCaseDrift = isCaseDrifted(template, tableUrl, isWwwOptional, params, lowercaseNames)
 
-      if (isCaseDrift && !hasFixedCaseMark) {
+      if (isCaseDrift && !hasTextCaseMark) {
         continue
       }
 
@@ -2370,7 +2371,7 @@ const createTable = <const Row extends UrlRow>({
       // A fixed value the URL gives in another case needs the fixed case mark.
       const isSelectorCaseFree =
         !isSelectorListed &&
-        hasFixedCaseMark &&
+        hasTextCaseMark &&
         !hasUnlistedSelector(template, tableUrl, isWwwOptional, true)
 
       if (!isCheckRefused && (isSelectorListed || isSelectorCaseFree)) {
@@ -2441,11 +2442,11 @@ const createTable = <const Row extends UrlRow>({
     // Every URL the decoded read takes is read loosely, so it has a main URL, and is not exact.
     const rawRead = readAs(false, false, false) ?? readAs(false, false, true)
 
-    if (rawRead || !(template.isSlashFree || template.isSlashRun || hasFixedCaseMark)) {
+    if (rawRead || !(template.isSlashFree || template.isSlashRun || hasTextCaseMark)) {
       return rawRead
     }
 
-    return readAs(true, hasFixedCaseMark, true)
+    return readAs(true, hasTextCaseMark, true)
   }
 
   const readTableTemplate = (
