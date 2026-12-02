@@ -109,14 +109,12 @@ describe('with the host www mark', () => {
   const specs = fc.array(rowSpec, { minLength: 1, maxLength: 2 }).map((specs) => {
     return [...specs, tenantSpec]
   })
-  // TODO: A row on `http` or on a `{host}` entry keeps `www` in its main URL until the fix of
-  // ledger 2026-12-02-f9ec and 2026-12-02-e958 lands, so the twin runs on fixed `https` hosts.
   const fixedHost = fc.record({
     kind: fc.constant('fixed' as const),
     host: fc.constantFrom(...fixedHosts),
   })
   const fixedSpecs = fc.tuple(rowSpec, fixedHost, specs).map(([spec, host, specs]) => {
-    const fixedSpec: RowSpec = { ...spec, scheme: 'https', host }
+    const fixedSpec: RowSpec = { ...spec, host }
 
     return [fixedSpec, ...specs]
   })
@@ -125,10 +123,7 @@ describe('with the host www mark', () => {
   it(
     'should give the www twin of a fixed or listed host the same main URL',
     () => {
-      // TODO: Under `isWwwTenant` a www URL `hostWww` reads gets no main URL, with no tenant row on
-      // its domain. See the todo in src/tables.test.ts.
-      const twinConfigurations = withFlags(configurations, { isWwwTenant: false })
-      const property = fc.property(urlCase(twinConfigurations, fixedSpecs), (urlCase) => {
+      const property = fc.property(urlCase(configurations, fixedSpecs), (urlCase) => {
         const row = getRow(urlCase)
         const url = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
 

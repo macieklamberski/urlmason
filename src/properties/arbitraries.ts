@@ -698,16 +698,6 @@ export const normalizeValues = (values: UrlValues, encoding: UrlEncoding): UrlVa
   return normalized
 }
 
-// TODO: Under `hostWww` a main URL keeps `www` for a row on `http` and for a host a `{host}` entry
-// reads only through the mark. Fix decided in ledger 2026-12-02-f9ec and 2026-12-02-e958.
-export const isPendingWwwFix = (urlCase: UrlCase): boolean => {
-  const host = parseUrl(urlCase.url)?.hostname ?? ''
-
-  return (
-    urlCase.configuration.hostWww && host.startsWith('www.') && !host.endsWith(`.${subdomainHost}`)
-  )
-}
-
 // TODO: Under `trailingSlash` a `{+x}` at the end of the path reads the other slash: its pretty
 // main URL keeps the slash, a run of two reads a value no build writes, and with `textCase` a
 // read gets no main URL. See the todos in src/tables.test.ts.

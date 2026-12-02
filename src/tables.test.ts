@@ -8708,19 +8708,15 @@ describe('defineTable', () => {
       expect(plain.isOwnHost(value)).toBe(true)
     })
 
-    it.todo('should write the main URL of a www URL on the host an http row writes', () => {
-      // `http://example.com/x` under hostWww: getMainUrl of `http://www.example.com/x` returns
-      // `http://www.example.com/x`, which reads as lenient. Fix decided in ledger 2026-12-02-f9ec.
-    })
+    it('should write a main URL for a www URL where www can be a tenant', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
+        isWwwTenant: true,
+        lenient: { hostWww: true },
+      })
+      const value = 'https://www.example.com/feed'
+      const expected = 'https://example.com/feed'
 
-    it.todo('should read a www host an exact entry takes only through the mark without www', () => {
-      // `https://{host}/x` on exact `example.com` under hostWww reads `https://www.example.com/x`
-      // as host `www.example.com`, and the main URL keeps www. Decided in ledger 2026-12-02-e958.
-    })
-
-    it.todo('should write a main URL for a www URL where www can be a tenant', () => {
-      // `https://example.com/feed` under hostWww with isWwwTenant and no tenant row: getMainUrl of
-      // `https://www.example.com/feed` returns undefined. Expected `https://example.com/feed`.
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 

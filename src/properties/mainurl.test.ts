@@ -5,7 +5,6 @@ import {
   describeConfiguration,
   encodings,
   isPendingReservedSlashFix,
-  isPendingWwwFix,
   runOptions,
   timeout,
   urlCase,
@@ -20,8 +19,6 @@ describe.each(
     'should return a main URL as itself',
     () => {
       const property = fc.property(urlCase(configurations), (urlCase) => {
-        fc.pre(!isPendingWwwFix(urlCase))
-
         for (const encoding of encodings) {
           const mainUrl = urlCase.table.getMainUrl(urlCase.url, { encoding })
 
@@ -42,8 +39,6 @@ describe.each(
     'should read a main URL as exact, with the key and values of the URL it came from',
     () => {
       const property = fc.property(urlCase(configurations), (urlCase) => {
-        fc.pre(!isPendingWwwFix(urlCase))
-
         const match = urlCase.table.readUrl(urlCase.url)
 
         fc.pre(!isPendingReservedSlashFix(configuration, match?.row))
