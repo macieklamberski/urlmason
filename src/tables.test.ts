@@ -2194,10 +2194,10 @@ describe('defineTable', () => {
       expect(table.isOwnHost(value)).toBe(false)
     })
 
-    it('should return true for www in front of a tenant label a row of one placeholder reads', () => {
+    it('should return false for www in front of a tenant label a row of one placeholder reads', () => {
       const value = 'https://www.alice.example.com/about'
 
-      expect(owned.isOwnHost(value)).toBe(true)
+      expect(owned.isOwnHost(value)).toBe(false)
     })
 
     it('should return true for www in front of a tenant label under the tenant www mark', () => {
@@ -6390,9 +6390,14 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(value)
     })
 
-    it.todo('should read a run on the trailing slash of a path with two values in a segment', () => {
-      // `https://example.com/{slug}-{id}/feed/` under slashRun reads no `/a-b/feed//`, while
-      // `https://example.com/{a}/feed/` reads `/c/feed//` as `{ a: 'c' }`.
+    it('should read a run on the trailing slash of a path with two values in a segment', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}/feed/' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/a-b/feed//'
+      const expected = 'https://example.com/a-b/feed/'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 
@@ -7655,10 +7660,24 @@ describe('defineTable', () => {
       // row reads instead.
     })
 
-    it.todo('should not read www in front of a tenant through a function entry', () => {
-      // `https://{host}/x` on exact `[(host) => host === 'example.com']` and tenant `example.org`,
-      // no marks: `https://www.alice.example.org/x` reads as exact host `www.alice.example.org`
-      // and isOwnHost is true. A string or a pattern entry reads nothing.
+    it('should not read www in front of a tenant through a function entry', () => {
+      const isExampleCom = (host: string): boolean => host === 'example.com'
+      const table = defineTable([{ key: 'site', main: 'https://{host}/x' }], {
+        hosts: { exact: [isExampleCom], tenant: ['example.org'] },
+      })
+      const value = 'https://www.alice.example.org/x'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not take www in front of a tenant through a function entry as its own host', () => {
+      const isExampleCom = (host: string): boolean => host === 'example.com'
+      const table = defineTable([{ key: 'site', main: 'https://{host}/x' }], {
+        hosts: { exact: [isExampleCom], tenant: ['example.org'] },
+      })
+      const value = 'https://www.alice.example.org/x'
+
+      expect(table.isOwnHost(value)).toBe(false)
     })
   })
 

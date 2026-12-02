@@ -763,20 +763,22 @@ const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl =
 
 // Whether a host, with or without `www`, is an exact host, one label under a tenant domain, or a
 // subdomain entry or any host under one. `www` is a tenant's label only where it can be a tenant,
-// and in a page table it is read in front of an exact apex host only.
+// and `www` in front of a tenant is the tenant `www` mark's, which reads the URL without it first.
 const isListedHost = (
   host: string,
   options: UrlTableOptions,
   isWwwDropped = hasHostWwwMark(options),
 ): boolean => {
   const bareHost = stripWww(host)
-  const tenantHosts = options.isWwwTenant ? [host, bareHost] : [bareHost]
-  const parentDomains = tenantHosts.map((form) => form.slice(form.indexOf('.') + 1))
+  const isWwwLabel = host !== bareHost
+  const parentDomain = host.slice(host.indexOf('.') + 1)
+  const isTenantHost =
+    (!isWwwLabel || options.isWwwTenant === true) && isListedIn(parentDomain, options.hosts?.tenant)
 
   return (
     isListedIn(host, options.hosts?.exact) ||
     (isWwwDropped && isListedIn(bareHost, options.hosts?.exact)) ||
-    parentDomains.some((domain) => isListedIn(domain, options.hosts?.tenant)) ||
+    isTenantHost ||
     getListedDomain(host, options.hosts?.subdomain) !== undefined
   )
 }
