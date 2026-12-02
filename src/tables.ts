@@ -713,9 +713,9 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
   }
 }
 
-// Whether a table reads a host with or without `www` in front.
-const hasWwwMark = (options: UrlTableOptions): boolean => {
-  return options.lenient?.www === true
+// Whether a table reads a host it writes or lists with or without `www` in front.
+const hasHostWwwMark = (options: UrlTableOptions): boolean => {
+  return options.lenient?.hostWww === true
 }
 
 // A URL whose host is `www` in front of a tenant label, as `www.alice.example.com`, read on the
@@ -727,7 +727,9 @@ const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl =
   const bareHost = isWwwFirst ? tableUrl.hostname.slice('www.'.length) : tableUrl.hostname
   const parentDomain = bareHost.slice(bareHost.indexOf('.') + 1)
   const isTenantWww =
-    hasWwwMark(options) && isWwwFirst && isListedIn(parentDomain, options.hosts?.tenant)
+    options.lenient?.tenantWww === true &&
+    isWwwFirst &&
+    isListedIn(parentDomain, options.hosts?.tenant)
   const url = isTenantWww ? parseUrl(tableUrl.url.href) : undefined
 
   if (!url) {
@@ -746,7 +748,7 @@ const isListedHost = (host: string, options: UrlTableOptions): boolean => {
   const bareHost = stripWww(host)
   const tenantHosts = options.isWwwTenant ? [host, bareHost] : [bareHost]
   const parentDomains = tenantHosts.map((form) => form.slice(form.indexOf('.') + 1))
-  const isWwwDropped = hasWwwMark(options)
+  const isWwwDropped = hasHostWwwMark(options)
 
   return (
     isListedIn(host, options.hosts?.exact) ||
@@ -1039,7 +1041,7 @@ const compileRowTemplate = ({
   // The host as given and with an optional `www`, compiled on the first host asked about.
   let hostRegexes: Array<RegExp> | undefined
   const takesHost: RowTemplate['takesHost'] = (hostname) => {
-    hostRegexes ??= [false, hasWwwMark(options)].map((isWwwOptional) => {
+    hostRegexes ??= [false, hasHostWwwMark(options)].map((isWwwOptional) => {
       return toHostPathRegex({ isWwwOptional, pathPattern: '', flags: 'i' })
     })
 
@@ -2397,7 +2399,7 @@ const createTable = <const Row extends UrlRow>({
     isPassedOn?: boolean,
   ): TakenTemplate | undefined => {
     // Without the `www` mark a host reads only as a row writes it.
-    if (!hasWwwMark(options)) {
+    if (!hasHostWwwMark(options)) {
       if (!asGivenRegex.test(tableUrl.hostPath)) {
         return
       }
