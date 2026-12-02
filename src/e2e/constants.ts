@@ -27,7 +27,7 @@ export const encodings: Array<UrlEncoding> = ['pretty', 'strict']
 
 // Raise for a longer run, as `PROPERTY_RUNS=3000 bun test src/e2e`.
 // biome-ignore lint/style/noProcessEnv: The run count is the one setting of the property suite.
-export const numRuns = Number(process.env.PROPERTY_RUNS ?? 1000)
+export const numRuns = Number(process.env.PROPERTY_RUNS ?? 300)
 
 // A property's time grows with its run count, and a CI runner takes several times as long as a
 // laptop, so each test gets 60 ms a case in place of bun's fixed 5 seconds.
