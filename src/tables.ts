@@ -39,7 +39,6 @@ import {
   type CompiledTemplate,
   compileTemplate,
   encodeLiteral,
-  encodeParserText,
   encodeReservedSlot,
   type FlagValueCheck,
   isMultiSegment,
@@ -81,15 +80,14 @@ import type {
   UrlValues,
 } from './types.js'
 import {
-  encodeDecoded,
+  encodeParserText,
   execUnescaped,
   isUtf8Text,
-  pathKeptRegex,
-  queryKeptRegex,
-  queryNameKeptRegex,
   singleEscapeRegex,
+  spellUrlValue,
   toDecodedText,
   toLowerCaseValue,
+  toSpacedText,
 } from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
@@ -100,14 +98,13 @@ import {
   isEntityPair,
   isNamed,
   isNameOf,
-  nonAsciiRegex,
   parseQuery,
   type QueryPair,
   readAmpersandEntities,
   readSemicolons,
   toFlagNames,
   toPair,
-  toStrictPair,
+  toSpelledPair,
   toUrlQuery,
   type UrlQuery,
   writeBase,
@@ -374,20 +371,6 @@ const portRegex = /:\d+$/
 
 // A value as a URL spells it, with each escape a pretty build decodes in the part written raw, so
 // `Hello%21` is `Hello!` while `c%2B%2B` stays, and every raw character kept as the URL spells it.
-const toPrettySpelling = (text: string, keptRegex: RegExp): string => {
-  return encodeDecoded(text, (piece) => piece.replace(nonAsciiRegex, encodeURIComponent), keptRegex)
-}
-
-// A pair of a passed query as a pretty build writes it, its name and its value each by the rule.
-const toPrettyPair = (pair: QueryPair): QueryPair => {
-  const name = toPrettySpelling(pair.rawName, queryNameKeptRegex)
-
-  return toPair(
-    pair.rawValue === undefined
-      ? name
-      : `${name}=${toPrettySpelling(pair.rawValue, queryKeptRegex)}`,
-  )
-}
 
 // The host a row whose host is one placeholder is read on in any-host reads, with the path behind
 // the base as its path.
@@ -1047,6 +1030,7 @@ const compileRowTemplate = ({
     hasSlash !== undefined && (rowLenient?.trailingSlash ?? lenient?.trailingSlash) === true
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
+  const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
   const flagShapes = parsed.nameFlags.map((text) =>
@@ -1455,7 +1439,7 @@ const compileRowTemplate = ({
             return pair
           }
 
-          return toPair(`${pair.rawName}=${pair.rawValue.replaceAll('+', '%20')}`)
+          return toPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
         })
       : givenPairs
     const toRawRegex = (rawRegex: RegExp): RegExp => {
@@ -1678,13 +1662,23 @@ const compileRowTemplate = ({
     return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
   }
 
-  // A reserved value reads as written, and a host takes no escape a parser keeps.
+  // A reserved value reads as written, and a host takes no escape a parser keeps. A list is
+  // spelled a segment at a time, its slashes kept.
   const toMainSpelling = (name: string, rawParam: RawParams[string]): string => {
     const { value, part } = rawParam
-    const isAsWritten = part === 'host' || everyReservedName.includes(name)
-    const keptRegex = part === 'query' ? queryKeptRegex : pathKeptRegex
 
-    return isAsWritten ? value : toPrettySpelling(value, keptRegex)
+    if (part === 'host' || everyReservedName.includes(name)) {
+      return value
+    }
+
+    if (!listNames.has(name)) {
+      return spellUrlValue(value, part)
+    }
+
+    return value
+      .split('/')
+      .map((segment) => spellUrlValue(segment, part))
+      .join('/')
   }
   const hasPrettierValue: RowTemplate['hasPrettierValue'] = (rawParams) => {
     return Object.entries(rawParams).some(([name, rawParam]) => {
@@ -1720,11 +1714,7 @@ const compileRowTemplate = ({
         return ''
       }
 
-      const written = compiled.encodeValue(value, part)
-
-      // A plus moved into a path is a plus, which a server that reads `+` as a space would take
-      // for one, so `?cat=c%2B%2B` moves in as `c%2B%2B`.
-      return part === 'path' ? written.replaceAll('+', '%2B') : written
+      return compiled.encodeValue(value, part)
     }
     const fill = (text: string, part: TemplatePart, mapLiteral?: MapText): string => {
       const fillPlaceholder = (placeholder: string): string => {
@@ -2915,7 +2905,7 @@ const createTable = <const Row extends UrlRow>({
     const isPrettySpelled =
       !main.hasPrettierValue(rawRead.params) &&
       (main.passedName === undefined ||
-        pairs.every((pair) => toPrettyPair(pair).text === pair.text))
+        pairs.every((pair) => toSpelledPair(pair).text === pair.text))
 
     if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
       const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
@@ -2946,7 +2936,7 @@ const createTable = <const Row extends UrlRow>({
     }
     const keptPairs = pairs
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-      .map((pair) => (main.passedName === undefined ? pair : toPrettyPair(pair)))
+      .map((pair) => (main.passedName === undefined ? pair : toSpelledPair(pair)))
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
@@ -3052,7 +3042,7 @@ const createTable = <const Row extends UrlRow>({
           main.passedName === undefined
         )
       })
-      .map(toStrictPair)
+      .map((pair) => toSpelledPair(pair, 'strict'))
     const pairs = [...parseQuery(builtBody.slice(queryStart)), ...keptPairs]
     const base = writeBase(builtBody.slice(0, queryStart), pairs)
 

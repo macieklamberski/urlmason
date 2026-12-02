@@ -1,5 +1,6 @@
-import { composeQuery, decodeFormPart, isAnyOf } from 'trousse'
-import { encodeDecoded, encodeStrictValue } from './escapes.js'
+import { decodeFormPart, isAnyOf } from 'trousse'
+import type { UrlEncoding } from '../types.js'
+import { spellUrlValue } from './escapes.js'
 
 // One pair of a query: the text between two `&`, written back as it is.
 export type QueryPair = {
@@ -32,9 +33,6 @@ export const entityPrefix = 'amp;'
 
 const leadingQuestionMarkRegex = /^\?/
 const pairSeparatorRegex = /=(.*)/s
-// A lone surrogate has no UTF-8 form and stays as given. A control character is no URL character,
-// so it is encoded with the rest.
-export const nonAsciiRegex = /[^\p{ASCII}\p{Cs}]+|\p{Cc}+/gu
 // A scheme and host with no path, where a parser reads the path `/` before a query.
 const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
 
@@ -46,15 +44,6 @@ export const cutHref = (url: URL): HrefParts => {
     search: beforeHash.slice(base.length),
     hash: url.href.slice(beforeHash.length),
   }
-}
-
-// The only escaper of what a row writes itself in a query, a name or the text of a value. It
-// escapes what would change the URL's structure.
-export const encodeText = (text: string): string => {
-  const pair = composeQuery({ '': text })
-
-  // Pages link a query value percent-encoded, as `?tag=%E6%8A%80%E8%A1%93` for `技術`.
-  return pair.slice(pair.indexOf('=') + 1).replace(nonAsciiRegex, encodeURIComponent)
 }
 
 // Whether a query name is one of the names in any case, its spaces kept: a server keeps them, so
@@ -144,26 +133,16 @@ export const toUrlQuery = (pairs: Array<QueryPair>, hash: string): UrlQuery => {
   return { pairs, searchParams: toSearchParams(pairs), hash }
 }
 
-// A query name or value spelled strictly. A `+` stays, since a server may read it as a space.
-const encodeStrictQueryText = (text: string): string => {
-  return text
-    .split('+')
-    .map((piece) => encodeDecoded(piece, encodeStrictValue))
-    .join('+')
-}
+// A query pair as an encoding spells it, its name and its value each by the rule, split at the
+// first `=`, as a server reads it.
+export const toSpelledPair = (pair: QueryPair, encoding?: UrlEncoding): QueryPair => {
+  const name = spellUrlValue(pair.rawName, 'queryName', encoding)
 
-// A query pair spelled strictly, its name and value split at the first `=`, as a server reads it.
-export const toStrictPair = (pair: QueryPair): QueryPair => {
-  const separator = pair.text.indexOf('=')
-
-  if (separator === -1) {
-    return toPair(encodeStrictQueryText(pair.text))
+  if (pair.rawValue === undefined) {
+    return toPair(name)
   }
 
-  const name = encodeStrictQueryText(pair.text.slice(0, separator))
-  const value = encodeStrictQueryText(pair.text.slice(separator + 1))
-
-  return toPair(`${name}=${value}`)
+  return toPair(`${name}=${spellUrlValue(pair.rawValue, 'query', encoding)}`)
 }
 
 // A query on a host with no path sits behind the slash of its root, as `example.com/?rss`.

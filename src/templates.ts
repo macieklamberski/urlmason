@@ -3,7 +3,6 @@ import {
   decodeFormPart,
   decodePath,
   decodePercent,
-  encodePathSegment,
   escapeRegex,
   execOn,
   getQueryParamValues,
@@ -18,7 +17,6 @@ import {
   isString,
   parseUrl,
   setKey,
-  toPercentEscape,
   trimArray,
   trimObject,
 } from 'trousse'
@@ -46,23 +44,19 @@ import {
 } from './rules.js'
 import type { UrlEncoding, UrlLenient, UrlMap, UrlValue, UrlValues } from './types.js'
 import {
-  decodeUnreservedEscapes,
-  encodeDecoded,
-  encodeStrictValue,
-  pathKeptRegex,
-  queryKeptRegex,
-  queryNameKeptRegex,
-  singleEscapeRegex,
+  escapeValue,
+  reservedEndRegex,
+  spellReserved,
+  spellText,
+  spellValue,
 } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   appendValue,
-  encodeText,
   entityPrefix,
   isNamed,
   isNameOf,
-  nonAsciiRegex,
   parseQuery,
   type QueryPair,
   toFlagNames,
@@ -76,6 +70,7 @@ import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
 
 export type TextPart = Exclude<TemplatePart, 'host'>
+type QueryPart = 'query' | 'queryName'
 
 // The pattern of a value, and of one character of it where a value can sit behind fixed text.
 type Capture = {
@@ -309,9 +304,6 @@ export const placeholderRegex = /\{\/?(\w+\*?)\}/g
 // while the value is decoded, so no placeholder is read in it, and written back as the brace.
 const escapedBraceRegex = /%7([bd])/gi
 const braceMarkRegex = /[\uE000\uE001]/g
-// A character RFC 3986 keeps out of a path, a query and a fragment, as `[` and `|`, which a strict
-// build escapes in fixed text.
-const unsafeTextRegex = /[^\w%.~!$&'()*+,;=:@/?-]/g
 
 const markEscapedBraces: MapText = (text) => {
   return text.replace(escapedBraceRegex, (_escape, letter: string) => {
@@ -334,19 +326,8 @@ const reservedRegex = /\{\+(\w+)\}/g
 const listSplitRegex = /\{\/(?<list>\w+)\*\}\/\{\+(?<reserved>\w+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentSuffixRegex = /\{#(\w+)\}$/
-// The ASCII characters outside RFC 6570's unreserved and reserved sets, but the control ones.
-const unreservedOtherRegex = /[^\w\-.~:/?#[\]@!$&'()*+,;=\P{ASCII}\p{Cc}]/gu
-// The printable ASCII characters a URL parser escapes in each part, by the URL standard's path,
-// special-query and fragment percent-encode sets, and the `\` it reads as `/` in a path.
-// See: https://url.spec.whatwg.org/#path-percent-encode-set.
-const pathRespelledRegex = /[ "<>\\^`{}]/g
-const queryRespelledRegex = /[ "<>']/g
-const fragmentRespelledRegex = /[ "<>`]/g
-const reservedEndRegex = /[?#]/
-const hashRegex = /#/
 // A placeholder as written, kept by `split`.
 const placeholderTextRegex = /(\{\/?\w+\*?\})/
-const strayPercentRegex = /%(?![0-9a-f]{2})/gi
 const wholePlaceholderRegex = /^\{(\w+)\}$/
 const slashRunRegex = /\/+/
 
@@ -611,40 +592,6 @@ export const toValueText = (value: UrlValue): string => {
   return Array.isArray(value) ? value.join('/') : value
 }
 
-const respelledRegexes: Record<TextPart, RegExp> = {
-  path: pathRespelledRegex,
-  query: queryRespelledRegex,
-  fragment: fragmentRespelledRegex,
-}
-
-// Text with the characters a URL parser escapes in a part escaped, whatever the runtime's parser
-// does. In a path a `?` opens the query and a `#` the fragment, as a rest value writes them.
-export const encodeParserText = (text: string, part: TextPart): string => {
-  const end = part === 'fragment' ? -1 : text.search(part === 'path' ? reservedEndRegex : hashRegex)
-
-  if (end === -1) {
-    return text.replace(respelledRegexes[part], toPercentEscape)
-  }
-
-  const head = text.slice(0, end).replace(respelledRegexes[part], toPercentEscape)
-  const rest = encodeParserText(text.slice(end + 1), text[end] === '#' ? 'fragment' : 'query')
-
-  return `${head}${text[end]}${rest}`
-}
-
-// Text of a path segment as pages link it: every character a segment allows kept but the ones a
-// parser escapes in the part, a `%` written as `%25` and non-ASCII percent-encoded, so
-// `caf%C3%A9` and `café` agree. A fragment value is written as a path segment is.
-const encodePathText = (text: string, part: TextPart): string => {
-  const segment = encodePathSegment(text.replaceAll('%', '%25')).replace(strayPercentRegex, '%25')
-
-  return encodeParserText(segment, part).replace(nonAsciiRegex, encodeURIComponent)
-}
-
-const encodePathValue = (value: string, part: TextPart): string => {
-  return encodeDecoded(value, (text) => encodePathText(text, part), pathKeptRegex)
-}
-
 // A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own
 // commas encoded, so the separators stay apart from them.
 const encodeSlot = (value: UrlValue, encode: MapText): string => {
@@ -657,62 +604,11 @@ const encodeSlot = (value: UrlValue, encode: MapText): string => {
   return items.map((item) => encode(item).replaceAll(',', '%2C')).join(',')
 }
 
-// Fixed text of a template as a URL carries it, its placeholders kept.
-export const encodeLiteral = (text: string, part: TextPart): string => {
+// Fixed text of a template as a build writes it, its placeholders kept.
+export const encodeLiteral = (text: string, part: TextPart, encoding?: UrlEncoding): string => {
   return text
     .split(placeholderTextRegex)
-    .map((piece, index) => {
-      if (index % 2 === 1) {
-        return piece
-      }
-
-      const encodeText: MapText = (text) => {
-        return encodeParserText(text, part).replace(nonAsciiRegex, encodeURIComponent)
-      }
-
-      return encodeDecoded(piece, encodeText, pathKeptRegex)
-    })
-    .join('')
-}
-
-// Fixed text as a strict build writes it, with every character RFC 3986 keeps out of the part
-// escaped too.
-const encodeStrictLiteral = (text: string, part: TextPart): string => {
-  return text
-    .split(placeholderTextRegex)
-    .map((piece, index) => {
-      if (index % 2 === 1) {
-        return piece
-      }
-
-      return encodeParserText(decodeUnreservedEscapes(piece), part)
-        .replace(nonAsciiRegex, encodeURIComponent)
-        .replace(unsafeTextRegex, encodeURIComponent)
-    })
-    .join('')
-}
-
-// A value as RFC 6570 writes a reserved one: the reserved characters and every escape kept, so a
-// URL stays a URL, and everything else outside the unreserved set encoded. A pretty one encodes
-// only a stray `%` and what a parser escapes in the part.
-const encodeReservedValue = (value: string, isStrict: boolean, part: TextPart): string => {
-  if (!isStrict) {
-    const written = value.replace(strayPercentRegex, '%25')
-
-    return encodeParserText(written, part).replace(nonAsciiRegex, encodeURIComponent)
-  }
-
-  return value
-    .split(singleEscapeRegex)
-    .map((piece, index) => {
-      if (index % 2 === 1) {
-        return piece
-      }
-
-      return piece
-        .replace(unreservedOtherRegex, toPercentEscape)
-        .replace(nonAsciiRegex, encodeURIComponent)
-    })
+    .map((piece, index) => (index % 2 === 1 ? piece : spellText(piece, part, encoding)))
     .join('')
 }
 
@@ -720,7 +616,7 @@ const encodeReservedValue = (value: string, isStrict: boolean, part: TextPart): 
 export const encodeReservedSlot = (value: UrlValue, isStrict: boolean, part: TextPart): string => {
   const items = isPlainObject(value) ? toMapItems(value) : coerceArray(value)
 
-  return items.map((item) => encodeReservedValue(item, isStrict, part)).join(',')
+  return items.map((item) => spellReserved(item, part, isStrict ? 'strict' : 'pretty')).join(',')
 }
 
 // A template text with each placeholder and each piece of text around one written anew. A list
@@ -1128,33 +1024,22 @@ export const compileTemplate = ({
     return true
   }
   // A `;` would split a pair under the semicolon separator mark.
-  const encodeQueryPiece = (text: string): string => {
-    const written = encodeParserText(encodeText(text), 'query')
-
-    return lenient.semicolonSeparator === true ? written.replaceAll(';', '%3B') : written
+  const toQueryText: MapText = (text) => {
+    return lenient.semicolonSeparator === true ? text.replaceAll(';', '%3B') : text
   }
-  const encodeQueryText = (text: string): string => {
-    return encodeQueryPiece(unmarkBraces(text))
+  // Decoded query text as a pattern's literal, and a value and fixed text as a build writes them.
+  const encodeQueryText: MapText = (text) => toQueryText(escapeValue(unmarkBraces(text), 'query'))
+  const encodeQueryName: MapText = (text) => {
+    return toQueryText(escapeValue(unmarkBraces(text), 'queryName'))
   }
-  // Fixed query text as the template writes it is built as a value is: an escape kept unless it
-  // encodes an unreserved character, and a `+` written as `%20`, since a query reads it as a space.
-  const encodeFixedQueryText = (text: string): string => {
-    return encodeDecoded(text.replaceAll('+', '%20'), encodeQueryPiece, queryKeptRegex)
+  const spellQueryValue = (value: string, part: QueryPart, encoding?: UrlEncoding): string => {
+    return toQueryText(spellValue(value, part, encoding))
   }
-  // A name keeps `=` escaped too, which would end it.
-  const encodeFixedQueryName = (text: string): string => {
-    return encodeDecoded(text.replaceAll('+', '%20'), encodeQueryPiece, queryNameKeptRegex)
+  const spellQueryText = (text: string, part: QueryPart, encoding?: UrlEncoding): string => {
+    return toQueryText(spellText(text, part, encoding))
   }
-  // A strict build also escapes every character RFC 3986 keeps out of a query, as `[` and `|`.
-  const encodeStrictFixedQueryText = (text: string): string => {
-    return encodeDecoded(text.replaceAll('+', '%20'), (piece) => {
-      return encodeQueryPiece(piece).replace(unsafeTextRegex, encodeURIComponent)
-    })
-  }
-  // A `=` in a name would end it there.
-  const encodeQueryName = (name: string): string => {
-    return encodeQueryText(name).replaceAll('=', '%3D')
-  }
+  const encodeFixedQueryText: MapText = (text) => spellQueryText(text, 'query')
+  const encodeFixedQueryName: MapText = (text) => spellQueryText(text, 'queryName')
   // A pair that opens with `amp;` reads as one behind `&amp;` under the entity mark.
   const toWrittenPair = (text: string): QueryPair => {
     if (lenient.ampersandEntity === true && text.startsWith(entityPrefix)) {
@@ -1241,8 +1126,8 @@ export const compileTemplate = ({
       writtenName,
       pair: toOwnPair(writtenName, encodeFixedQueryText(param.rawValue)),
       strictPair: toOwnPair(
-        encodeStrictFixedQueryText(param.rawName),
-        encodeStrictFixedQueryText(param.rawValue),
+        spellQueryText(param.rawName, 'queryName', 'strict'),
+        spellQueryText(param.rawValue, 'query', 'strict'),
       ),
       ...regexes,
       toEscapedRawRegex,
@@ -1742,20 +1627,17 @@ export const compileTemplate = ({
   }
 
   const writtenPath = encodeLiteral(path, 'path')
-  const strictPath = encodeStrictLiteral(path, 'path')
-  const encodePrettyQueryValue = (value: string): string => {
-    return encodeDecoded(value, encodeQueryPiece, queryKeptRegex)
-  }
+  const strictPath = encodeLiteral(path, 'path', 'strict')
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
   const strictFragment =
-    fragment === undefined ? undefined : encodeStrictLiteral(fragment, 'fragment')
+    fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment', 'strict')
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
-    return part === 'query' ? encodePrettyQueryValue(value) : encodePathValue(value, part)
+    return part === 'query' ? spellQueryValue(value, 'query') : spellValue(value, part)
   }
   const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty') => {
     const isStrict = encoding === 'strict'
-    const encodeQueryItem = isStrict ? encodeStrictValue : encodePrettyQueryValue
-    const encodeName = isStrict ? encodeStrictValue : encodeQueryName
+    const encodeQueryItem: MapText = (value) => spellQueryValue(value, 'query', encoding)
+    const encodeName: MapText = (value) => spellQueryValue(value, 'queryName', encoding)
     let isMoved = false
     // A query value or flag name filled: each value in its slot, and the fixed text around it.
     const fillQueryValue = (
@@ -1767,7 +1649,7 @@ export const compileTemplate = ({
     }
     const fillPlaceholders = (text: string, part: TextPart): string => {
       const encodeItem = (item: string): string => {
-        return isStrict ? encodeStrictValue(item) : encodePathValue(item, part)
+        return spellValue(item, part, encoding)
       }
 
       return text.replace(placeholderRegex, (_placeholder, name: string) => {
@@ -1814,7 +1696,7 @@ export const compileTemplate = ({
         continue
       }
 
-      const encodeFixedText = isStrict ? encodeStrictFixedQueryText : encodeFixedQueryText
+      const encodeFixedText: MapText = (fixed) => spellQueryText(fixed, 'query', encoding)
       const text = fillQueryValue(own.rawValue, encodeQueryItem, encodeFixedText)
 
       pairs.push(appendValue(ownPair, text))
@@ -1828,11 +1710,11 @@ export const compileTemplate = ({
         hasFlagSlash = true
       }
 
-      return encodeQueryItem(value).replaceAll('=', '%3D')
+      return encodeName(value)
     }
 
     for (const flag of nameFlags) {
-      const encodeFixedText = isStrict ? encodeStrictFixedQueryText : encodeFixedQueryName
+      const encodeFixedText: MapText = (fixed) => spellQueryText(fixed, 'queryName', encoding)
 
       pairs.push(toWrittenPair(fillQueryValue(flag.rawText, encodeFlagValue, encodeFixedText)))
     }

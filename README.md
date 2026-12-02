@@ -115,11 +115,11 @@ feeds.getMainUrl('https://example.com/@alice/feed.xml')
 ### Encode strictly
 
 ```typescript
-feeds.buildUrl('tag', { tags: ['C++', 'web dev'] })
-// 'https://example.com/tags/C++/web%20dev.xml'
+feeds.buildUrl('tag', { tags: ['news:tech', 'web dev'] })
+// 'https://example.com/tags/news:tech/web%20dev.xml'
 
-feeds.buildUrl('tag', { tags: ['C++', 'web dev'] }, { encoding: 'strict' })
-// 'https://example.com/tags/C%2B%2B/web%20dev.xml'
+feeds.buildUrl('tag', { tags: ['news:tech', 'web dev'] }, { encoding: 'strict' })
+// 'https://example.com/tags/news%3Atech/web%20dev.xml'
 ```
 
 ### Read a URL on any host
@@ -327,7 +327,7 @@ Values side by side can be split in many ways, and the limit keeps a crafted URL
 
 Builds come in two spellings, picked per call with `{ encoding }`:
 
-- **`pretty`, the default,** decodes an escape wherever the raw character reads the same, so `Ann Lee!` builds `/@Ann%20Lee!/feed` and `Hello%21` builds `Hello!`. An escape stays where the raw character would change what a server reads, as `c%2B%2B`, since a raw `+` can read as a space.
+- **`pretty`, the default,** decodes an escape wherever the raw character reads the same, so `Ann Lee!` builds `/@Ann%20Lee!/feed` and `Hello%21` builds `Hello!`. A character that would change what a server reads stays escaped, so `c++` and `c%2B%2B` both build `c%2B%2B`, since a raw `+` can read as a space.
 - **`strict`** writes a value as RFC 6570 does, encoding everything outside the unreserved characters, so the same value builds `/@Ann%20Lee%21/feed`.
 
 Fixed text the template writes follows the same rule as values, in every part.
@@ -344,7 +344,7 @@ A strict build keeps the escapes fixed text writes and escapes every character R
 <details>
 <summary>Main URLs under each encoding</summary>
 
-`getMainUrl` takes the same option. Pretty writes each value from the URL's own spelling by the pretty rule, so `/notes/Hello%21` gives `/notes/Hello!` while `/notes/c%2B%2B` stays, since the value read no longer says its `+` was escaped. A list and a passed query follow the same rule, so `/labels/a%3Ab` gives `/labels/a:b` while `/labels/a%2Fb` stays. A reserved value stays as the URL spells it, since it reads as written. Strict builds the main URL from the values it reads, so a strict main URL equals a strict build of the same values. A value that moves to another part of the URL, as from the query into the path, is written as a pretty build writes it there, so `?id=a%3Ab` moves into the path as `/a:b`. A plus moves into a path as `%2B`, so `?cat=c%2B%2B` gives `/c%2B%2B`, since a server can read a raw `+` there as a space.
+`getMainUrl` takes the same option. Pretty writes each value from the URL's own spelling by the pretty rule, so `/notes/Hello%21` gives `/notes/Hello!`, and `/notes/c++` and `/notes/c%2B%2B` both give `/notes/c%2B%2B`. A list and a passed query follow the same rule, so `/labels/a%3Ab` gives `/labels/a:b` while `/labels/a%2Fb` stays. A reserved value stays as the URL spells it, since it reads as written. Strict builds the main URL from the values it reads, so a strict main URL equals a strict build of the same values. A value that moves to another part of the URL, as from the query into the path, is written as a pretty build writes it there, so `?id=a%3Ab` moves into the path as `/a:b`. So does a plus, so `?cat=c%2B%2B` gives `/c%2B%2B`.
 
 </details>
 

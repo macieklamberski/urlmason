@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
 import {
   appendValue,
   cutHref,
-  encodeText,
   type HrefParts,
   isNamed,
   parseQuery,
@@ -379,14 +378,5 @@ describe('readSemicolons', () => {
     const texts = readSemicolons(value).map((pair) => pair.text)
 
     expect(texts).toEqual(expected)
-  })
-})
-
-describe('encodeText', () => {
-  it('should encode every run of text outside ASCII', () => {
-    const value = 'café thé'
-    const expected = 'caf%C3%A9%20th%C3%A9'
-
-    expect(encodeText(value)).toBe(expected)
   })
 })
