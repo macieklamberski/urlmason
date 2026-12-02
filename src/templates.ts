@@ -608,34 +608,48 @@ export const toRegexSource = ({
     })
   }
 
+  // Fixed text as a pattern, at its place among the pieces.
+  const toFixedPiece = (piece: string, index: number): string => {
+    const firstSlash = piece.indexOf('/')
+    const isClosing = isSegmentOpen && firstSlash !== -1
+    const closing = isClosing ? `${toLiteral(piece.slice(0, firstSlash))}${closeSegment()}` : ''
+    const rest = isClosing ? piece.slice(firstSlash) : piece
+    const slash = rest.lastIndexOf('/')
+
+    slashCount += piece.split('/').length - 1
+
+    // A text that opens on its values opens a segment too, as a fragment of `#{a}{b}` does.
+    if (!capture.segmentMaxLength || (slash === -1 && index > 0) || countSegmentValues(index) < 2) {
+      return `${closing}${toLiteral(rest)}`
+    }
+
+    const head = toLiteral(rest.slice(0, slash + 1))
+    const tail = toLiteral(rest.slice(slash + 1))
+    const guard = toLengthGuard(capture.segmentMaxLength, '/')
+
+    isSegmentOpen = isCountKnown && !hasCapture(index)
+    openCount = slashCount
+
+    return `${closing}${head}${guard}${isSegmentOpen ? '(?=' : ''}${tail}`
+  }
+
   const source = pieces
     .map((piece, index) => {
       if (index % 2 === 0) {
-        const firstSlash = piece.indexOf('/')
-        const isClosing = isSegmentOpen && firstSlash !== -1
-        const closing = isClosing ? `${toLiteral(piece.slice(0, firstSlash))}${closeSegment()}` : ''
-        const rest = isClosing ? piece.slice(firstSlash) : piece
-        const slash = rest.lastIndexOf('/')
+        // A value that reads as written keeps a run of slashes in front of it, so under the slash
+        // run mark the slash in front of it takes one slash and the value the rest.
+        const isBeforeAsWritten =
+          isSlashRun && shortNames.includes(pieces[index + 1] ?? '') && piece.endsWith('/')
 
-        slashCount += piece.split('/').length - 1
-
-        // A text that opens on its values opens a segment too, as a fragment of `#{a}{b}` does.
-        if (
-          !capture.segmentMaxLength ||
-          (slash === -1 && index > 0) ||
-          countSegmentValues(index) < 2
-        ) {
-          return `${closing}${toLiteral(rest)}`
+        if (!isBeforeAsWritten) {
+          return toFixedPiece(piece, index)
         }
 
-        const head = toLiteral(rest.slice(0, slash + 1))
-        const tail = toLiteral(rest.slice(slash + 1))
-        const guard = toLengthGuard(capture.segmentMaxLength, '/')
+        const fixed = toFixedPiece(piece.slice(0, -1), index)
 
-        isSegmentOpen = isCountKnown && !hasCapture(index)
-        openCount = slashCount
+        slashCount += 1
 
-        return `${closing}${head}${guard}${isSegmentOpen ? '(?=' : ''}${tail}`
+        return `${fixed}${toFixedSource('/')}`
       }
 
       if (captures[piece] !== undefined) {

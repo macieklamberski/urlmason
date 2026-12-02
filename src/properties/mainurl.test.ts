@@ -4,7 +4,6 @@ import {
   configurations,
   describeConfiguration,
   encodings,
-  isPendingReservedSlashFix,
   runOptions,
   timeout,
   urlCase,
@@ -40,8 +39,6 @@ describe.each(
     () => {
       const property = fc.property(urlCase(configurations), (urlCase) => {
         const match = urlCase.table.readUrl(urlCase.url)
-
-        fc.pre(!isPendingReservedSlashFix(configuration, match?.row))
 
         for (const encoding of encodings) {
           // A strict main URL writes `|` in a `{+x}` value as `%7C`, which reads only through

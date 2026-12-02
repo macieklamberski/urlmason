@@ -6,7 +6,6 @@ import {
   describeConfiguration,
   encodings,
   getRow,
-  isPendingReservedSlashFix,
   normalizeValues,
   readByRow,
   readOnRow,
@@ -60,10 +59,6 @@ describe.each(
           // Strict writes `|` as `%7C`, which a `{+x}` value reads back as written, `%7C`, unless
           // `pipeEscape` reads it as `|`: README "Reserved values", ledger 2026-12-02-1ebe.
           if (encoding === 'strict' && !configuration.pipeEscape && String(raw).includes('|')) {
-            continue
-          }
-
-          if (isPendingReservedSlashFix(configuration, match.row)) {
             continue
           }
 

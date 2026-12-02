@@ -137,7 +137,6 @@ const keys = ['feed', 'page', 'post']
 
 const exactHostRegex = /^example\.com$/
 const placeholderRegex = /\{[?/+#]?([^}*]+)\*?\}/g
-const reservedEndRegex = /\{\+raw\}\/?(?:$|[?#]|\{\?)/
 const queryRegex = /\?[^#]*/
 const httpsRegex = /^https:/
 
@@ -701,16 +700,6 @@ export const normalizeValues = (values: UrlValues, encoding: UrlEncoding): UrlVa
   }
 
   return normalized
-}
-
-// TODO: Under `trailingSlash` a `{+x}` at the end of the path reads the other slash: its pretty
-// main URL keeps the slash, a run of two reads a value no build writes, and with `textCase` a
-// read gets no main URL. See the todos in src/tables.test.ts.
-export const isPendingReservedSlashFix = (
-  configuration: Configuration,
-  row: UrlRow | undefined,
-): boolean => {
-  return configuration.trailingSlash && reservedEndRegex.test(row?.main ?? '')
 }
 
 export const withFlags = (
