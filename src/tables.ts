@@ -35,33 +35,25 @@ import {
   validateTenantHost,
 } from './rules.js'
 import {
-  basePlaceholder,
   type CompiledTemplate,
   compileTemplate,
   encodeLiteral,
   encodeReservedSlot,
   type FlagValueCheck,
-  isMultiSegment,
   isTypedValue,
   type ListSplit,
-  mapTemplate,
-  openTailName,
   type ParsedTemplate,
   parseTemplate,
-  placeholderRegex,
   sharedPartMaxLength,
-  splitPath,
   type TemplateJobs,
   type TemplatePart,
   type TemplateRead,
   type TextPart,
   toAsciiHost,
-  toBareName,
   toRegexSource,
   toSlotText,
   toValueParts,
   toValueText,
-  unmarkBraces,
 } from './templates.js'
 import type {
   UrlBuildOptions,
@@ -91,6 +83,17 @@ import {
 } from './utils/escapes.js'
 import { isApexHost } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import {
+  basePlaceholder,
+  isMultiSegment,
+  mapTemplate,
+  openTailName,
+  placeholderRegex,
+  splitPath,
+  toBareName,
+  toPlaceholderNames,
+  unmarkBraces,
+} from './utils/placeholders.js'
 import {
   appendValue,
   cutHref,
@@ -862,7 +865,7 @@ const compileRowTemplate = ({
   const writtenSplitPatterns: Record<string, string> = {}
 
   for (const part of toValueParts(parsed)) {
-    const partNames = [...part.matchAll(placeholderRegex)].map(([, name]) => name)
+    const partNames = toPlaceholderNames(part)
 
     for (const name of partNames.length > 1 ? partNames : []) {
       const check = givenRowChecks?.[name] ?? options.checks?.[name]
@@ -976,7 +979,7 @@ const compileRowTemplate = ({
     })
     // A host label holding two values or more limits the host as a path segment does.
     const hasSharedLabel = host.split('.').some((label) => {
-      return [...label.matchAll(placeholderRegex)].length > 1
+      return toPlaceholderNames(label).length > 1
     })
     const hostGuard = hasSharedLabel ? toLengthGuard(sharedPartMaxLength, '/') : ''
     const prefixSource = `${hostGuard}${fixedPrefixSource}`
@@ -1783,7 +1786,7 @@ const compileRowTemplate = ({
     return `https://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
   }
 
-  const hostNames = [...host.matchAll(placeholderRegex)].map(([, name]) => name)
+  const hostNames = toPlaceholderNames(host)
   const checkNames = [
     ...built.names.map(toBareName),
     ...parsed.optionalNames,

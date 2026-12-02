@@ -1,20 +1,19 @@
 import { setKey, t } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
-import {
-  basePlaceholder,
-  isMultiSegment,
-  type ListSplit,
-  openTailName,
-  openTailSuffix,
-  type ParsedTemplate,
-  placeholderRegex,
-  splitPath,
-  toBareName,
-  toValueParts,
-} from './templates.js'
+import { type ListSplit, type ParsedTemplate, toValueParts } from './templates.js'
 import type { UrlLenient } from './types.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
 import { dotSegmentRegex } from './utils/paths.js'
+import {
+  basePlaceholder,
+  isMultiSegment,
+  openTailName,
+  openTailSuffix,
+  placeholderRegex,
+  splitPath,
+  toBareName,
+  toPlaceholderNames,
+} from './utils/placeholders.js'
 import { entityPrefix } from './utils/queries.js'
 import { groupReferenceRegex } from './utils/regexes.js'
 
@@ -273,7 +272,7 @@ export const validateTemplateMatch: ValidateTemplateMatch = (template, base, mat
 // reads whole. A list or an open tail shares the path with one by a guess, so only the lists
 // beside it may.
 export const validateReservedPlacement = (placement: ReservedPlacement): void => {
-  const hasListBeside = [...placement.base.matchAll(placeholderRegex)].some(([, name]) => {
+  const hasListBeside = toPlaceholderNames(placement.base).some((name) => {
     return isMultiSegment(name) && !placement.besideNames.includes(name)
   })
   const hasSharedPath = placement.reservedNames.length > 0 && hasListBeside
@@ -310,7 +309,7 @@ export const validateQueryPlaceholders = (
   search: string | undefined,
 ): void => {
   const countPlaceholders = (text: string): number => {
-    return [...text.matchAll(placeholderRegex)].length
+    return toPlaceholderNames(text).length
   }
   const decodedTexts = [...nameFlags, ...valueEntries.flat()]
   const decodedCount = decodedTexts.reduce((count, text) => count + countPlaceholders(text), 0)
@@ -478,7 +477,7 @@ export const validateOpenTail = (key: string, parsed: ParsedTemplate): void => {
     return
   }
 
-  const pathNames = [...parsed.path.matchAll(placeholderRegex)].map(([, name]) => name)
+  const pathNames = toPlaceholderNames(parsed.path)
   const multiSegmentName = pathNames.find(isMultiSegment)
 
   if (multiSegmentName !== undefined) {
@@ -499,7 +498,7 @@ export const validateCaseMark = (
   const hasTwoMultiSegment = parsed.names.filter(isMultiSegment).length > 1
   const sharedPieces = hasTwoMultiSegment ? [parsed.text] : toValueParts(parsed)
   const name = sharedPieces
-    .map((piece) => [...piece.matchAll(placeholderRegex)].map(([, name]) => toBareName(name)))
+    .map((piece) => toPlaceholderNames(piece).map(toBareName))
     .filter((pieceNames) => pieceNames.length > 1)
     .flat()
     .find((name) => lenient?.valueCase?.includes(name))
