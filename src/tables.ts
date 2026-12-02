@@ -731,6 +731,8 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
   }
 }
 
+const encodings: Array<UrlEncoding> = ['pretty', 'strict']
+
 // Whether a table reads a host it writes or lists with or without `www` in front.
 const hasHostWwwMark = (options: UrlTableOptions): boolean => {
   return options.lenient?.hostWww === true
@@ -1561,14 +1563,60 @@ const compileRowTemplate = ({
         return
       }
 
+      // A flag's name is a parameter's name, a value it holds included, so one escaped where a
+      // build writes it otherwise, as `%61rticle12` or `article%312` for `article{id}`, is read
+      // differently from server to server. The template's own spelling of its fixed text counts.
+      const { rawName } = pairs[index]
+      const groups = Object.entries(flagMatch.groups ?? {})
+      // The name a build writes in an encoding, its fixed text as the build or the template does.
+      const toName = (encoding: UrlEncoding, isFixedAsWritten: boolean): string => {
+        const spell: MapText = (text) => compiled.spellUrlText(text, 'queryName', encoding)
+        const values: Record<string, string> = {}
+
+        for (const [group, text] of groups) {
+          setKey(values, getCaptured(group).name, spell(text))
+        }
+
+        return mapTemplate(
+          flag.rawText,
+          (name) => values[toBareName(name)] ?? '',
+          isFixedAsWritten ? (fixed) => fixed : spell,
+        )
+      }
+      const toCompared = (text: string): string => {
+        const upper = toUpperCaseEscapes(text)
+
+        return isCaseFree ? upper.toLowerCase() : upper
+      }
+      const names = encodings.flatMap((encoding) => [
+        toName(encoding, false),
+        toName(encoding, true),
+      ])
+
+      if (!names.some((name) => toCompared(name) === toCompared(rawName))) {
+        return
+      }
+
       const respelledName = respellValues(flagMatch, lowercaseNames)
 
       if (!readRawGroups(rawParams, respelledName.groups)) {
         return
       }
 
-      // The flag is written as the template writes it, without an equals sign.
-      respelledPairs[index] = toPair(respelledName.text)
+      // The flag is written as a build writes it, without an equals sign, its values as read.
+      const valueTexts: Record<string, string> = {}
+
+      for (const [group, text] of Object.entries(respelledName.groups)) {
+        setKey(valueTexts, getCaptured(group).name, text)
+      }
+
+      const builtName = mapTemplate(
+        flag.rawText,
+        (name) => valueTexts[toBareName(name)] ?? '',
+        compiled.encodeFixedQueryName,
+      )
+
+      respelledPairs[index] = toPair(builtName)
     }
 
     // A flag given twice, as `?article12&%61rticle12`, is read differently from server to server,

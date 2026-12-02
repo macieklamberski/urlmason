@@ -770,8 +770,12 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   const optionalNames = queryNames
   const isOpen = givenPath.endsWith(openTailSuffix)
   const pairs = parseQuery(search ?? '').filter((pair) => pair.text)
+  // An escaped brace is fixed text in a name as in a value, so no placeholder is read in it.
   const entries = pairs.map((pair): [string, string] => {
-    return [pair.name, decodeFormPart(markEscapedBraces(pair.rawValue ?? ''))]
+    return [
+      decodeFormPart(markEscapedBraces(pair.rawName)),
+      decodeFormPart(markEscapedBraces(pair.rawValue ?? '')),
+    ]
   })
 
   const isNameFlag = ([name, value]: [string, string]): boolean => {
@@ -792,7 +796,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     const isFilled = !isFlag && value.includes('{')
 
     return {
-      name,
+      name: unmarkBraces(name),
       value,
       rawName: valuePairs[index].rawName,
       rawValue: valuePairs[index].rawValue ?? '',
@@ -870,7 +874,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     fragmentReservedNames,
     nameFlags,
     writtenNameFlags,
-    queryOrder: entries.map(([name]) => name),
+    queryOrder: entries.map(([name]) => (nameFlags.includes(name) ? name : unmarkBraces(name))),
     passedName,
   }
 }
@@ -1054,17 +1058,21 @@ export const compileTemplate = ({
       writtenCapture: writtenPathCapture,
       mapLiteral: encodeQueryName,
     }
+    // A name reads in the spelling a build writes and in the template's own, as a parameter's.
+    const toFixedSource: MapText = (fixed) => {
+      return `(?:${toLiteralSource(encodeFixedQueryName(fixed))}|${toLiteralSource(fixed)})`
+    }
     const writtenOptions: QueryRegexOptions = {
       ...options,
       text: rawText,
-      mapLiteral: encodeFixedQueryName,
+      mapLiteral: (fixed) => fixed,
     }
 
     return {
       text,
       rawText,
       ...toQueryRegexes(options),
-      rawRegex: new RegExp(toRawQuerySource(writtenOptions), 'd'),
+      rawRegex: new RegExp(toRawQuerySource(writtenOptions, toFixedSource), 'd'),
     }
   })
   const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
