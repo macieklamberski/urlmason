@@ -2194,10 +2194,10 @@ describe('defineTable', () => {
       expect(table.isOwnHost(value)).toBe(false)
     })
 
-    it('should return true for www in front of a tenant label a row of one placeholder reads', () => {
+    it('should return false for www in front of a tenant label a row of one placeholder reads', () => {
       const value = 'https://www.alice.example.com/about'
 
-      expect(owned.isOwnHost(value)).toBe(true)
+      expect(owned.isOwnHost(value)).toBe(false)
     })
 
     it('should return true for www in front of a tenant label under the tenant www mark', () => {
@@ -5343,6 +5343,22 @@ describe('defineTable', () => {
         expect(match?.key).toBe(expected)
       })
     })
+
+    it.todo('should write a reserved value at the end of the path without the other slash', () => {
+      // `https://example.com/{+raw}?p={page}` under trailingSlash reads `/a/?p=1` as raw `a`, but
+      // the pretty main URL stays `https://example.com/a/?p=1` and reads as lenient. Expected
+      // `https://example.com/a?p=1`, as the strict main URL writes it.
+    })
+
+    it.todo('should not read a reserved value at the end of the path that no build writes', () => {
+      // `https://example.com/{+raw}#top` under trailingSlash reads `/a//#top` as raw `a/`, and
+      // `buildUrl` of `{ raw: 'a/' }` returns undefined, so the read builds nothing back.
+    })
+
+    it.todo('should write a main URL for a reserved value under the text case mark too', () => {
+      // `https://example.com/feed/{+raw}/` under textCase and trailingSlash reads `/FEED/a//` as
+      // raw `a/` with no main URL. Each mark alone gives `https://example.com/feed/a//`.
+    })
   })
 
   describe('with the text case mark', () => {
@@ -6325,6 +6341,22 @@ describe('defineTable', () => {
 
         expect(plainPages.readUrl(value, anyHostOptions)).toBeUndefined()
       })
+    })
+
+    it.todo('should read a run in front of a reserved value as lenient', () => {
+      // `http://example.com/{+raw}` under slashRun reads `//a` as raw `a` with isExactMatch true,
+      // and the pretty main URL stays `http://example.com//a`. Without the mark it reads raw `/a`.
+      // Expected: a lenient read whose main URL is `http://example.com/a`, as strict writes it.
+    })
+
+    it('should read a run on the trailing slash of a path with two values in a segment', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}/feed/' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/a-b/feed//'
+      const expected = 'https://example.com/a-b/feed/'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 
@@ -7579,6 +7611,32 @@ describe('defineTable', () => {
 
       expect(match?.values).toEqual({ host: 'www.alice.example.com' })
       expect(match?.isExactMatch).toBe(true)
+    })
+
+    it.todo('should build a value the value case mark lowercased into its own row', () => {
+      // `https://{user}.example.org/legacy/feed` beside `https://{host}/legacy/{a}` with valueCase
+      // `a`: `/legacy/FEED` on a tenant host reads as the page `feed`, whose build `/feed` the feed
+      // row reads instead.
+    })
+
+    it('should not read www in front of a tenant through a function entry', () => {
+      const isExampleCom = (host: string): boolean => host === 'example.com'
+      const table = defineTable([{ key: 'site', main: 'https://{host}/x' }], {
+        hosts: { exact: [isExampleCom], tenant: ['example.org'] },
+      })
+      const value = 'https://www.alice.example.org/x'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not take www in front of a tenant through a function entry as its own host', () => {
+      const isExampleCom = (host: string): boolean => host === 'example.com'
+      const table = defineTable([{ key: 'site', main: 'https://{host}/x' }], {
+        hosts: { exact: [isExampleCom], tenant: ['example.org'] },
+      })
+      const value = 'https://www.alice.example.org/x'
+
+      expect(table.isOwnHost(value)).toBe(false)
     })
   })
 
@@ -8863,6 +8921,17 @@ describe('defineTable', () => {
       const value = 'https://blog.example.com/about'
 
       expect(plain.isOwnHost(value)).toBe(true)
+    })
+
+    it('should write a main URL for a www URL where www can be a tenant', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
+        isWwwTenant: true,
+        lenient: { hostWww: true },
+      })
+      const value = 'https://www.example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 
