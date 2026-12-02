@@ -18,10 +18,12 @@ export type UrlLenient = {
   semicolonSeparator?: boolean | undefined
   // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
   pipeEscape?: boolean | undefined
-  // A host read with or without `www` in front, as `www.blog.example.com` for `blog.example.com`
-  // and `www.alice.example.com` for the tenant `alice`. Without it a host reads only as the row
-  // writes it. The main URL writes the row's host.
-  www?: boolean | undefined
+  // A host the row writes or `hosts` lists read with or without `www` in front, as
+  // `www.blog.example.com` for `blog.example.com`. The main URL writes the row's host.
+  hostWww?: boolean | undefined
+  // `www` in front of a tenant label read as that tenant, as `www.alice.example.com` for
+  // `alice.example.com`. The main URL writes the host without `www`.
+  tenantWww?: boolean | undefined
   // One or more slashes read for each slash the path writes, as `/a//b` for `/a/b`. Without it a
   // URL reads only the slashes the template writes. The main URL writes the template's slashes.
   slashRun?: boolean | undefined
