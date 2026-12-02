@@ -5189,6 +5189,22 @@ describe('defineTable', () => {
         expect(match?.key).toBe(expected)
       })
     })
+
+    it.todo('should write a reserved value at the end of the path without the other slash', () => {
+      // `https://example.com/{+raw}?p={page}` under trailingSlash reads `/a/?p=1` as raw `a`, but
+      // the pretty main URL stays `https://example.com/a/?p=1` and reads as lenient. Expected
+      // `https://example.com/a?p=1`, as the strict main URL writes it.
+    })
+
+    it.todo('should not read a reserved value at the end of the path that no build writes', () => {
+      // `https://example.com/{+raw}#top` under trailingSlash reads `/a//#top` as raw `a/`, and
+      // `buildUrl` of `{ raw: 'a/' }` returns undefined, so the read builds nothing back.
+    })
+
+    it.todo('should write a main URL for a reserved value under the text case mark too', () => {
+      // `https://example.com/feed/{+raw}/` under textCase and trailingSlash reads `/FEED/a//` as
+      // raw `a/` with no main URL. Each mark alone gives `https://example.com/feed/a//`.
+    })
   })
 
   describe('with the text case mark', () => {
@@ -6171,6 +6187,17 @@ describe('defineTable', () => {
 
         expect(plainPages.readUrl(value, anyHostOptions)).toBeUndefined()
       })
+    })
+
+    it.todo('should read a run in front of a reserved value as lenient', () => {
+      // `http://example.com/{+raw}` under slashRun reads `//a` as raw `a` with isExactMatch true,
+      // and the pretty main URL stays `http://example.com//a`. Without the mark it reads raw `/a`.
+      // Expected: a lenient read whose main URL is `http://example.com/a`, as strict writes it.
+    })
+
+    it.todo('should read a run on the trailing slash of a path with two values in a segment', () => {
+      // `https://example.com/{slug}-{id}/feed/` under slashRun reads no `/a-b/feed//`, while
+      // `https://example.com/{a}/feed/` reads `/c/feed//` as `{ a: 'c' }`.
     })
   })
 
@@ -7389,6 +7416,12 @@ describe('defineTable', () => {
 
       expect(match?.values).toEqual({ host: 'www.alice.example.com' })
       expect(match?.isExactMatch).toBe(true)
+    })
+
+    it.todo('should not read www in front of a tenant through a function entry', () => {
+      // `https://{host}/x` on exact `[(host) => host === 'example.com']` and tenant `example.org`,
+      // no marks: `https://www.alice.example.org/x` reads as exact host `www.alice.example.org`
+      // and isOwnHost is true. A string or a pattern entry reads nothing.
     })
   })
 
@@ -8673,6 +8706,21 @@ describe('defineTable', () => {
       const value = 'https://blog.example.com/about'
 
       expect(plain.isOwnHost(value)).toBe(true)
+    })
+
+    it.todo('should write the main URL of a www URL on the host an http row writes', () => {
+      // `http://example.com/x` under hostWww: getMainUrl of `http://www.example.com/x` returns
+      // `http://www.example.com/x`, which reads as lenient. Fix decided in ledger 2026-12-02-f9ec.
+    })
+
+    it.todo('should read a www host an exact entry takes only through the mark without www', () => {
+      // `https://{host}/x` on exact `example.com` under hostWww reads `https://www.example.com/x`
+      // as host `www.example.com`, and the main URL keeps www. Decided in ledger 2026-12-02-e958.
+    })
+
+    it.todo('should write a main URL for a www URL where www can be a tenant', () => {
+      // `https://example.com/feed` under hostWww with isWwwTenant and no tenant row: getMainUrl of
+      // `https://www.example.com/feed` returns undefined. Expected `https://example.com/feed`.
     })
   })
 
