@@ -217,8 +217,8 @@ export type UrlKeyMatch<Key extends string, Row> = {
   // lowercased, the other trailing slash, fixed text in another case, `;` or `&amp;` read as `&`,
   // or `%7C` as `|`.
   isLenientMatch: boolean
-  // The values a path or fragment wrote with a raw `+`, as the URL spells them, for `buildUrl`.
-  spellings?: UrlSpellings
+  // Each value as the URL spells it, for `buildUrl`, which keeps a raw `+` in a path or fragment.
+  rawValues?: UrlRawValues
 }
 
 // A row a check refusal hides from a read. The row takes `url` as `template` and its check refuses
@@ -242,16 +242,17 @@ export type UrlWriteOptions = {
   encoding?: UrlEncoding | undefined
 }
 
-// Values as a URL spells them, as `{ tag: 'Hyde+Park' }`, a list as its segments. Servers split on
-// whether a path `+` is a plus or a space, so a build keeps the URL's spelling of each.
-export type UrlSpellings = Record<string, string | Array<string> | undefined>
+// Values as the URL a read took spells them, as `{ tag: 'Hyde+Park' }` for `/tag/Hyde+Park`, a list
+// as its segments and a passed query as a map. Servers split on whether a path `+` is a plus or a
+// space, so a build given them keeps the URL's own `+`.
+export type UrlRawValues = Record<string, UrlValue | undefined>
 
 // How a URL is built. `select` narrows the key's rows by their fields, as to one format: it gets a
 // copy of each row, never the object given. A pretty build writes a value in a path or fragment
-// as `spellings` holds it, where that spelling decodes to the value given.
+// as `rawValues` holds it, where that raw value decodes to the value given.
 export type UrlBuildOptions<Row> = UrlWriteOptions & {
   select?: ((row: Row) => boolean) | undefined
-  spellings?: UrlSpellings | undefined
+  rawValues?: UrlRawValues | undefined
 }
 
 // A table's methods take only the keys of its rows, so where the rows spell their keys out, a key

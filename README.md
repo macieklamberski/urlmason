@@ -327,7 +327,7 @@ Values side by side can be split in many ways, and the limit keeps a crafted URL
 
 Builds come in two spellings, picked per call with `{ encoding }`:
 
-- **`pretty`, the default,** decodes an escape wherever the raw character reads the same, so `Ann Lee!` builds `/@Ann%20Lee!/feed` and `Hello%21` builds `Hello!`. A character that would change what a server reads stays escaped, so `c++` and `c%2B%2B` both build `c%2B%2B`, since a raw `+` can read as a space. A raw `+` a URL wrote in a path keeps its [spelling](#plus-signs).
+- **`pretty`, the default,** decodes an escape wherever the raw character reads the same, so `Ann Lee!` builds `/@Ann%20Lee!/feed` and `Hello%21` builds `Hello!`. A character that would change what a server reads stays escaped, so `c++` and `c%2B%2B` both build `c%2B%2B`, since a raw `+` can read as a space. A raw `+` a URL wrote in a path stays through [its raw value](#plus-signs).
 - **`strict`** writes a value as RFC 6570 does, encoding everything outside the unreserved characters, so the same value builds `/@Ann%20Lee%21/feed`.
 
 Fixed text the template writes follows the same rule as values, in every part, but a raw character in it stays as the template writes it, `+` included, so `?a+b=1` builds `?a+b=1`. A stray `%` builds `%25`.
@@ -360,22 +360,22 @@ A query is written in the order the template writes it, then every other pair in
 Servers split on a raw `+` in a path. Some read it as a space and some as a plus, so only the URL's own spelling says which. Pretty keeps a raw `+` and a `%2B` in a path or fragment value as the URL writes them:
 
 - `getMainUrl` keeps both, so `/tag/Hyde+Park` and `/tag/Hyde%2BPark` are two main URLs.
-- `readUrl` returns `spellings` for each path or fragment value written with a raw `+`, as `{ tag: 'Hyde+Park' }`, a list as its segments.
-- `buildUrl` takes `{ spellings }` and writes each value as its spelling does, where the spelling decodes to the value. A value changed after the read, as one lowercased, builds as if it had none.
+- `readUrl` returns `rawValues`, each value as the URL spells it, as `{ tag: 'Hyde+Park' }`, a list as its segments and a passed query as a map. A URL behind an open tail and a base read on any host have them too.
+- `buildUrl` takes `{ rawValues }` and writes a path or fragment value as its raw value does, where the raw value decodes to the value. A value changed after the read, as one lowercased, builds as if it had none.
 
 ```typescript
 const pages = defineTable([{ key: 'tag', main: 'https://example.com/tag/{tag}' }])
 const tagFeeds = defineTable([{ key: 'tag', main: 'https://example.com/tag/{tag}/feed' }])
 const match = pages.readUrl('https://example.com/tag/Hyde+Park')
 
-tagFeeds.buildUrl('tag', match?.values, { spellings: match?.spellings })
+tagFeeds.buildUrl('tag', match?.values, { rawValues: match?.rawValues })
 // 'https://example.com/tag/Hyde+Park/feed'
 
 tagFeeds.buildUrl('tag', match?.values)
 // 'https://example.com/tag/Hyde%2BPark/feed'
 ```
 
-The spellings are keyed by value name, so values from several reads can carry the spellings of each. A value built into a query writes a `+` as `%2B`, since a query reads a raw `+` as a space. Strict writes `%2B` everywhere, as RFC 6570 does.
+The raw values are keyed by value name, so values from several reads can carry the raw values of each. A value built into a query writes a `+` as `%2B`, since a query reads a raw `+` as a space. Strict writes `%2B` everywhere, as RFC 6570 does.
 
 ### Where it differs from RFC 6570
 
@@ -507,7 +507,7 @@ Returns the row a URL is and its values, or `undefined`. A value reads decoded, 
 - `isAliasMatch` says the URL matched an alias.
 - `isExactMatch` says the URL is written as the row writes it: in the same letter case, with the same trailing slash, each own parameter once and no mark needed.
 - `isLenientMatch` says a lenient mark was needed, as for `/Alice/feed/` lowercased to `alice` by the `valueCase` mark, and such a read is never exact.
-- `spellings` holds each path or fragment value written with a raw `+` as the URL spells it, for a build to [keep the spelling](#plus-signs).
+- `rawValues` holds each value as the URL spells it, for a build to [keep a raw `+`](#plus-signs).
 
 <details>
 <summary>When a read is exact</summary>
@@ -525,7 +525,7 @@ With `{ isAnyHost: true }`, a row whose host is one placeholder reads a URL on a
 
 ### `table.buildUrl(key, values, options?)`
 
-Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. A value that would move the URL to another path, scheme or host returns `undefined`. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ spellings }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
+Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. A value that would move the URL to another path, scheme or host returns `undefined`. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
 
 <details>
 <summary>Values a build refuses</summary>

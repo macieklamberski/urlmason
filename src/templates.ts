@@ -11,6 +11,7 @@ import {
   isObject,
   isPlainObject,
   isPresent,
+  isString,
   parseUrl,
   setKey,
   trimArray,
@@ -38,7 +39,7 @@ import {
   validateReservedPlacement,
   validateTemplateMatch,
 } from './rules.js'
-import type { UrlEncoding, UrlLenient, UrlMap, UrlSpellings, UrlValue, UrlValues } from './types.js'
+import type { UrlEncoding, UrlLenient, UrlMap, UrlRawValues, UrlValue, UrlValues } from './types.js'
 import {
   escapeValue,
   isQueryPart,
@@ -261,7 +262,7 @@ export type CompiledTemplate = {
   fill: (
     values: Record<string, UrlValue>,
     encoding?: UrlEncoding,
-    spellings?: UrlSpellings,
+    rawValues?: UrlRawValues,
   ) => string | undefined
   // The values of a fragment the template takes, given without its `#`, beside the values read
   // elsewhere in the URL: decoded, and as a match of the fragment as written for a URL read in its
@@ -1545,7 +1546,7 @@ export const compileTemplate = ({
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
     return part === 'query' ? spellQueryValue(value, 'query') : spellValue(value, part)
   }
-  const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty', spellings = {}) => {
+  const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty', rawValues = {}) => {
     const isStrict = encoding === 'strict'
     const encodeQueryItem: MapText = (value) => spellQueryValue(value, 'query', encoding)
     const encodeName: MapText = (value) => spellQueryValue(value, 'queryName', encoding)
@@ -1561,11 +1562,13 @@ export const compileTemplate = ({
     const fillPlaceholders = (text: string, part: TextPart): string => {
       return text.replace(placeholderRegex, (_placeholder, name: string) => {
         const value = values[name]
-        const spelling = spellings[toBareName(name)]
+        const rawValue = rawValues[toBareName(name)]
         const encodeItem = (item: string, index = 0): string => {
-          const itemSpelling = Array.isArray(spelling) ? spelling[index] : spelling
+          const rawItem = Array.isArray(rawValue) ? rawValue[index] : rawValue
+          // A passed query's map is never written in a path or a fragment.
+          const rawText = isString(rawItem) ? rawItem : undefined
 
-          return spellWrittenValue(item, part, encoding, itemSpelling)
+          return spellWrittenValue(item, part, encoding, rawText)
         }
 
         // A reserved value is written as RFC 6570 writes it, or as a parser writes it in the part.

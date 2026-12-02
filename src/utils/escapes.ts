@@ -265,15 +265,15 @@ export const spellWrittenValue = (
   value: string,
   part: SpelledPart,
   encoding: UrlEncoding = 'pretty',
-  spelling?: string,
+  rawValue?: string,
 ): string => {
   const isWritten =
     encoding === 'pretty' &&
-    spelling !== undefined &&
+    rawValue !== undefined &&
     !isQueryPart(part) &&
-    decodePercent(spelling) === value
+    decodePercent(rawValue) === value
 
-  return isWritten ? spellUrlValue(spelling, part) : spellValue(value, part, encoding)
+  return isWritten ? spellUrlValue(rawValue, part) : spellValue(value, part, encoding)
 }
 
 // A template's own text as its author spells it: a raw character kept, `/` and `+` included, but
