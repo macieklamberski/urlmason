@@ -430,7 +430,7 @@ const table = defineTable(rows, {
   // The spellings read beside the template's, each described below.
   lenient: {
     valueCase: ['user'],
-    fixedCase: true,
+    textCase: true,
     trailingSlash: true,
     semicolonSeparator: true,
     ampersandEntity: true,
@@ -457,7 +457,7 @@ const table = defineTable(rows, {
 Each lenient mark reads another spelling of a URL as its template's. A read that needed a mark is a lenient match and never an exact one, and `getMainUrl` writes the template's spelling, or for `valueCase` the value in lowercase:
 
 - `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text or one value. Without it, `/feed/` reads only where a template or an alias writes `/feed/`.
-- `fixedCase` reads the fixed text of the templates, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, `/Rss.aspx` reads only where a template or an alias writes `/Rss.aspx`, since a server can treat path letters as case-sensitive, and `format=RSS` beside an alias of a row that writes `format=rss` reads nothing either.
+- `textCase` reads the text of the templates outside placeholders, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, `/Rss.aspx` reads only where a template or an alias writes `/Rss.aspx`, since a server can treat path letters as case-sensitive, and `format=RSS` beside an alias of a row that writes `format=rss` reads nothing either. Its earlier name, `fixedCase`, still works.
 - `valueCase` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`, with an escaped letter or digit written as itself, as `abdc` for `AB%44C`.
 - `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.

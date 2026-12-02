@@ -4,8 +4,10 @@ export type UrlLenient = {
   // A table throws for one that shares a host label, path segment or query value with another.
   // Every marked value is lowercased, or none where a check refuses them in lowercase.
   valueCase?: Array<string> | undefined
-  // The fixed text of the templates, path, query names and fixed values, read in any letter case.
-  // The main URL writes it as the template does.
+  // The text of the templates outside placeholders, path, query names and fixed values, read in
+  // any letter case. The main URL writes it as the template does.
+  textCase?: boolean | undefined
+  /** @deprecated Use `textCase`. */
   fixedCase?: boolean | undefined
   // A URL with or without a trailing slash, where the template's path ends in fixed text or one
   // value. The main URL writes the slash the template does.

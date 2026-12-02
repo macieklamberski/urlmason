@@ -1189,7 +1189,7 @@ describe('defineTable', () => {
 
     it('should read a reserved value behind fixed text in another case under the fixed case mark', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/proxy/{+url}' }], {
-        lenient: { fixedCase: true },
+        lenient: { textCase: true },
       })
       const value = 'https://example.com/PROXY/https://example.org/feed'
       const expected: NonNullable<typeof match>['values'] = { url: 'https://example.org/feed' }
