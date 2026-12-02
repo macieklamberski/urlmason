@@ -22,8 +22,6 @@ export type UrlLenient = {
   // and `www.alice.example.com` for the tenant `alice`. Without it a host reads only as the row
   // writes it. The main URL writes the row's host.
   www?: boolean | undefined
-  /** @deprecated Use `www`. */
-  tenantWww?: boolean | undefined
   // One or more slashes read for each slash the path writes, as `/a//b` for `/a/b`. Without it a
   // URL reads only the slashes the template writes. The main URL writes the template's slashes.
   slashRun?: boolean | undefined

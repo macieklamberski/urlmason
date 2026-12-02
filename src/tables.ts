@@ -766,7 +766,7 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
 
 // Whether a table reads a host with or without `www` in front.
 const hasWwwMark = (options: UrlTableOptions): boolean => {
-  return options.lenient?.www === true || options.lenient?.tenantWww === true
+  return options.lenient?.www === true
 }
 
 // A URL whose host is `www` in front of a tenant label, as `www.alice.example.com`, read on the

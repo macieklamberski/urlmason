@@ -462,7 +462,7 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 - `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, which changes how [a strict build writes `|`](#reserved-values-and-lists-in-front-of-them).
-- `www` reads a host with or without `www` in front, on any host a row reads: one the row writes, apex or subdomain, one `hosts` lists, and a tenant, so `www.blog.example.com` reads on `blog.example.com` and `www.alice.example.com` as the tenant `alice`. The main URL writes the row's host. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant. Without it, a host reads only as the row writes it. Its earlier name, `tenantWww`, still works.
+- `www` reads a host with or without `www` in front, on any host a row reads: one the row writes, apex or subdomain, one `hosts` lists, and a tenant, so `www.blog.example.com` reads on `blog.example.com` and `www.alice.example.com` as the tenant `alice`. The main URL writes the row's host. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant. Without it, a host reads only as the row writes it.
 - `slashRun` reads one or more slashes for each slash a template writes in its path, at its start, between segments and between the items of a list, so `//feed/12` and `/feed//12` read as `/feed/{id}` and the main URL writes `/feed/12`. A template that writes `//` itself, as `https://example.net/{/tags*}`, reads `//news` as exact and `/news` and `///news` as lenient, and a `{+x}` keeps a run in its value as written. Without it, a URL reads only the slashes its template writes, so `example.com//feed` reads no `/feed`.
 
 <details>
@@ -519,7 +519,7 @@ Rewrites a URL to its row's main URL, and returns a main URL as itself, written 
 
 ### `table.isOwnHost(url)`
 
-Returns whether a URL is on a host the table reads, whatever its path: a host `hosts` lists or a row writes, with `www` in front where a read takes it. It answers as `readUrl`'s host check does, so the apex of a tenant domain is no host of the table unless `www` can be a tenant, and `www` in front of a tenant label is one only under `tenantWww`. A host of one placeholder, on a table with no `hosts`, a build-only row's host and a URL that doesn't parse all return `false`.
+Returns whether a URL is on a host the table reads, whatever its path: a host `hosts` lists or a row writes, with `www` in front where a read takes it. It answers as `readUrl`'s host check does, so the apex of a tenant domain is no host of the table unless `www` can be a tenant, and `www` in front of a tenant label is one only under the `www` mark. A host of one placeholder, on a table with no `hosts`, a build-only row's host and a URL that doesn't parse all return `false`.
 
 ### `table.forSite(url)`
 
