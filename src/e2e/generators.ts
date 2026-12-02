@@ -1,4 +1,3 @@
-import { make } from 'covertable'
 import fc from 'fast-check'
 import { decodePercent, isPresent, isString } from 'trousse'
 import { defineTable } from '../tables.js'
@@ -9,137 +8,43 @@ import type {
   UrlLenient,
   UrlMap,
   UrlRow,
-  UrlTable,
   UrlTableOptions,
   UrlValues,
 } from '../types.js'
-
-export type HostPart =
-  | { kind: 'fixed'; host: string }
-  | { kind: 'exact'; entry: 'string' | 'pattern' | 'function' }
-  | { kind: 'tenant' }
-  | { kind: 'subdomain' }
-
-export type PathPart =
-  | { kind: 'fixed'; text: string }
-  | { kind: 'value' }
-  | { kind: 'list' }
-  | { kind: 'reserved' }
-  | { kind: 'pair' }
-
-export type QueryPart = 'none' | 'fixed' | 'value' | 'flag' | 'flagValue' | 'names' | 'map'
-
-export type FragmentPart = 'none' | 'fixed' | 'value'
-
-export type RowSpec = {
-  key: string
-  scheme: 'https' | 'http'
-  host: HostPart
-  path: Array<PathPart>
-  isSlashEnded: boolean
-  query: QueryPart
-  fragment: FragmentPart
-  hasAlias: boolean
-}
-
-export type Configuration = {
-  textCase: boolean
-  valueCase: boolean
-  trailingSlash: boolean
-  semicolonSeparator: boolean
-  ampersandEntity: boolean
-  pipeEscape: boolean
-  hostWww: boolean
-  tenantWww: boolean
-  slashRun: boolean
-  isFallThrough: boolean
-  isQueryKept: boolean
-  isWwwTenant: boolean
-}
-
-export type PropertyRow = UrlRow & { id: string }
-
-export type PropertyTable = UrlTable<string, PropertyRow>
-
-export type TableCase = {
-  specs: Array<RowSpec>
-  configuration: Configuration
-  rows: Array<PropertyRow>
-  options: UrlTableOptions
-  table: PropertyTable
-  [fc.toStringMethod]?: () => string
-}
-
-export type BuildCase = TableCase & {
-  index: number
-  values: UrlValues
-}
-
-export type UrlCase = BuildCase & {
-  url: string
-}
-
-export const lenientMarks: Array<keyof Configuration> = [
-  'textCase',
-  'valueCase',
-  'trailingSlash',
-  'semicolonSeparator',
-  'ampersandEntity',
-  'pipeEscape',
-  'hostWww',
-  'tenantWww',
-  'slashRun',
-]
-
-export const flags: Array<keyof Configuration> = [
-  ...lenientMarks,
-  'isFallThrough',
-  'isQueryKept',
-  'isWwwTenant',
-]
-
-export const encodings: Array<UrlEncoding> = ['pretty', 'strict']
-
-// Raise for a longer run, as `PROPERTY_RUNS=500 bun test src/e2e`.
-// biome-ignore lint/style/noProcessEnv: The run count is the one setting of the property suite.
-export const numRuns = Number(process.env.PROPERTY_RUNS ?? 100)
-
-// A fixed seed, so a run and its failure replay the same on CI. `random` explores new cases.
-// biome-ignore lint/style/noProcessEnv: The seed is the other setting of the property suite.
-const givenSeed = process.env.PROPERTY_SEED ?? '20261202'
-const seed = givenSeed === 'random' ? undefined : Number(givenSeed)
-
-export const runOptions: fc.Parameters<unknown> = { numRuns, maxSkipsPerRun: 1000, seed }
-
-// The time a test of `numRuns` runs takes, for bun's per-test limit.
-export const timeout = Math.max(5000, numRuns * 100)
-
-// Every triple of option values appears in at least one configuration.
-export const configurations: Array<Configuration> = make(
-  Object.fromEntries(flags.map((flag) => [flag, [false, true]])),
-  { strength: 3 },
-).map((row) => {
-  return row as Configuration
-})
-
-export const tenantDomain = 'example.org'
-export const exactHost = 'example.com'
-export const subdomainHost = 'feeds.example.com'
-export const unrelatedHost = 'static.example.com'
-export const valueCaseNames = ['a', 'user']
-
-export const fixedHosts = ['example.com', 'blog.example.com']
-const fixedSegments = ['feed', 'posts', 'rss.xml']
-const valueNames = ['a', 'b', 'c']
-const mapNames = ['utm', 'ref', 'lang']
-const keys = ['feed', 'page', 'post']
-
-const exactHostRegex = /^example\.com$/
-const placeholderRegex = /\{[?/+#]?([^}*]+)\*?\}/g
-const reservedEndRegex = /\{\+raw\}\/?(?:$|[?#]|\{\?)/
-const queryRegex = /\?[^#]*/
-const originPathRegex = /^([a-z]+:\/\/[^/?#]*)([^?#]*)/
-const httpsRegex = /^https:/
+import {
+  configurations,
+  encodings,
+  exactHost,
+  exactHostRegex,
+  fixedHosts,
+  fixedSegments,
+  flags,
+  httpsRegex,
+  keys,
+  lenientMarks,
+  mapNames,
+  originPathRegex,
+  placeholderRegex,
+  queryRegex,
+  reservedEndRegex,
+  subdomainHost,
+  tenantDomain,
+  valueCaseNames,
+  valueNames,
+} from './constants.js'
+import type {
+  BuildCase,
+  Configuration,
+  FragmentPart,
+  HostPart,
+  PathPart,
+  PropertyRow,
+  PropertyTable,
+  QueryPart,
+  RowSpec,
+  TableCase,
+  UrlCase,
+} from './types.js'
 
 // Characters a value may hold: unreserved, reserved, `+`, space, `%` and text outside ASCII.
 const valueCharacters = [...'aZ09-._~', ...'+ %', ...'/?#&=|:@!', ...'é日😀']
@@ -158,6 +63,7 @@ const hostPart: fc.Arbitrary<HostPart> = fc.oneof(
     kind: fc.constant('exact' as const),
     entry: fc.constantFrom('string' as const, 'pattern' as const, 'function' as const),
   }),
+
   fc.constant({ kind: 'tenant' as const }),
   fc.constant({ kind: 'subdomain' as const }),
 )
@@ -552,6 +458,7 @@ export const urlCase = (
           encoding,
         })
       })
+
       const respelled = urls.flatMap((url) => {
         return [
           url,
@@ -577,6 +484,11 @@ export const describeConfiguration = (configuration: Configuration): string => {
 
   return marks.length > 0 ? marks.join(', ') : 'no options'
 }
+
+// Each configuration with the names of the options it turns on, for `describe.each`.
+export const namedConfigurations = configurations.map((configuration) => {
+  return { name: describeConfiguration(configuration), configuration }
+})
 
 export const getRow = (buildCase: BuildCase): PropertyRow => {
   return buildCase.rows[buildCase.index] as PropertyRow
