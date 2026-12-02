@@ -88,7 +88,6 @@ import {
   toLowerCaseValue,
   toSpacedText,
 } from './utils/escapes.js'
-import { isApexHost } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   appendValue,
@@ -765,6 +764,11 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
   }
 }
 
+// Whether a table reads a host with or without `www` in front.
+const hasWwwMark = (options: UrlTableOptions): boolean => {
+  return options.lenient?.www === true
+}
+
 // A URL whose host is `www` in front of a tenant label, as `www.alice.example.com`, read on the
 // tenant's host `alice.example.com` under the tenant `www` mark. A tenant domain's certificate
 // covers one label, so only the host without `www` serves the tenant, and the main URL writes it.
@@ -774,9 +778,7 @@ const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl =
   const bareHost = isWwwFirst ? tableUrl.hostname.slice('www.'.length) : tableUrl.hostname
   const parentDomain = bareHost.slice(bareHost.indexOf('.') + 1)
   const isTenantWww =
-    options.lenient?.tenantWww === true &&
-    isWwwFirst &&
-    isListedIn(parentDomain, options.hosts?.tenant)
+    hasWwwMark(options) && isWwwFirst && isListedIn(parentDomain, options.hosts?.tenant)
   const url = isTenantWww ? parseUrl(tableUrl.url.href) : undefined
 
   if (!url) {
@@ -795,7 +797,7 @@ const isListedHost = (host: string, options: UrlTableOptions): boolean => {
   const bareHost = stripWww(host)
   const tenantHosts = options.isWwwTenant ? [host, bareHost] : [bareHost]
   const parentDomains = tenantHosts.map((form) => form.slice(form.indexOf('.') + 1))
-  const isWwwDropped = !options.isFallThrough || isApexHost(bareHost)
+  const isWwwDropped = hasWwwMark(options)
 
   return (
     isListedIn(host, options.hosts?.exact) ||
@@ -927,19 +929,8 @@ const compileRowTemplate = ({
     const normalize = (value: string): string => {
       return isWwwOptional ? stripWww(value) : value
     }
-    // In a page table `www` is read in front of an apex host, and in front of a subdomain host
-    // only where `hosts` lists it, since a subdomain serves no `www` of its own.
-    const toPageHostSource = (value: string): string => {
-      const bare = stripWww(value)
-
-      return isApexHost(bare) ? `${wwwSource}${escapeRegex(bare)}` : escapeRegex(value)
-    }
     const hostSources = [
       ...hosts.map((value) => {
-        if (options.isFallThrough && isString(value)) {
-          return toPageHostSource(value)
-        }
-
         return `${wwwSource}${toEntrySource(isString(value) ? normalize(value) : value)}`
       }),
       ...(tenantDomains.length > 0 ? [`${tenantSource}\\.${domainSource}`] : []),
@@ -950,9 +941,7 @@ const compileRowTemplate = ({
       }),
     ]
     const isFixedHost = !host.startsWith('{')
-    const bareHost = stripWww(host)
-    const isPageFixedHost = Boolean(options.isFallThrough) && !host.includes('{')
-    const fixedPrefixSource = isFixedHost && !isPageFixedHost ? wwwSource : ''
+    const fixedPrefixSource = isFixedHost ? wwwSource : ''
     const hostCaptures: Record<string, string> = {}
 
     if (jobs.hostName !== undefined) {
@@ -980,14 +969,6 @@ const compileRowTemplate = ({
     })
     const hostGuard = hasSharedLabel ? toLengthGuard(sharedPartMaxLength, '/') : ''
     const prefixSource = `${hostGuard}${fixedPrefixSource}`
-
-    if (isPageFixedHost && !isAnyHost) {
-      const listedForms = [bareHost, `www.${bareHost}`].filter((form) => hosts.includes(form))
-      const forms = [...new Set([host, ...listedForms])]
-      const sources = isApexHost(bareHost) ? [toPageHostSource(bareHost)] : forms.map(escapeRegex)
-
-      return new RegExp(`^(?:${sources.join('|')})${pathPattern}$`, flags)
-    }
 
     // A host entry pattern can take a slash, and a host ends at the first one. The host ends at one
     // place, so a lookahead the path starts with runs once.
@@ -1113,7 +1094,7 @@ const compileRowTemplate = ({
   // The host as given and with an optional `www`, compiled on the first host asked about.
   let hostRegexes: Array<RegExp> | undefined
   const takesHost: RowTemplate['takesHost'] = (hostname) => {
-    hostRegexes ??= [false, true].map((isWwwOptional) => {
+    hostRegexes ??= [false, hasWwwMark(options)].map((isWwwOptional) => {
       return toHostPathRegex({ isWwwOptional, pathPattern: '', flags: 'i' })
     })
 
@@ -1121,12 +1102,10 @@ const compileRowTemplate = ({
       return false
     }
 
-    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
-    // so the host is checked as `readMatch` checks it.
-    const isPageWww = Boolean(options.isFallThrough) && hostname.startsWith('www.')
+    // A tested entry matched any domain, so the host is checked as `readMatch` checks it.
     const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
 
-    if (!(hasHostCheck || isPageWww) || !isHostRead) {
+    if (!hasHostCheck || !isHostRead) {
       return true
     }
 
@@ -1298,13 +1277,10 @@ const compileRowTemplate = ({
       }
     }
 
-    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
-    // so the host read is checked by `isListedHost`.
-    const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
-
+    // A tested entry matched any domain, so the host read is checked by `isListedHost`.
     const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
 
-    if (isHostChecked && (hasHostCheck || isPageWww) && isHostRead) {
+    if (isHostChecked && hasHostCheck && isHostRead) {
       const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
       const isListed = isString(parentValue)
         ? isListedIn(parentValue, options.hosts?.tenant)
@@ -2401,7 +2377,12 @@ const createTable = <const Row extends UrlRow>({
           tableUrl,
           isWwwOptional,
           isMarkNeeded:
-            isPipeRead || read.isCaseBlind || !spelledRead || isSelectorCaseFree || isCaseDrift,
+            (isWwwOptional && !template.asGivenRegex.test(tableUrl.hostPath)) ||
+            isPipeRead ||
+            read.isCaseBlind ||
+            !spelledRead ||
+            isSelectorCaseFree ||
+            isCaseDrift,
         }
 
         if (spelledRead) {
@@ -2473,6 +2454,15 @@ const createTable = <const Row extends UrlRow>({
     origin?: ReadOrigin,
     isPassedOn?: boolean,
   ): TakenTemplate | undefined => {
+    // Without the `www` mark a host reads only as a row writes it.
+    if (!hasWwwMark(options)) {
+      if (!asGivenRegex.test(tableUrl.hostPath)) {
+        return
+      }
+
+      return findTemplate(tableUrl, false, origin, isPassedOn)
+    }
+
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
       options.isWwwTenant && asGivenRegex.test(tableUrl.hostPath)
