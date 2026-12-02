@@ -4945,6 +4945,70 @@ describe('defineTable', () => {
       expect(nameFlags.readUrl(value)).toBeUndefined()
     })
 
+    it('should return no main URL for a flag whose fixed name is escaped', () => {
+      const value = 'https://example.com/spip.php?%61rticle12'
+
+      expect(nameFlags.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should write the main URL of a flag in the spelling a build writes', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/n?x%21y{id}' }])
+      const value = 'https://example.com/n?x!y5'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should write the main URL of a flag in the template spelling as a build writes it', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/n?x%21y{id}' }])
+      const value = 'https://example.com/n?x%21y5'
+      const expected = 'https://example.com/n?x!y5'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return no main URL for a flag whose value is escaped', () => {
+      const value = 'https://example.com/spip.php?article%312'
+
+      expect(nameFlags.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should read a flag whose value is escaped as not exact', () => {
+      const value = 'https://example.com/spip.php?article%312'
+      const match = nameFlags.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should read a flag a build writes with an escaped value as exact', () => {
+      const table = defineTable([{ key: 'forum', main: 'https://example.com/f.php?{id}-{title}' }])
+      const url = table.buildUrl('forum', { id: '12', title: 'café au lait' })
+      const match = table.readUrl(url ?? '')
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should write a flag a build writes with an escaped value as its own main URL', () => {
+      const table = defineTable([{ key: 'forum', main: 'https://example.com/f.php?{id}-{title}' }])
+      const url = table.buildUrl('forum', { id: '12', title: 'café au lait' })
+
+      expect(table.getMainUrl(url ?? '')).toBe(url)
+    })
+
+    it('should write a flag a strict build escapes in the spelling a pretty build writes', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/n?article{num}' }])
+      const value = 'https://example.com/n?article%3Aa'
+      const expected = 'https://example.com/n?article:a'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read a flag whose fixed name is escaped as not exact', () => {
+      const value = 'https://example.com/spip.php?%61rticle12'
+      const match = nameFlags.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
     it('should read a flag given twice under one value as not exact', () => {
       const value = 'https://example.com/spip.php?article12&%61rticle12'
       const match = nameFlags.readUrl(value)
