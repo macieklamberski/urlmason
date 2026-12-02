@@ -6449,6 +6449,23 @@ describe('defineTable', () => {
       expect(values).toEqual(expected)
     })
 
+    it('should read a run by a more specific alias before its main reads it as written', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'raw',
+            main: 'http://example.com/{+raw}',
+            aliases: ['http://example.com/legacy/{+raw}'],
+          },
+        ],
+        { lenient: { slashRun: true } },
+      )
+      const value = 'http://example.com//legacy/x'
+      const expected = 'http://example.com/x'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write a reserved value that keeps a run as its own main URL', () => {
       const table = defineTable([{ key: 'raw', main: 'http://example.com/{+raw}' }], {
         lenient: { slashRun: true },

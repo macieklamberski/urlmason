@@ -496,6 +496,8 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 
 Under `trailingSlash` and `slashRun` together, a run of slashes at the end of a path reads as the template's trailing slash or none, so `/feed//` reads as `/feed` and `getMainUrl` writes `/feed`. Under `trailingSlash`, a row reads the other slash in its turn, so `/feed/rss/` reads `/feed/rss` before a later `/feed{/path*}` does. Only a template of its shape that writes the URL's slash goes ahead of it, as `/p{id}/` does for `/p1/` behind `/p{id}`.
 
+Every mark lets a template read a URL in its turn, so a more specific template that reads it under the mark goes ahead of a less specific one that reads it as written, an alias of the same row included. Under `slashRun`, an alias `/legacy/{+raw}` reads `//legacy/x` as `x`, the way it reads `/legacy/x`, before its main `/{+raw}` can read it as `/legacy/x`.
+
 A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`.
 
 </details>
