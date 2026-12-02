@@ -169,6 +169,12 @@ describe('with respelled URLs', () => {
 
         fc.pre(match !== undefined)
 
+        // A `{+x}` at the end of a template takes the rest of the URL as written, query included:
+        // README, "Reserved values".
+        const templates = [match.row.main, ...(match.row.aliases ?? [])]
+
+        fc.pre(!templates.some((template) => template.endsWith('{+raw}')))
+
         const reorderedMatch = urlCase.table.readUrl(reordered)
 
         expect(reorderedMatch?.key).toBe(match.key)
