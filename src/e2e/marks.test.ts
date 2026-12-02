@@ -47,9 +47,13 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
 
         const markedMatch = markedCase.table.readUrl(urlCase.url)
 
-        // A row the mark lets read the URL takes it in its turn, as "a row reads the other slash
-        // in its turn" under `trailingSlash`: README, "How lenient marks combine".
-        if (markedMatch?.row.id !== match.row.id && markedMatch?.isLenientMatch) {
+        // A template the mark lets read the URL takes it in its turn, an alias of the same row
+        // included: README, "Every mark lets a template read a URL in its turn". A generated row
+        // has at most one alias, so the row and the alias flag name the template.
+        const isOtherTemplate =
+          markedMatch?.row.id !== match.row.id || markedMatch?.isAliasMatch !== match.isAliasMatch
+
+        if (isOtherTemplate && markedMatch?.isLenientMatch) {
           return
         }
 
