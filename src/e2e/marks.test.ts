@@ -19,7 +19,7 @@ import {
   toTableCase,
   urlCase,
   withFlags,
-} from './arbitraries.js'
+} from './generators.js'
 
 // `valueCase` lowercases a value a read without it keeps as written: README, "`valueCase` lists
 // the values read in any letter case, which the main URL writes in lowercase".

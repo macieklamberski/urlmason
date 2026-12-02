@@ -9,7 +9,7 @@ import {
   tryDefineTable,
   unrelatedHost,
   urlCase,
-} from './arbitraries.js'
+} from './generators.js'
 
 const unrelatedRow: PropertyRow = {
   id: 'unrelated',

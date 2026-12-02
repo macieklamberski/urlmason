@@ -9,7 +9,7 @@ import {
   selectRow,
   timeout,
   urlCase,
-} from './arbitraries.js'
+} from './generators.js'
 
 const unreservedRegex = /^[\w.~-]$/
 const originRegex = /^[^/]+\/\/[^/?#]+/

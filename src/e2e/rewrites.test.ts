@@ -8,7 +8,7 @@ import {
   runOptions,
   timeout,
   urlCase,
-} from './arbitraries.js'
+} from './generators.js'
 
 describe.each(
   configurations.map((configuration) => [describeConfiguration(configuration), configuration]),
