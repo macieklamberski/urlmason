@@ -13,6 +13,7 @@ export type {
   UrlReadOptions,
   UrlRow,
   UrlRowCheck,
+  UrlSpellings,
   UrlTable,
   UrlTableOptions,
   UrlValue,

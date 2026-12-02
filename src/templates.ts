@@ -38,7 +38,7 @@ import {
   validateReservedPlacement,
   validateTemplateMatch,
 } from './rules.js'
-import type { UrlEncoding, UrlLenient, UrlMap, UrlValue, UrlValues } from './types.js'
+import type { UrlEncoding, UrlLenient, UrlMap, UrlSpellings, UrlValue, UrlValues } from './types.js'
 import {
   escapeValue,
   isQueryPart,
@@ -48,6 +48,7 @@ import {
   spellText,
   spellUrlValue,
   spellValue,
+  spellWrittenValue,
 } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
 import { hasDotSegment, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
@@ -257,7 +258,11 @@ export type CompiledTemplate = {
   // The value of each placeholder, or undefined where one has none.
   getValues: (params: UrlValues) => Record<string, UrlValue> | undefined
   // The URL the values of `getValues` write, or undefined where it is no URL.
-  fill: (values: Record<string, UrlValue>, encoding?: UrlEncoding) => string | undefined
+  fill: (
+    values: Record<string, UrlValue>,
+    encoding?: UrlEncoding,
+    spellings?: UrlSpellings,
+  ) => string | undefined
   // The values of a fragment the template takes, given without its `#`, beside the values read
   // elsewhere in the URL: decoded, and as a match of the fragment as written for a URL read in its
   // own spelling.
@@ -1540,7 +1545,7 @@ export const compileTemplate = ({
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
     return part === 'query' ? spellQueryValue(value, 'query') : spellValue(value, part)
   }
-  const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty') => {
+  const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty', spellings = {}) => {
     const isStrict = encoding === 'strict'
     const encodeQueryItem: MapText = (value) => spellQueryValue(value, 'query', encoding)
     const encodeName: MapText = (value) => spellQueryValue(value, 'queryName', encoding)
@@ -1554,12 +1559,14 @@ export const compileTemplate = ({
       return mapTemplate(text, (name) => encodeSlot(values[name], encodeItem), encodeFixedText)
     }
     const fillPlaceholders = (text: string, part: TextPart): string => {
-      const encodeItem = (item: string): string => {
-        return spellValue(item, part, encoding)
-      }
-
       return text.replace(placeholderRegex, (_placeholder, name: string) => {
         const value = values[name]
+        const spelling = spellings[toBareName(name)]
+        const encodeItem = (item: string, index = 0): string => {
+          const itemSpelling = Array.isArray(spelling) ? spelling[index] : spelling
+
+          return spellWrittenValue(item, part, encoding, itemSpelling)
+        }
 
         // A reserved value is written as RFC 6570 writes it, or as a parser writes it in the part.
         // One with a `?` or a `#` in front of more of the path would move that path into a query.
@@ -1588,7 +1595,9 @@ export const compileTemplate = ({
           return `/${segments.join('/')}`
         }
 
-        return value.length > 0 ? `/${coerceArray(value).map(encodeItem).join('/')}` : ''
+        const items = coerceArray(value).map((item, index) => encodeItem(item, index))
+
+        return value.length > 0 ? `/${items.join('/')}` : ''
       })
     }
     const pairs: Array<QueryPair> = []

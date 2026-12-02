@@ -6514,6 +6514,137 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a plus spelled as the URL writes it', () => {
+    const pages = defineTable([
+      { key: 'tag', main: 'https://example.com/tag/{tag}' },
+      { key: 'labels', main: 'https://example.com/labels{/labels*}' },
+      { key: 'search', main: 'https://example.com/search?q={tag}' },
+      { key: 'section', main: 'https://example.com/app#{tag}' },
+    ])
+    const feeds = defineTable([
+      { key: 'tag', main: 'https://example.com/tag/{tag}/feed' },
+      { key: 'labels', main: 'https://example.com/feeds{/labels*}.xml' },
+      { key: 'search', main: 'https://example.com/feed?q={tag}' },
+      { key: 'section', main: 'https://example.com/feed#{tag}' },
+    ])
+
+    it('should read the spelling of a raw plus in a path value', () => {
+      const value = 'https://example.com/tag/Hyde+Park'
+      const expected = { tag: 'Hyde+Park' }
+
+      const spellings = pages.readUrl(value)?.spellings
+
+      expect(spellings).toEqual(expected)
+    })
+
+    it('should read the spelling of a list segment by segment', () => {
+      const value = 'https://example.com/labels/c++/Hyde%2BPark'
+      const expected = { labels: ['c++', 'Hyde%2BPark'] }
+
+      const spellings = pages.readUrl(value)?.spellings
+
+      expect(spellings).toEqual(expected)
+    })
+
+    it('should read the spelling of a raw plus in a fragment value', () => {
+      const value = 'https://example.com/app#Hyde+Park'
+      const expected = { tag: 'Hyde+Park' }
+
+      const spellings = pages.readUrl(value)?.spellings
+
+      expect(spellings).toEqual(expected)
+    })
+
+    it('should read no spelling for an escaped plus in a path value', () => {
+      const value = 'https://example.com/tag/Hyde%2BPark'
+
+      const spellings = pages.readUrl(value)?.spellings
+
+      expect(spellings).toBeUndefined()
+    })
+
+    it('should read no spelling for a plus in a query value', () => {
+      const value = 'https://example.com/search?q=Hyde+Park'
+
+      const spellings = pages.readUrl(value)?.spellings
+
+      expect(spellings).toBeUndefined()
+    })
+
+    it('should build a raw plus in a path value from its spelling', () => {
+      const value = { tag: 'Hyde+Park' }
+      const spellings = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/Hyde+Park/feed'
+
+      expect(feeds.buildUrl('tag', value, { spellings })).toBe(expected)
+    })
+
+    it('should build each plus of a value as its spelling writes it', () => {
+      const value = { tag: 'a+b+c' }
+      const spellings = { tag: 'a+b%2Bc' }
+      const expected = 'https://example.com/tag/a+b%2Bc/feed'
+
+      expect(feeds.buildUrl('tag', value, { spellings })).toBe(expected)
+    })
+
+    it('should build a list segment by segment from its spelling', () => {
+      const value = { labels: ['c++', 'a+b'] }
+      const spellings = { labels: ['c++', 'a%2Bb'] }
+      const expected = 'https://example.com/feeds/c++/a%2Bb.xml'
+
+      expect(feeds.buildUrl('labels', value, { spellings })).toBe(expected)
+    })
+
+    it('should build a raw plus in a fragment value from its spelling', () => {
+      const value = { tag: 'Hyde+Park' }
+      const spellings = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/feed#Hyde+Park'
+
+      expect(feeds.buildUrl('section', value, { spellings })).toBe(expected)
+    })
+
+    it('should escape a plus in a path value without a spelling', () => {
+      const value = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/Hyde%2BPark/feed'
+
+      expect(feeds.buildUrl('tag', value)).toBe(expected)
+    })
+
+    it('should escape a plus in a path value whose spelling decodes to another value', () => {
+      const value = { tag: 'hyde+park' }
+      const spellings = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/hyde%2Bpark/feed'
+
+      expect(feeds.buildUrl('tag', value, { spellings })).toBe(expected)
+    })
+
+    it('should escape a plus moved from a path into a query', () => {
+      const value = { tag: 'Hyde+Park' }
+      const spellings = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/feed?q=Hyde%2BPark'
+
+      expect(feeds.buildUrl('search', value, { spellings })).toBe(expected)
+    })
+
+    it('should escape a plus in a path value in a strict build', () => {
+      const value = { tag: 'Hyde+Park' }
+      const spellings = { tag: 'Hyde+Park' }
+      const expected = 'https://example.com/tag/Hyde%2BPark/feed'
+
+      expect(feeds.buildUrl('tag', value, { spellings, encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should build the main URL of a path read with a raw plus', () => {
+      const value = 'https://example.com/tag/Hyde+Park'
+      const match = pages.readUrl(value)
+      const expected = 'https://example.com/tag/Hyde+Park/feed'
+
+      const built = feeds.buildUrl('tag', match?.values, { spellings: match?.spellings })
+
+      expect(built).toBe(expected)
+    })
+  })
+
   describe('with escapes in a value of a main URL', () => {
     const notes = defineTable([
       { key: 'note', main: 'https://example.com/notes/{title}' },
@@ -6544,11 +6675,17 @@ describe('defineTable', () => {
       expect(notes.getMainUrl(value)).toBe(expected)
     })
 
-    it('should escape a raw plus in a path value', () => {
+    it('should keep a raw plus in a path value as written', () => {
+      const value = 'https://example.com/notes/c++'
+
+      expect(notes.getMainUrl(value)).toBe(value)
+    })
+
+    it('should escape a raw plus in a path value in strict encoding', () => {
       const value = 'https://example.com/notes/c++'
       const expected = 'https://example.com/notes/c%2B%2B'
 
-      expect(notes.getMainUrl(value)).toBe(expected)
+      expect(notes.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
     })
 
     it('should write a plus in a query value as the space it reads as', () => {
@@ -8142,9 +8279,9 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should escape a plus sign of a value behind escaped fixed text of a path', () => {
+    it('should keep a plus sign of a value behind escaped fixed text of a path', () => {
       const value = 'https://example.com/thread%3A12/c++'
-      const expected = 'https://example.com/thread:12/c%2B%2B'
+      const expected = 'https://example.com/thread:12/c++'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })

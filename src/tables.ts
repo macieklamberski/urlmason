@@ -63,6 +63,7 @@ import type {
   UrlMatch,
   UrlReadOptions,
   UrlRow,
+  UrlSpellings,
   UrlTable,
   UrlTableOptions,
   UrlValue,
@@ -178,6 +179,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
     // Whether a value of the URL holds an escape a pretty main URL writes raw, as `Hello%21`.
     hasPrettierValue: (rawParams: RawParams) => boolean
+    // The values a path or fragment wrote with a raw `+`, as written, a list by segment.
+    toSpellings: (rawParams: RawParams) => UrlSpellings | undefined
     // Whether a fixed name of the URL is spelled otherwise than a pretty build writes it, as the
     // template's own `a%41b` for `aAb`.
     hasOtherName: (pairs: Array<QueryPair>) => boolean
@@ -207,7 +210,12 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     // Every value the template writes, the names a check or a value case mark may give.
     checkNames: Array<string>
     // A page's origin fills the slots that hold the scheme, the host and the tenant domain.
-    getUrl: (params?: UrlValues, encoding?: UrlEncoding, site?: SiteOrigin) => BuiltUrl
+    getUrl: (
+      params?: UrlValues,
+      encoding?: UrlEncoding,
+      site?: SiteOrigin,
+      spellings?: UrlSpellings,
+    ) => BuiltUrl
     // The template's URL for the values, neither checked nor read back.
     fillUrl: (params: UrlValues) => string | undefined
   }
@@ -232,6 +240,9 @@ type HostHint = {
 type CheckFunction<Rest extends Array<unknown> = []> = (value: string, ...rest: Rest) => boolean
 
 type RowCheckFunction = CheckFunction<[params: Record<string, string | undefined>]>
+
+// The parts where servers read a raw `+` as a plus or as a space, so a build keeps its spelling.
+const plusParts: Array<TemplatePart> = ['path', 'fragment']
 
 // A value as the URL spells it, with the part of the URL it was read from.
 type RawParams = Record<string, { value: string; part: TemplatePart }>
@@ -1623,6 +1634,19 @@ const compileRowTemplate = ({
       return pair !== undefined && toUpperCaseEscapes(pair.rawName) !== param.writtenName
     })
   }
+  const toSpellings: RowTemplate['toSpellings'] = (rawParams) => {
+    const entries = Object.entries(rawParams).filter(([name, { value, part }]) => {
+      return plusParts.includes(part) && !everyReservedName.includes(name) && value.includes('+')
+    })
+
+    if (entries.length === 0) {
+      return
+    }
+
+    return Object.fromEntries(
+      entries.map(([name, { value }]) => [name, listNames.has(name) ? value.split('/') : value]),
+    )
+  }
   const hasPrettierValue: RowTemplate['hasPrettierValue'] = (rawParams) => {
     return Object.entries(rawParams).some(([name, rawParam]) => {
       return toMainSpelling(name, rawParam) !== rawParam.value
@@ -1761,7 +1785,7 @@ const compileRowTemplate = ({
 
   // A template whose placeholders the values do not all fill builds no URL. One it builds reads
   // back the values it was built from, and the checks see them as the URL writes them.
-  const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site) => {
+  const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site, spellings) => {
     const ownParams = givenParams ?? {}
     // An undefined value the caller passes leaves the one of the page in place.
     const callerParams = trimObject(ownParams) ?? {}
@@ -1787,9 +1811,9 @@ const compileRowTemplate = ({
       setKey(values, name, lowercaseValues[toBareName(name)])
     }
 
-    const url = builtCompiled.fill(values, encoding)
+    const url = builtCompiled.fill(values, encoding, spellings)
     // A base is read apart from the rest of the URL, as a read under a base takes it.
-    const ownUrl = hasBase ? compiled.fill(values, encoding) : url
+    const ownUrl = hasBase ? compiled.fill(values, encoding, spellings) : url
     const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
     const tableUrl = parsedUrl && toTableUrl(parsedUrl)
     const base = hasBase ? { base: values['base*'] } : undefined
@@ -1882,6 +1906,7 @@ const compileRowTemplate = ({
     pipeNames,
     getRawUrl,
     hasPrettierValue,
+    toSpellings,
     hasOtherName,
     spellUrlPair: compiled.spellUrlPair,
     getHttpsOrigin,
@@ -2050,7 +2075,7 @@ const createTable = <const Row extends UrlRow>({
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
       const builds = templates.map((candidate) => {
-        return candidate.getUrl(params, buildOptions?.encoding, site)
+        return candidate.getUrl(params, buildOptions?.encoding, site, buildOptions?.spellings)
       })
 
       if (builds.some((build) => build.refusal === 'table')) {
@@ -2706,6 +2731,7 @@ const createTable = <const Row extends UrlRow>({
         isAliasMatch: match.isAliasMatch || !match.row.isMainRead,
         isExactMatch: false,
         isLenientMatch: match.isLenientMatch || isRunInBase,
+        spellings: match.spellings,
       })
     }
 
@@ -2786,6 +2812,8 @@ const createTable = <const Row extends UrlRow>({
     const isSchemeRewritten =
       found.template.isHttpsWritten && found.tableUrl.url.protocol === 'http:'
 
+    const spellings = rawRead && found.template.toSpellings(rawRead.params)
+
     return toMatch({
       key: row.key,
       values,
@@ -2794,6 +2822,7 @@ const createTable = <const Row extends UrlRow>({
       isExactMatch:
         rawRead !== undefined && !rawRead.isLoose && !isLenientMatch && !isSchemeRewritten,
       isLenientMatch,
+      spellings,
     })
   }
 
