@@ -1,6 +1,6 @@
 import { make } from 'covertable'
 import fc from 'fast-check'
-import { decodePercent, isPresent, isString, parseUrl } from 'trousse'
+import { decodePercent, isPresent, isString } from 'trousse'
 import { defineTable } from '../tables.js'
 import type {
   UrlBuildOptions,
@@ -8,7 +8,6 @@ import type {
   UrlHosts,
   UrlLenient,
   UrlMap,
-  UrlMatch,
   UrlRow,
   UrlTable,
   UrlTableOptions,
@@ -101,7 +100,7 @@ export const flags: Array<keyof Configuration> = [
 
 export const encodings: Array<UrlEncoding> = ['pretty', 'strict']
 
-// Raise for a longer run, as `PROPERTY_RUNS=500 bun test src/properties`.
+// Raise for a longer run, as `PROPERTY_RUNS=500 bun test src/e2e`.
 // biome-ignore lint/style/noProcessEnv: The run count is the one setting of the property suite.
 export const numRuns = Number(process.env.PROPERTY_RUNS ?? 100)
 
@@ -139,6 +138,7 @@ const exactHostRegex = /^example\.com$/
 const placeholderRegex = /\{[?/+#]?([^}*]+)\*?\}/g
 const reservedEndRegex = /\{\+raw\}\/?(?:$|[?#]|\{\?)/
 const queryRegex = /\?[^#]*/
+const originPathRegex = /^([a-z]+:\/\/[^/?#]*)([^?#]*)/
 const httpsRegex = /^https:/
 
 // Characters a value may hold: unreserved, reserved, `+`, space, `%` and text outside ASCII.
@@ -377,13 +377,6 @@ export const configuration: fc.Arbitrary<Configuration> = fc.record(
 
 export const specs: fc.Arbitrary<Array<RowSpec>> = fc.array(rowSpec, { minLength: 1, maxLength: 3 })
 
-// A counterexample as the rows, options, values and URL that reproduce it.
-const printCase = function (this: Partial<UrlCase>): string {
-  const { rows, options, index, values, url } = this
-
-  return fc.stringify({ rows, options, index, values, url })
-}
-
 export const toTableCase = (
   specs: Array<RowSpec>,
   configuration: Configuration,
@@ -396,7 +389,7 @@ export const toTableCase = (
     return
   }
 
-  return { specs, configuration, rows, options, table, [fc.toStringMethod]: printCase }
+  return { specs, configuration, rows, options, table }
 }
 
 // A table of 1 to 3 rows that defines, under a configuration drawn from the one given.
@@ -520,47 +513,28 @@ export const selectRow = (id: string): UrlBuildOptions<PropertyRow> => {
   return { select: (row) => row.id === id }
 }
 
+// A URL with its path rewritten and the rest as it stands. A built URL always holds an origin.
+const mapPath = (url: string, map: (path: string) => string): string => {
+  return url.replace(originPathRegex, (_match, origin: string, path: string) => {
+    return `${origin}${map(path)}`
+  })
+}
+
 // Respellings a table may read as the same URL, each under a mark or in plain URL syntax.
 export const respellings: Record<string, (url: string) => string> = {
   trailingSlash: (url) => {
-    const parsed = parseUrl(url)
-
-    if (!parsed) {
-      return url
-    }
-
-    parsed.pathname = parsed.pathname.endsWith('/')
-      ? parsed.pathname.slice(0, -1)
-      : `${parsed.pathname}/`
-
-    return parsed.href
+    return mapPath(url, (path) => (path.endsWith('/') ? path.slice(0, -1) : `${path}/`))
   },
   semicolonSeparator: (url) => url.replace(queryRegex, (query) => query.replaceAll('&', ';')),
   ampersandEntity: (url) => url.replace(queryRegex, (query) => query.replaceAll('&', '&amp;')),
-  slashRun: (url) => {
-    const parsed = parseUrl(url)
-
-    if (!parsed) {
-      return url
-    }
-
-    parsed.pathname = parsed.pathname.replaceAll('/', '//')
-
-    return parsed.href
-  },
+  slashRun: (url) => mapPath(url, (path) => path.replaceAll('/', '//')),
   textCase: (url) => {
-    const parsed = parseUrl(url)
-
-    if (!parsed) {
-      return url
-    }
-
-    parsed.pathname = parsed.pathname
-      .split('/')
-      .map((segment) => (fixedSegments.includes(segment) ? segment.toUpperCase() : segment))
-      .join('/')
-
-    return parsed.href
+    return mapPath(url, (path) => {
+      return path
+        .split('/')
+        .map((segment) => (fixedSegments.includes(segment) ? segment.toUpperCase() : segment))
+        .join('/')
+    })
   },
 }
 
@@ -617,18 +591,12 @@ export const readByRow = (
 ): UrlValues | undefined => {
   const row = getRow(buildCase)
   const match = buildCase.table.readUrl(url)
-
-  if (!match) {
-    return
-  }
-
   const expected = normalizeValues(toReadValues(buildCase), encoding)
+  const isReadByRow =
+    match?.row.id === row.id && Bun.deepEquals(normalizeValues(match.values, encoding), expected)
 
-  if (
-    match.row.id === row.id &&
-    Bun.deepEquals(normalizeValues(match.values, encoding), expected)
-  ) {
-    return expected
+  if (!match || isReadByRow) {
+    return match && expected
   }
 
   const spec = buildCase.specs[buildCase.index] as RowSpec
@@ -648,25 +616,6 @@ export const readByRow = (
 
     return aloneMatch && normalizeValues(aloneMatch.values, encoding)
   }
-}
-
-// The read of a URL by the row given, or where another row ranks first and takes it, by a table of
-// that row alone: README, "Rows are read most specific first".
-export const readOnRow = (
-  tableCase: TableCase,
-  rowId: string,
-  url: string,
-): UrlMatch<string, PropertyRow> | undefined => {
-  const match = tableCase.table.readUrl(url)
-
-  if (match?.row.id === rowId) {
-    return match
-  }
-
-  const index = tableCase.rows.findIndex(({ id }) => id === rowId)
-  const spec = tableCase.specs[index] as RowSpec
-
-  return toTableCase([spec], tableCase.configuration)?.table.readUrl(url)
 }
 
 const decodeValue = (value: UrlValues[string]): UrlValues[string] => {

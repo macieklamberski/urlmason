@@ -9,7 +9,6 @@ import {
   isPendingReservedSlashFix,
   normalizeValues,
   readByRow,
-  readOnRow,
   runOptions,
   selectRow,
   timeout,
@@ -81,7 +80,7 @@ describe.each(
 
           fc.pre(!(configuration.valueCase && match.isLenientMatch && rebuiltKey !== match.key))
 
-          const rebuiltMatch = readOnRow(urlCase, match.row.id, built ?? '')
+          const rebuiltMatch = urlCase.table.readUrl(built ?? '')
 
           const rebuiltValues = rebuiltMatch && normalizeValues(rebuiltMatch.values, encoding)
 
