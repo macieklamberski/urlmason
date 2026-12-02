@@ -36,6 +36,7 @@ const unanchoredDigitsRegex = /\d+$/
 const doubledDigitRegex = /^(\d)\1$/
 const lettersAndPipesRegex = /^[a-z|]+$/
 const hyphenFreeRegex = /^[^-]+$/
+const caseFreeLettersRegex = /^[a-z]+$/i
 const formatRegex = /^(?:rss|atom)$/
 const wordRegex = /^[\w-]+$/
 const lettersRegex = /^[a-z]+$/
@@ -7608,7 +7609,7 @@ describe('defineTable', () => {
       expect(moves.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should write the main URL of an alias given a fixed value of the main URL in another case under the fixed case mark', () => {
+    it('should write the main URL of an alias given a fixed value of the main URL in another case under the text case mark', () => {
       const table = defineTable(
         [
           {
@@ -7858,7 +7859,7 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return no main URL for fixed text of a path escaped in another case without the fixed case mark', () => {
+    it('should return no main URL for fixed text of a path escaped in another case without the text case mark', () => {
       const value = 'https://example.com/%54opic:12/feed'
 
       expect(escapedFixed.getMainUrl(value)).toBeUndefined()
@@ -7918,7 +7919,7 @@ describe('defineTable', () => {
       expect(escapedFixed.readUrl(value)).toBeUndefined()
     })
 
-    it('should mark a fixed value of the main URL in another case read through an alias as lenient under the fixed case mark', () => {
+    it('should mark a fixed value of the main URL in another case read through an alias as lenient under the text case mark', () => {
       const table = defineTable(
         [
           {
@@ -9478,6 +9479,48 @@ describe('defineTable', () => {
   })
 
   describe('with an open tail', () => {
+    const openMembers = defineTable([
+      { key: 'member', main: 'https://example.com/photos/{user}{/tail*}' },
+    ])
+    const openCaseFree = defineTable(
+      [{ key: 'member', main: 'https://example.com/photos/{user}{/tail*}' }],
+      { lenient: { textCase: true } },
+    )
+    const openCheckedName = defineTable(
+      [{ key: 'post', main: 'https://example.com/p/{name}-{id}{/tail*}' }],
+      { checks: { name: caseFreeLettersRegex, id: digitsRegex } },
+    )
+
+    it('should not read fixed text in another case behind which a tail follows', () => {
+      const value = 'https://example.com/Photos/alice/albums'
+
+      expect(openMembers.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read fixed text in another case with a trailing slash', () => {
+      const value = 'https://example.com/Photos/alice/'
+
+      expect(openMembers.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read fixed text in another case behind which a tail follows as lenient under the text case mark', () => {
+      const value = 'https://example.com/Photos/alice/albums'
+      const match = openCaseFree.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should read a value of any case its check takes behind which a tail follows', () => {
+      const value = 'https://example.com/p/Alice-5/comments'
+      const expected: ReadValues<typeof openCheckedName> = {
+        name: 'Alice',
+        id: '5',
+      }
+      const match = openCheckedName.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a URL with no segment behind the path without a tail', () => {
       const value = 'https://example.com/acme/app'
       const expected: ReadValues<typeof openPages> = {
