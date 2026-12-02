@@ -306,7 +306,7 @@ A row can add its own `checks` beside the table's, and a function there also get
 <details>
 <summary><code>www</code> and hosts outside ASCII</summary>
 
-A fixed host matches with or without `www`. `isWwwTenant` lets `www` be a tenant, so `www.example.com` reads on `https://{user}.example.com/feed`. A `www` in front of a tenant reads only under the `tenantWww` lenient mark.
+A host reads as the row writes it, and with or without `www` in front only under the [`www` lenient mark](#definetablerows-options). `isWwwTenant` lets `www` be a tenant, so `www.example.com` reads on `https://{user}.example.com/feed`.
 
 A host reads as a parsed URL spells it: in lowercase, with a label outside ASCII in punycode. A host in a template or a string entry can be written either way: a template on `bücher.example` reads `https://bücher.example/` and `https://xn--bcher-kva.example/` alike, and a build writes the punycode. A pattern or a function sees the host only in that form.
 
@@ -435,7 +435,7 @@ const table = defineTable(rows, {
     semicolonSeparator: true,
     ampersandEntity: true,
     pipeEscape: true,
-    tenantWww: true,
+    www: true,
     slashRun: true,
   },
   // A rewrite keeps no query parameter the row does not name.
@@ -462,7 +462,7 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 - `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, which changes how [a strict build writes `|`](#reserved-values-and-lists-in-front-of-them).
-- `tenantWww` reads `www` in front of a tenant label as that tenant, so `www.alice.example.com` reads as `alice.example.com` and the main URL drops `www`. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant. Without it, `www.alice.example.com` reads only on a row that takes it as a whole host.
+- `www` reads a host with or without `www` in front, on any host a row reads: one the row writes, apex or subdomain, one `hosts` lists, and a tenant, so `www.blog.example.com` reads on `blog.example.com` and `www.alice.example.com` as the tenant `alice`. The main URL writes the row's host. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant. Without it, a host reads only as the row writes it. Its earlier name, `tenantWww`, still works.
 - `slashRun` reads one or more slashes for each slash a template writes in its path, at its start, between segments and between the items of a list, so `//feed/12` and `/feed//12` read as `/feed/{id}` and the main URL writes `/feed/12`. A template that writes `//` itself, as `https://example.net/{/tags*}`, reads `//news` as exact and `/news` and `///news` as lenient, and a `{+x}` keeps a run in its value as written. Without it, a URL reads only the slashes its template writes, so `example.com//feed` reads no `/feed`.
 
 <details>
@@ -487,7 +487,7 @@ Returns the row a URL is and its values, or `undefined`. A value reads decoded, 
 <details>
 <summary>When a read is exact</summary>
 
-A platform can answer any other spelling with another feed. A URL on `www`, with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}` or `/%74opic` for `/topic`, or a parameter given twice with one value. Its main URL writes the template's spelling, keeps `https` where the row writes `http`, and keeps each value as the URL spelled it, so `/c%2B%2B` stays `/c%2B%2B`. That holds for fixed text with an escaped reserved character too, so `/topic%3A12/c%2B%2B` on `/topic:{id}/{slug}` comes out `/topic:12/c%2B%2B`.
+A platform can answer any other spelling with another feed. A URL with an escape such as `al%69ce`, or with pairs added or in another order can still be exact, and so can one on `https` where the row writes `http`. A URL on `http` where the row writes `https` is not, since its main URL writes `https`, and a read under any host or a base never is. Nor is a URL with fixed text written with an escape, such as `q=by%3Aalice` for `q=by:{user}` or `/%74opic` for `/topic`, or a parameter given twice with one value. Its main URL writes the template's spelling, keeps `https` where the row writes `http`, and keeps each value as the URL spelled it, so `/c%2B%2B` stays `/c%2B%2B`. That holds for fixed text with an escaped reserved character too, so `/topic%3A12/c%2B%2B` on `/topic:{id}/{slug}` comes out `/topic:12/c%2B%2B`.
 
 </details>
 
