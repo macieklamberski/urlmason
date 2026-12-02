@@ -1,3 +1,0 @@
-[test]
-# The property suite's generators are test code, as the test files are.
-coveragePathIgnorePatterns = ["src/properties/**"]

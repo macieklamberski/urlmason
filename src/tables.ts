@@ -120,6 +120,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
   Pick<CompiledTemplate, 'orderPairs'> & {
     rowIndex: number
     isAlias: boolean
+    // The template as the row writes it.
+    text: string
     // The query parameters the template sets itself.
     ownNames: Array<string>
     // The placeholders of the host, which a URL reads in any case.
@@ -2015,6 +2017,7 @@ const compileRowTemplate = ({
   return {
     rowIndex,
     isAlias,
+    text: built.text,
     names: built.names,
     ownNames,
     optionalNames: parsed.optionalNames,
@@ -2251,14 +2254,14 @@ const createTable = <const Row extends UrlRow>({
           buildOptions?.rawValues,
         )
 
-        // A URL another key of another shape reads names something else, as a page `feed` beside a
-        // fixed `/feed` row. Keys sharing one template share its URLs, and a URL no row reads, as
-        // on a host only an any-host read takes, still builds.
+        // A URL another row reads by another template names something else, as a page `feed`
+        // beside a fixed `/feed` row, so it is left out. Rows writing one template share its URLs,
+        // and a URL no row reads, as on a host only an any-host read takes, still builds.
         const found = build.url === undefined ? undefined : readTemplate(build.url)
-        const readRow = found && rows[found.template.rowIndex]
+        const isOtherRow = found !== undefined && found.template.rowIndex !== candidate.rowIndex
 
-        if (readRow && readRow.key !== key && found.template.shape !== candidate.shape) {
-          return { refusal: 'row' as const }
+        if (isOtherRow && found.template.text !== candidate.text) {
+          return {}
         }
 
         return build

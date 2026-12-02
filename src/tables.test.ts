@@ -1809,6 +1809,19 @@ describe('defineTable', () => {
       expect(pages.buildUrl('page', value)).toBeUndefined()
     })
 
+    it('should build nothing for a row whose URL a row of its key of another shape reads', () => {
+      const table = defineTable(
+        [
+          { key: 'feed', main: 'https://example.com/{a}' },
+          { key: 'feed', main: 'https://example.com/feed' },
+        ],
+        { isFallThrough: true },
+      )
+      const select = (row: UrlRow): boolean => row.main.endsWith('/feed')
+
+      expect(table.buildUrl('feed', {}, { select })).toBeUndefined()
+    })
+
     it('should build a key whose template another key shares', () => {
       const table = defineTable([
         { key: 'library', main: 'https://example.com/rss?c={id}' },
