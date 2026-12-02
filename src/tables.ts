@@ -2249,12 +2249,13 @@ const createTable = <const Row extends UrlRow>({
           buildOptions?.rawValues,
         )
 
-        // A URL the table reads as another key names something other than what was asked for, as
-        // a page `feed` beside a fixed `/feed` row. A URL no row reads, as one on a host only an
-        // any-host read takes, still builds.
-        const readKey = build.url === undefined ? undefined : readOwn(build.url)?.key
+        // A URL another key of another shape reads names something else, as a page `feed` beside a
+        // fixed `/feed` row. Keys sharing one template share its URLs, and a URL no row reads, as
+        // on a host only an any-host read takes, still builds.
+        const found = build.url === undefined ? undefined : readTemplate(build.url)
+        const readRow = found && rows[found.template.rowIndex]
 
-        if (readKey !== undefined && readKey !== key) {
+        if (readRow && readRow.key !== key && found.template.shape !== candidate.shape) {
           return { refusal: 'row' as const }
         }
 

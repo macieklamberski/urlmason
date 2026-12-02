@@ -1809,6 +1809,17 @@ describe('defineTable', () => {
       expect(pages.buildUrl('page', value)).toBeUndefined()
     })
 
+    it('should build a key whose template another key shares', () => {
+      const table = defineTable([
+        { key: 'library', main: 'https://example.com/rss?c={id}' },
+        { key: 'posts', main: 'https://example.com/rss?c={id}' },
+      ])
+      const value = { id: '5' }
+      const expected = 'https://example.com/rss?c=5'
+
+      expect(table.buildUrl('posts', value)).toBe(expected)
+    })
+
     it('should build a value whose URL the table reads as its own key', () => {
       const value = { page: 'about' }
       const expected = 'https://example.com/about'
