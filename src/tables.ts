@@ -731,6 +731,34 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
   }
 }
 
+// Whether a name holds the fixed text of its template as the template writes it, in order and
+// around any value, so an escape in the fixed text, as `%61rticle12` for `article{id}`, shows.
+const isFixedTextWritten = (template: string, name: string, isCaseFree: boolean): boolean => {
+  const toCompared = (text: string): string => {
+    const upper = toUpperCaseEscapes(text)
+
+    return isCaseFree ? upper.toLowerCase() : upper
+  }
+  const written = toCompared(name)
+  let start = 0
+
+  for (const [index, piece] of template.split(placeholderRegex).entries()) {
+    if (index % 2 === 1 || !piece) {
+      continue
+    }
+
+    const at = written.indexOf(toCompared(piece), start)
+
+    if (at === -1) {
+      return false
+    }
+
+    start = at + piece.length
+  }
+
+  return true
+}
+
 // Whether a table reads a host it writes or lists with or without `www` in front.
 const hasHostWwwMark = (options: UrlTableOptions): boolean => {
   return options.lenient?.hostWww === true
@@ -1558,6 +1586,12 @@ const compileRowTemplate = ({
 
       // A flag written with an equals sign and no value, as `?article12=`, is read loosely.
       if (!flagMatch || (pairs[index].rawValue !== undefined && !isLoose)) {
+        return
+      }
+
+      // A name escaped where the template writes it otherwise, as `%61rticle12` for `article{id}`,
+      // is read differently from server to server, as a parameter's name is.
+      if (!isFixedTextWritten(flag.rawText, pairs[index].rawName, isCaseFree)) {
         return
       }
 

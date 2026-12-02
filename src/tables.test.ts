@@ -4919,6 +4919,19 @@ describe('defineTable', () => {
       expect(nameFlags.readUrl(value)).toBeUndefined()
     })
 
+    it('should return no main URL for a flag whose fixed name is escaped', () => {
+      const value = 'https://example.com/spip.php?%61rticle12'
+
+      expect(nameFlags.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should read a flag whose fixed name is escaped as not exact', () => {
+      const value = 'https://example.com/spip.php?%61rticle12'
+      const match = nameFlags.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
     it('should read a flag given twice under one value as not exact', () => {
       const value = 'https://example.com/spip.php?article12&%61rticle12'
       const match = nameFlags.readUrl(value)
