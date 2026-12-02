@@ -6438,6 +6438,17 @@ describe('defineTable', () => {
       expect(values).toEqual(expected)
     })
 
+    it('should read a run in front of the trailing slash as part of a reserved value', () => {
+      const table = defineTable([{ key: 'raw', main: 'http://example.com/{+raw}/' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'http://example.com//a//'
+      const expected = { raw: '/a/' }
+      const values = table.readUrl(value)?.values
+
+      expect(values).toEqual(expected)
+    })
+
     it('should write a reserved value that keeps a run as its own main URL', () => {
       const table = defineTable([{ key: 'raw', main: 'http://example.com/{+raw}' }], {
         lenient: { slashRun: true },
