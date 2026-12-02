@@ -25,9 +25,9 @@ export const flags: Array<keyof Configuration> = [
 export const encodings: Array<UrlEncoding> = ['pretty', 'strict']
 
 // Raise for a longer run, with bun's per-test limit raised too, as
-// `PROPERTY_RUNS=2000 bun test src/e2e --timeout 300000`.
+// `PROPERTY_RUNS=3000 bun test src/e2e --timeout 300000`.
 // biome-ignore lint/style/noProcessEnv: The run count is the one setting of the property suite.
-export const numRuns = Number(process.env.PROPERTY_RUNS ?? 100)
+export const numRuns = Number(process.env.PROPERTY_RUNS ?? 1000)
 
 // A fixed seed, so a run and its failure replay the same on CI. `random` explores new cases.
 // biome-ignore lint/style/noProcessEnv: The seed is the other setting of the property suite.

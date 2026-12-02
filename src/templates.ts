@@ -1247,9 +1247,13 @@ export const compileTemplate = ({
   const readEndingGuard = isOpenEnded
     ? ''
     : toEndingGuard(path.replace(trailingSlashRegex, ''), decodePath, isSlashRun)
-  // The decoded path leaves out one trailing slash, so the rest of a run is read in front of it.
-  // Whether the URL may end in a slash at all is the trailing slash check's to say.
-  const runSlashSource = isSlashRun && path && !isOpenEnded ? '/*' : ''
+  // The decoded path leaves out one trailing slash, so the rest of a run is read in front of it,
+  // unless a value that reads as written sits there and holds the run. Whether the URL may end in a
+  // slash at all is the trailing slash check's to say.
+  const isRunHeld = reservedNames.some((name) => {
+    return path.replace(trailingSlashRegex, '').endsWith(`{${name}}`)
+  })
+  const runSlashSource = isSlashRun && path && !isOpenEnded && !isRunHeld ? '/*' : ''
   // An open tail is every segment behind the path, an empty one included, as pages link them. A
   // decoded line break is part of it, which `.` leaves out.
   const toReadPathSource = (source: string): string => {
