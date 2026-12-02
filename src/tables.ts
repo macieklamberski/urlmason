@@ -39,6 +39,7 @@ import {
   type CompiledTemplate,
   compileTemplate,
   encodeLiteral,
+  encodeReservedSlot,
   type FlagValueCheck,
   type ListSplit,
   type ParsedTemplate,
@@ -1829,14 +1830,17 @@ const compileRowTemplate = ({
   ): boolean => {
     const name = toBareName(placeholder)
 
-    // A reserved value reads as the URL writes it. A strict build writes it as RFC 6570 does, and
-    // a pretty one only where it reads back as given, as `a%20b` and not `a b`, or as its raw value.
+    // A reserved value reads as the URL writes it. A strict build reads back as RFC 6570 writes
+    // it, `a b` as `a%20b`, and a pretty one as given, as `a%20b` and not `a b`, or as its raw value.
     if (everyReservedName.includes(name)) {
+      const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
+
       if (encoding === 'strict') {
-        return true
+        const part = reservedNames.includes(name) ? 'path' : 'fragment'
+
+        return toPipedText(name, encodeReservedSlot(value, part, encoding)) === readText
       }
 
-      const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
       const isRawRead =
         isString(value) &&
         isString(rawValue) &&
