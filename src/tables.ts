@@ -84,12 +84,10 @@ import {
   execUnescaped,
   isUtf8Text,
   singleEscapeRegex,
-  spellUrlValue,
   toDecodedText,
   toLowerCaseValue,
   toSpacedText,
 } from './utils/escapes.js'
-import { isApexHost } from './utils/hosts.js'
 import { dotSegmentRegex, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   appendValue,
@@ -104,7 +102,6 @@ import {
   readSemicolons,
   toFlagNames,
   toPair,
-  toSpelledPair,
   toUrlQuery,
   type UrlQuery,
   writeBase,
@@ -181,6 +178,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     // Whether a fixed name of the URL is spelled otherwise than a pretty build writes it, as the
     // template's own `a%41b` for `aAb`.
     hasOtherName: (pairs: Array<QueryPair>) => boolean
+    // A pair as a URL spells it, in the spelling a build of the row writes.
+    spellUrlPair: CompiledTemplate['spellUrlPair']
     // The origin of a template that writes `https` itself, with the host values as the URL has them.
     getHttpsOrigin: (rawParams: RawParams) => string | undefined
     // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
@@ -765,6 +764,11 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
   }
 }
 
+// Whether a table reads a host with or without `www` in front.
+const hasWwwMark = (options: UrlTableOptions): boolean => {
+  return options.lenient?.www === true
+}
+
 // A URL whose host is `www` in front of a tenant label, as `www.alice.example.com`, read on the
 // tenant's host `alice.example.com` under the tenant `www` mark. A tenant domain's certificate
 // covers one label, so only the host without `www` serves the tenant, and the main URL writes it.
@@ -774,9 +778,7 @@ const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl =
   const bareHost = isWwwFirst ? tableUrl.hostname.slice('www.'.length) : tableUrl.hostname
   const parentDomain = bareHost.slice(bareHost.indexOf('.') + 1)
   const isTenantWww =
-    options.lenient?.tenantWww === true &&
-    isWwwFirst &&
-    isListedIn(parentDomain, options.hosts?.tenant)
+    hasWwwMark(options) && isWwwFirst && isListedIn(parentDomain, options.hosts?.tenant)
   const url = isTenantWww ? parseUrl(tableUrl.url.href) : undefined
 
   if (!url) {
@@ -795,7 +797,7 @@ const isListedHost = (host: string, options: UrlTableOptions): boolean => {
   const bareHost = stripWww(host)
   const tenantHosts = options.isWwwTenant ? [host, bareHost] : [bareHost]
   const parentDomains = tenantHosts.map((form) => form.slice(form.indexOf('.') + 1))
-  const isWwwDropped = !options.isFallThrough || isApexHost(bareHost)
+  const isWwwDropped = hasWwwMark(options)
 
   return (
     isListedIn(host, options.hosts?.exact) ||
@@ -927,19 +929,8 @@ const compileRowTemplate = ({
     const normalize = (value: string): string => {
       return isWwwOptional ? stripWww(value) : value
     }
-    // In a page table `www` is read in front of an apex host, and in front of a subdomain host
-    // only where `hosts` lists it, since a subdomain serves no `www` of its own.
-    const toPageHostSource = (value: string): string => {
-      const bare = stripWww(value)
-
-      return isApexHost(bare) ? `${wwwSource}${escapeRegex(bare)}` : escapeRegex(value)
-    }
     const hostSources = [
       ...hosts.map((value) => {
-        if (options.isFallThrough && isString(value)) {
-          return toPageHostSource(value)
-        }
-
         return `${wwwSource}${toEntrySource(isString(value) ? normalize(value) : value)}`
       }),
       ...(tenantDomains.length > 0 ? [`${tenantSource}\\.${domainSource}`] : []),
@@ -950,9 +941,7 @@ const compileRowTemplate = ({
       }),
     ]
     const isFixedHost = !host.startsWith('{')
-    const bareHost = stripWww(host)
-    const isPageFixedHost = Boolean(options.isFallThrough) && !host.includes('{')
-    const fixedPrefixSource = isFixedHost && !isPageFixedHost ? wwwSource : ''
+    const fixedPrefixSource = isFixedHost ? wwwSource : ''
     const hostCaptures: Record<string, string> = {}
 
     if (jobs.hostName !== undefined) {
@@ -980,14 +969,6 @@ const compileRowTemplate = ({
     })
     const hostGuard = hasSharedLabel ? toLengthGuard(sharedPartMaxLength, '/') : ''
     const prefixSource = `${hostGuard}${fixedPrefixSource}`
-
-    if (isPageFixedHost && !isAnyHost) {
-      const listedForms = [bareHost, `www.${bareHost}`].filter((form) => hosts.includes(form))
-      const forms = [...new Set([host, ...listedForms])]
-      const sources = isApexHost(bareHost) ? [toPageHostSource(bareHost)] : forms.map(escapeRegex)
-
-      return new RegExp(`^(?:${sources.join('|')})${pathPattern}$`, flags)
-    }
 
     // A host entry pattern can take a slash, and a host ends at the first one. The host ends at one
     // place, so a lookahead the path starts with runs once.
@@ -1034,6 +1015,12 @@ const compileRowTemplate = ({
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
+  // A flag's value sits in its name, so it is spelled as a name.
+  const flagValueNames = new Set(
+    parsed.nameFlags.flatMap((text) =>
+      [...text.matchAll(placeholderRegex)].map(([, name]) => name),
+    ),
+  )
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
   const flagShapes = parsed.nameFlags.map((text) =>
@@ -1107,7 +1094,7 @@ const compileRowTemplate = ({
   // The host as given and with an optional `www`, compiled on the first host asked about.
   let hostRegexes: Array<RegExp> | undefined
   const takesHost: RowTemplate['takesHost'] = (hostname) => {
-    hostRegexes ??= [false, true].map((isWwwOptional) => {
+    hostRegexes ??= [false, hasWwwMark(options)].map((isWwwOptional) => {
       return toHostPathRegex({ isWwwOptional, pathPattern: '', flags: 'i' })
     })
 
@@ -1115,12 +1102,10 @@ const compileRowTemplate = ({
       return false
     }
 
-    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
-    // so the host is checked as `readMatch` checks it.
-    const isPageWww = Boolean(options.isFallThrough) && hostname.startsWith('www.')
+    // A tested entry matched any domain, so the host is checked as `readMatch` checks it.
     const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
 
-    if (!(hasHostCheck || isPageWww) || !isHostRead) {
+    if (!hasHostCheck || !isHostRead) {
       return true
     }
 
@@ -1292,13 +1277,10 @@ const compileRowTemplate = ({
       }
     }
 
-    // A tested entry matched any domain, and a pattern in a page table matched any `www` in front,
-    // so the host read is checked by `isListedHost`.
-    const isPageWww = Boolean(options.isFallThrough) && url.hostname.startsWith('www.')
-
+    // A tested entry matched any domain, so the host read is checked by `isListedHost`.
     const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
 
-    if (isHostChecked && (hasHostCheck || isPageWww) && isHostRead) {
+    if (isHostChecked && hasHostCheck && isHostRead) {
       const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
       const isListed = isString(parentValue)
         ? isListedIn(parentValue, options.hosts?.tenant)
@@ -1676,12 +1658,12 @@ const compileRowTemplate = ({
     }
 
     if (!listNames.has(name)) {
-      return spellUrlValue(value, part)
+      return compiled.spellUrlText(value, flagValueNames.has(name) ? 'queryName' : part)
     }
 
     return value
       .split('/')
-      .map((segment) => spellUrlValue(segment, part))
+      .map((segment) => compiled.spellUrlText(segment, part))
       .join('/')
   }
   const hasOtherName: RowTemplate['hasOtherName'] = (pairs) => {
@@ -1957,6 +1939,7 @@ const compileRowTemplate = ({
     getRawUrl,
     hasPrettierValue,
     hasOtherName,
+    spellUrlPair: compiled.spellUrlPair,
     getHttpsOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,
@@ -2394,7 +2377,12 @@ const createTable = <const Row extends UrlRow>({
           tableUrl,
           isWwwOptional,
           isMarkNeeded:
-            isPipeRead || read.isCaseBlind || !spelledRead || isSelectorCaseFree || isCaseDrift,
+            (isWwwOptional && !template.asGivenRegex.test(tableUrl.hostPath)) ||
+            isPipeRead ||
+            read.isCaseBlind ||
+            !spelledRead ||
+            isSelectorCaseFree ||
+            isCaseDrift,
         }
 
         if (spelledRead) {
@@ -2466,6 +2454,15 @@ const createTable = <const Row extends UrlRow>({
     origin?: ReadOrigin,
     isPassedOn?: boolean,
   ): TakenTemplate | undefined => {
+    // Without the `www` mark a host reads only as a row writes it.
+    if (!hasWwwMark(options)) {
+      if (!asGivenRegex.test(tableUrl.hostPath)) {
+        return
+      }
+
+      return findTemplate(tableUrl, false, origin, isPassedOn)
+    }
+
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
       options.isWwwTenant && asGivenRegex.test(tableUrl.hostPath)
@@ -2918,7 +2915,7 @@ const createTable = <const Row extends UrlRow>({
       !main.hasPrettierValue(rawRead.params) &&
       !main.hasOtherName(pairs) &&
       (main.passedName === undefined ||
-        pairs.every((pair) => toSpelledPair(pair).text === pair.text))
+        pairs.every((pair) => main.spellUrlPair(pair).text === pair.text))
 
     if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
       const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
@@ -2949,7 +2946,7 @@ const createTable = <const Row extends UrlRow>({
     }
     const keptPairs = pairs
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-      .map((pair) => (main.passedName === undefined ? pair : toSpelledPair(pair)))
+      .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
@@ -3055,7 +3052,7 @@ const createTable = <const Row extends UrlRow>({
           main.passedName === undefined
         )
       })
-      .map((pair) => toSpelledPair(pair, 'strict'))
+      .map((pair) => main.spellUrlPair(pair, 'strict'))
     const pairs = [...parseQuery(builtBody.slice(queryStart)), ...keptPairs]
     const base = writeBase(builtBody.slice(0, queryStart), pairs)
 

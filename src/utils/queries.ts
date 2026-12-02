@@ -1,6 +1,4 @@
 import { decodeFormPart, isAnyOf } from 'trousse'
-import type { UrlEncoding } from '../types.js'
-import { spellUrlValue } from './escapes.js'
 
 // One pair of a query: the text between two `&`, written back as it is.
 export type QueryPair = {
@@ -131,18 +129,6 @@ export const toSearchParams = (pairs: Array<QueryPair>): URLSearchParams => {
 
 export const toUrlQuery = (pairs: Array<QueryPair>, hash: string): UrlQuery => {
   return { pairs, searchParams: toSearchParams(pairs), hash }
-}
-
-// A query pair as an encoding spells it, its name and its value each by the rule, split at the
-// first `=`, as a server reads it.
-export const toSpelledPair = (pair: QueryPair, encoding?: UrlEncoding): QueryPair => {
-  const name = spellUrlValue(pair.rawName, 'queryName', encoding)
-
-  if (pair.rawValue === undefined) {
-    return toPair(name)
-  }
-
-  return toPair(`${name}=${spellUrlValue(pair.rawValue, 'query', encoding)}`)
 }
 
 // A query on a host with no path sits behind the slash of its root, as `example.com/?rss`.
