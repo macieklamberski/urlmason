@@ -4925,6 +4925,21 @@ describe('defineTable', () => {
       expect(nameFlags.getMainUrl(value)).toBeUndefined()
     })
 
+    it('should write the main URL of a flag in the spelling a build writes', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/n?x%21y{id}' }])
+      const value = 'https://example.com/n?x!y5'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should write the main URL of a flag in the template spelling as a build writes it', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/n?x%21y{id}' }])
+      const value = 'https://example.com/n?x%21y5'
+      const expected = 'https://example.com/n?x!y5'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read a flag whose fixed name is escaped as not exact', () => {
       const value = 'https://example.com/spip.php?%61rticle12'
       const match = nameFlags.readUrl(value)
