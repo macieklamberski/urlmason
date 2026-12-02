@@ -639,20 +639,26 @@ export const toRegexSource = ({
   const source = pieces
     .map((piece, index) => {
       if (index % 2 === 0) {
-        // A value that reads as written keeps a run of slashes in front of it, so under the slash
-        // run mark the slash in front of it takes one slash and the value the rest.
+        // A value that reads as written keeps a run of slashes on either side of it, so under the
+        // slash run mark the slash next to it takes one slash and the value the rest.
+        const isAfterAsWritten =
+          isSlashRun && shortNames.includes(pieces[index - 1] ?? '') && piece.startsWith('/')
         const isBeforeAsWritten =
           isSlashRun && shortNames.includes(pieces[index + 1] ?? '') && piece.endsWith('/')
 
-        if (!isBeforeAsWritten) {
+        if (!isAfterAsWritten && !isBeforeAsWritten) {
           return toFixedPiece(piece, index)
         }
 
-        const fixed = toFixedPiece(piece.slice(0, -1), index)
+        // A lone slash between two such values is one slash, not two.
+        const start = isAfterAsWritten ? 1 : 0
+        const end = isBeforeAsWritten && piece.length > start ? -1 : undefined
+        const middle = piece.slice(start, end)
+        const single = toFixedSource('/')
 
-        slashCount += 1
+        slashCount += piece.length - middle.length
 
-        return `${fixed}${toFixedSource('/')}`
+        return `${isAfterAsWritten ? single : ''}${middle ? toFixedPiece(middle, index) : ''}${end === -1 ? single : ''}`
       }
 
       if (captures[piece] !== undefined) {
