@@ -9,8 +9,10 @@ import {
   readByRow,
   selectRow,
   toReadValues,
+  toTableCase,
   urlCase,
 } from './generators.js'
+import type { RowSpec } from './types.js'
 
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   const configurations = fc.constant(configuration)
@@ -56,16 +58,23 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
           encoding,
         })
 
-        expect(built).toBeDefined()
+        // A build the table would read by a row of another shape builds nothing, as a page
+        // `feed` beside a fixed `/feed` row: README "Values a build refuses". Built alone, the row
+        // writes a URL another row of the table reads.
+        const isLandingElsewhere = (): boolean => {
+          const index = urlCase.rows.findIndex((row) => row.id === match.row.id)
+          const alone = toTableCase([urlCase.specs[index] as RowSpec], configuration)
+          const aloneUrl = alone?.table.buildUrl(match.key, match.values, { encoding })
+          const otherMatch = aloneUrl === undefined ? undefined : urlCase.table.readUrl(aloneUrl)
 
-        // TODO: A value the value case mark lowercases can build into fixed text another row
-        // writes, as `/legacy/FEED` read as the page `feed` on a tenant host builds `/feed`,
-        // which the feed row reads. See the todo in src/tables.test.ts.
-        const rebuiltKey = built === undefined ? undefined : urlCase.table.readUrl(built)?.key
+          return otherMatch !== undefined && otherMatch.row.id !== match.row.id
+        }
 
-        fc.pre(!(configuration.valueCase && match.isLenientMatch && rebuiltKey !== match.key))
+        expect(built !== undefined || isLandingElsewhere()).toBe(true)
 
-        const rebuiltMatch = urlCase.table.readUrl(built ?? '')
+        fc.pre(built !== undefined)
+
+        const rebuiltMatch = urlCase.table.readUrl(built)
 
         const rebuiltValues = rebuiltMatch && normalizeValues(rebuiltMatch.values, encoding)
 
