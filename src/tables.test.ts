@@ -843,7 +843,7 @@ describe('defineTable', () => {
       { key: 'blog', main: '{scheme}://{blog}.{domain}/blog/feed' },
       { key: 'mirror', main: '{scheme}://{host}/mirror/feed' },
     ],
-    { hosts: { exact: ['Example.org'], tenant: ['example.com'] }, lenient: { tenantWww: true } },
+    { hosts: { exact: ['Example.org'], tenant: ['example.com'] }, lenient: { www: true } },
   )
 
   const checkedPages = defineTable(
@@ -1258,11 +1258,12 @@ describe('defineTable', () => {
       { key: 'posts', main: '{scheme}://{host}/rss' },
       { key: 'about', main: '{scheme}://{blog}.{tld}/about' },
     ],
-    { hosts: { tenant: [isCheckedDomain] }, lenient: { tenantWww: true } },
+    { hosts: { tenant: [isCheckedDomain] }, lenient: { www: true } },
   )
 
   const checkedExact = defineTable([{ key: 'jobs', main: '{scheme}://{host}/jobs/feed' }], {
     hosts: { exact: [isCheckedDomain] },
+    lenient: { www: true },
   })
 
   describe('rows', () => {
@@ -1592,11 +1593,10 @@ describe('defineTable', () => {
       expect(players.readUrl(value)).toBeUndefined()
     })
 
-    it('should mark a URL without www as exact', () => {
+    it('should not read a URL without the www its row writes, which needs the www mark', () => {
       const value = 'https://example.com/embed/x8abc'
-      const match = players.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(true)
+      expect(players.readUrl(value)).toBeUndefined()
     })
 
     it('should mark a URL under http on a row that writes https as not exact', () => {
@@ -2054,9 +2054,10 @@ describe('defineTable', () => {
     }
     const owned = defineTable(ownRows, { hosts: ownHosts })
 
-    it('should return true for an exact host with or without www', () => {
-      expect(owned.isOwnHost('https://example.org/about')).toBe(true)
-      expect(owned.isOwnHost('https://www.example.org/about')).toBe(true)
+    it('should return false for an exact host with www, which needs the www mark', () => {
+      const value = 'https://www.example.org/about'
+
+      expect(owned.isOwnHost(value)).toBe(false)
     })
 
     it('should return true for a host a pattern entry takes', () => {
@@ -2113,7 +2114,7 @@ describe('defineTable', () => {
 
     it('should return true for www in front of a tenant label under the tenant www mark', () => {
       const value = 'https://www.alice.example.com/about'
-      const table = defineTable(ownRows, { hosts: ownHosts, lenient: { tenantWww: true } })
+      const table = defineTable(ownRows, { hosts: ownHosts, lenient: { www: true } })
 
       expect(table.isOwnHost(value)).toBe(true)
     })
@@ -2125,9 +2126,10 @@ describe('defineTable', () => {
       expect(table.isOwnHost(value)).toBe(true)
     })
 
-    it('should return true for a host a row writes with or without www', () => {
-      expect(owned.isOwnHost('https://feeds.example.net/about')).toBe(true)
-      expect(owned.isOwnHost('https://www.feeds.example.net/about')).toBe(true)
+    it('should return false for a host a row writes with www, which needs the www mark', () => {
+      const value = 'https://www.feeds.example.net/about'
+
+      expect(owned.isOwnHost(value)).toBe(false)
     })
 
     it('should return false for a host only a build-only row writes', () => {
@@ -2312,11 +2314,10 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should drop a www the main URL does not write', () => {
+    it('should return undefined for a www the main URL does not write, which needs the www mark', () => {
       const value = 'https://www.feeds.example.com/alice/rss20.xml'
-      const expected = 'https://feeds.example.com/alice/rss20.xml'
 
-      expect(spellings.getMainUrl(value)).toBe(expected)
+      expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
     it('should keep the values and the fragment of a main URL as given', () => {
@@ -2831,10 +2832,11 @@ describe('defineTable', () => {
       expect(sections.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a value a template on the host without www sets, given with www', () => {
+    it('should return undefined for a value a template on the host without www sets, given with www under the www mark', () => {
+      const table = defineTable(wwwRoutes.rows, { lenient: { www: true } })
       const value = 'https://www.example.com/feed?type=other'
 
-      expect(wwwRoutes.readUrl(value)).toBeUndefined()
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a value a template on the host without www sets', () => {
@@ -7027,9 +7029,9 @@ describe('defineTable', () => {
   describe('with www in front of a tenant label', () => {
     const value = 'https://www.alice.example.com/feed'
     const mainUrl = 'https://alice.example.com/feed'
-    const lenient = { tenantWww: true }
+    const lenient = { www: true }
 
-    const tenantWwwCases: Array<HostReadCase> = [
+    const wwwTenantCases: Array<HostReadCase> = [
       {
         main: 'https://{user}.example.com/feed',
         options: { ...tenantDomains, lenient },
@@ -7056,7 +7058,7 @@ describe('defineTable', () => {
       },
     ]
 
-    it.each(tenantWwwCases)('should read $value on $main', ({ main, options, expected }) => {
+    it.each(wwwTenantCases)('should read $value on $main', ({ main, options, expected }) => {
       const table = defineTable([{ key: 'feed', main }], options)
       const match = table.readUrl(value)
 
@@ -7065,7 +7067,7 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it.each(tenantWwwCases)('should write $value on $main without www', ({ main, options }) => {
+    it.each(wwwTenantCases)('should write $value on $main without www', ({ main, options }) => {
       const table = defineTable([{ key: 'feed', main }], options)
 
       expect(table.getMainUrl(value)).toBe(mainUrl)
@@ -7133,7 +7135,7 @@ describe('defineTable', () => {
     const listedHostReadCases: Array<HostReadCase> = [
       {
         main: 'https://{user}.example.com/feed',
-        options: { ...tenantDomains, lenient: { tenantWww: true } },
+        options: { ...tenantDomains, lenient: { www: true } },
         value: 'https://www.alice.example.com/feed',
         expected: { user: 'alice' },
       },
@@ -7157,13 +7159,13 @@ describe('defineTable', () => {
       },
       {
         main: 'https://{host}/feed',
-        options: { hosts: { exact: [groupThenAlternativeRegex] } },
+        options: { hosts: { exact: [groupThenAlternativeRegex] }, lenient: { www: true } },
         value: 'https://www.c.example.com/feed',
         expected: { host: 'www.c.example.com' },
       },
       {
         main: 'https://blog.{domain}/page',
-        options: { ...tenantDomains, isFallThrough: true },
+        options: { ...tenantDomains, isFallThrough: true, lenient: { www: true } },
         value: 'https://www.blog.example.com/page',
         expected: { domain: 'example.com' },
       },
@@ -7853,6 +7855,117 @@ describe('defineTable', () => {
       const value = { user: 'al_ice' }
 
       expect(checkedBlogs.buildUrl('blog', value)).toBeUndefined()
+    })
+  })
+
+  describe('with a main URL spelled as a build writes it', () => {
+    const semicolonFeeds = defineTable(
+      [{ key: 'feed', main: 'https://example.com/feed?a={a}&b={b}' }],
+      { lenient: { semicolonSeparator: true } },
+    )
+    const flagged = defineTable([{ key: 'item', main: 'https://example.com/items?item{id}' }])
+    const entitySearches = defineTable(
+      [{ key: 'search', main: 'https://example.com/search?q={q}{&query*}' }],
+      { lenient: { ampersandEntity: true } },
+    )
+
+    it('should return a URL with a semicolon escaped under the semicolon mark as its main URL', () => {
+      const value = 'https://example.com/feed?a=x%3By&b=1'
+
+      expect(semicolonFeeds.getMainUrl(value)).toBe(value)
+    })
+
+    it('should return a URL with an escaped equals sign in a flag value as its main URL', () => {
+      const value = 'https://example.com/items?item%3D'
+
+      expect(flagged.getMainUrl(value)).toBe(value)
+    })
+
+    it('should return a URL with an escaped entity prefix in a passed name as its main URL', () => {
+      const value = 'https://example.com/search?q=1&amp%3Bx=2'
+
+      expect(entitySearches.getMainUrl(value)).toBe(value)
+    })
+  })
+
+  describe('with the www mark', () => {
+    const rows: Array<UrlRow> = [
+      { key: 'home', main: 'https://example.com/feed' },
+      { key: 'blog', main: 'https://blog.example.com/feed' },
+      { key: 'news', main: 'https://www.news.example.com/feed' },
+    ]
+    const plain = defineTable(rows)
+    const marked = defineTable(rows, { lenient: { www: true } })
+    const markedPages = defineTable(rows, { lenient: { www: true }, isFallThrough: true })
+
+    it('should not read www in front of a host without the mark', () => {
+      const value = 'https://www.example.com/feed'
+
+      expect(plain.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read www in front of an apex host as a lenient match', () => {
+      const value = 'https://www.example.com/feed'
+      const match = marked.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should not mark a URL that reads with www as exact', () => {
+      const value = 'https://www.example.com/feed'
+      const match = marked.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should read www in front of a subdomain host', () => {
+      const value = 'https://www.blog.example.com/feed'
+      const expected = 'blog'
+      const match = marked.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    })
+
+    it('should read www in front of a subdomain host in a fall-through table', () => {
+      const value = 'https://www.blog.example.com/feed'
+      const expected = 'blog'
+      const match = markedPages.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    })
+
+    it('should read a host without the www its row writes', () => {
+      const value = 'https://news.example.com/feed'
+      const expected = 'news'
+      const match = marked.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    })
+
+    it('should mark a URL spelled as its row writes it as exact', () => {
+      const value = 'https://www.news.example.com/feed'
+      const match = marked.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should write the main URL on the host the row writes', () => {
+      const value = 'https://www.blog.example.com/feed'
+      const expected = 'https://blog.example.com/feed'
+
+      expect(marked.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should take a host with www as its own', () => {
+      const value = 'https://www.blog.example.com/about'
+
+      expect(marked.isOwnHost(value)).toBe(true)
+    })
+
+    it('should take a host without www as its own without the mark', () => {
+      const value = 'https://blog.example.com/about'
+
+      expect(plain.isOwnHost(value)).toBe(true)
     })
   })
 
@@ -10875,6 +10988,7 @@ describe('defineTable', () => {
       const table = defineTable([{ key: 'page', main: 'https://www.blog.example.com/page' }], {
         isFallThrough: true,
         hosts: { exact: ['blog.example.com'] },
+        lenient: { www: true },
       })
       const value = 'https://blog.example.com/page'
       const expected = 'page'
@@ -10887,6 +11001,7 @@ describe('defineTable', () => {
       const table = defineTable([{ key: 'page', main: 'https://blog.example.com/page' }], {
         isFallThrough: true,
         hosts: { exact: ['www.blog.example.com'] },
+        lenient: { www: true },
       })
       const value = 'https://www.blog.example.com/page'
       const expected = 'page'
@@ -11146,6 +11261,7 @@ describe('defineTable', () => {
         const table = defineTable(hostRows, {
           hosts: { exact: [apexHostRegex] },
           isFallThrough: true,
+          lenient: { www: true },
         })
         const match = table.readUrl(value)
 
@@ -11184,6 +11300,7 @@ describe('defineTable', () => {
         const table = defineTable(hostRows, {
           hosts: { exact: ['example.com'] },
           isFallThrough: true,
+          lenient: { www: true },
         })
         const match = table.readUrl(value)
 
@@ -11200,7 +11317,7 @@ describe('defineTable', () => {
       it('should read www in front of the apex host a row writes', () => {
         const value = 'https://www.example.com/alice'
         const expected = 'https://example.com/alice'
-        const table = defineTable(apexRows, { isFallThrough: true })
+        const table = defineTable(apexRows, { isFallThrough: true, lenient: { www: true } })
 
         expect(table.getMainUrl(value)).toBe(expected)
       })
@@ -11212,7 +11329,7 @@ describe('defineTable', () => {
           username: 'alice',
           scheme: 'https',
         }
-        const table = defineTable(hostRows, { hosts: subdomainHosts })
+        const table = defineTable(hostRows, { hosts: subdomainHosts, lenient: { www: true } })
         const match = table.readUrl(value)
 
         expect(match?.values).toEqual(expected)
