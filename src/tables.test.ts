@@ -2025,6 +2025,25 @@ describe('defineTable', () => {
   })
 
   describe('forSite', () => {
+    const tenantSites = defineTable([{ key: 'blog', main: 'https://{blog}.{domain}/feed' }], {
+      hosts: { tenant: ['example.com'] },
+    })
+
+    it('should fill the tenant domain from a page on a listed domain', () => {
+      const value = { blog: 'bob' }
+      const expected = 'https://bob.example.com/feed'
+      const built = tenantSites.forSite('https://alice.example.com/')?.buildUrl('blog', value)
+
+      expect(built).toBe(expected)
+    })
+
+    it('should fill no tenant domain from a page on a domain the list does not name', () => {
+      const value = { blog: 'bob' }
+      const built = tenantSites.forSite('https://other.org/')?.buildUrl('blog', value)
+
+      expect(built).toBeUndefined()
+    })
+
     it('should return undefined for a page URL that is not http', () => {
       const value = 'mailto:alice@example.com'
 
@@ -2186,6 +2205,13 @@ describe('defineTable', () => {
       const table = defineTable(ownRows, { hosts: ownHosts, lenient: { tenantWww: true } })
 
       expect(table.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return false for the bare tenant domain where www can be a tenant', () => {
+      const value = 'https://example.com/about'
+      const table = defineTable(ownRows, { hosts: ownHosts, isWwwTenant: true })
+
+      expect(table.isOwnHost(value)).toBe(false)
     })
 
     it('should return true for www on a tenant domain where www can be a tenant', () => {
@@ -11759,6 +11785,19 @@ describe('defineTable', () => {
     const isNotWww = (value: string): boolean => {
       return value !== 'www'
     }
+
+    it('should read no row for a value no row lists of a parameter that tells rows apart', () => {
+      const table = defineTable(
+        [
+          { key: 'rss', main: 'https://example.com/feed?alt=rss' },
+          { key: 'page', main: 'https://example.com/{page}' },
+        ],
+        { isFallThrough: true },
+      )
+      const value = 'https://example.com/feed?alt=atom'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
 
     it('should return undefined for a URL the first row refuses by a check as given', () => {
       const table = defineTable(

@@ -473,7 +473,7 @@ const table = defineTable(rows, {
 
 `isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair.
 
-`isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A table with `isFallThrough` reads its rows in the order written. Without it, a URL a check refuses goes on only to rows of the same shape. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
+`isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A value of such a parameter that no row lists reads nothing, so beside `/feed?alt=rss` and `/{page}`, `/feed?alt=atom` is no page named `feed`. A table with `isFallThrough` reads its rows in the order written. Without it, a URL a check refuses goes on only to rows of the same shape. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
 
 </details>
 
@@ -544,7 +544,7 @@ Rewrites a URL to its row's main URL, and returns a main URL as itself, written 
 
 ### `table.isOwnHost(url)`
 
-Returns whether a URL is on a host the table reads, whatever its path: a host `hosts` lists or a row writes, with `www` in front where a read takes it. It answers as `readUrl`'s host check does, so the apex of a tenant domain is no host of the table unless `www` can be a tenant, and `www` in front of a tenant label is one only under `tenantWww`. A host of one placeholder, on a table with no `hosts`, a build-only row's host and a URL that doesn't parse all return `false`.
+Returns whether a URL is on a host the table reads, whatever its path: a host `hosts` lists or a row writes, with `www` in front where a read takes it. It answers as `readUrl`'s host check does, so the bare tenant domain, as `example.com` for `{user}.example.com`, is no host of the table, since no row reads a URL on it. `www.example.com` is one where `www` can be a tenant, and `www` in front of a tenant label is one only under `tenantWww`. A host of one placeholder, on a table with no `hosts`, a build-only row's host and a URL that doesn't parse all return `false`.
 
 ### `table.forSite(url)`
 
@@ -553,7 +553,7 @@ Returns `buildUrl` and `buildUrls` with the scheme, a host of one placeholder an
 <details>
 <summary>Which values a page fills</summary>
 
-The last label is the page's host or the nearest parent domain `hosts.tenant` lists, so a page on `example.com` itself fills it too. A placeholder elsewhere is left to the values given, whatever its name. A template whose check refuses a value the page filled in, and the values given leave alone, builds nothing, and the key's other templates still build, as a feed on a fixed host for a page on a host the check refuses.
+The last label is filled only from a domain `hosts.tenant` lists: the page's host itself, so a page on `example.com` fills it too, or its nearest listed parent domain. A page on a domain the list doesn't name fills nothing, so a build needs the domain given among the values. A placeholder elsewhere is left to the values given, whatever its name. A template whose check refuses a value the page filled in, and the values given leave alone, builds nothing, and the key's other templates still build, as a feed on a fixed host for a page on a host the check refuses.
 
 </details>
 
