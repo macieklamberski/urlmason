@@ -4940,6 +4940,34 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    it('should return no main URL for a flag whose value is escaped', () => {
+      const value = 'https://example.com/spip.php?article%312'
+
+      expect(nameFlags.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should read a flag whose value is escaped as not exact', () => {
+      const value = 'https://example.com/spip.php?article%312'
+      const match = nameFlags.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should read a flag a build writes with an escaped value as exact', () => {
+      const table = defineTable([{ key: 'forum', main: 'https://example.com/f.php?{id}-{title}' }])
+      const url = table.buildUrl('forum', { id: '12', title: 'café au lait' })
+      const match = table.readUrl(url ?? '')
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should write a flag a build writes with an escaped value as its own main URL', () => {
+      const table = defineTable([{ key: 'forum', main: 'https://example.com/f.php?{id}-{title}' }])
+      const url = table.buildUrl('forum', { id: '12', title: 'café au lait' })
+
+      expect(table.getMainUrl(url ?? '')).toBe(url)
+    })
+
     it('should read a flag whose fixed name is escaped as not exact', () => {
       const value = 'https://example.com/spip.php?%61rticle12'
       const match = nameFlags.readUrl(value)

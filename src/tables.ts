@@ -731,44 +731,6 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
   }
 }
 
-// Whether a name holds the fixed text of its template as the template writes it, in order and
-// around any value, so an escape in the fixed text, as `%61rticle12` for `article{id}`, shows.
-const isFixedTextWritten = (
-  template: string,
-  name: string,
-  isCaseFree: boolean,
-  spellings: Array<MapText>,
-): boolean => {
-  const toCompared = (text: string): string => {
-    const upper = toUpperCaseEscapes(text)
-
-    return isCaseFree ? upper.toLowerCase() : upper
-  }
-  const written = toCompared(name)
-  let start = 0
-
-  for (const [index, piece] of template.split(placeholderRegex).entries()) {
-    if (index % 2 === 1 || !piece) {
-      continue
-    }
-
-    // Each piece in any spelling the name may take, the first that stands next.
-    const found = spellings
-      .map((spell) => toCompared(spell(piece)))
-      .map((text) => ({ at: written.indexOf(text, start), length: text.length }))
-      .filter(({ at }) => at !== -1)
-      .sort((left, right) => left.at - right.at)[0]
-
-    if (!found) {
-      return false
-    }
-
-    start = found.at + found.length
-  }
-
-  return true
-}
-
 // Whether a table reads a host it writes or lists with or without `www` in front.
 const hasHostWwwMark = (options: UrlTableOptions): boolean => {
   return options.lenient?.hostWww === true
@@ -1599,11 +1561,31 @@ const compileRowTemplate = ({
         return
       }
 
-      // A name escaped where the template writes it otherwise, as `%61rticle12` for `article{id}`,
-      // is read differently from server to server, as a parameter's name is.
-      const spellings = [(fixed: string) => fixed, compiled.encodeFixedQueryName]
+      // A flag's name is a parameter's name, a value it holds included, so one escaped where a
+      // build writes it otherwise, as `%61rticle12` or `article%312` for `article{id}`, is read
+      // differently from server to server. The template's own spelling of its fixed text counts.
+      const { rawName } = pairs[index]
+      const spelledValues: Record<string, string> = {}
 
-      if (!isFixedTextWritten(flag.rawText, pairs[index].rawName, isCaseFree, spellings)) {
+      for (const [group, text] of Object.entries(flagMatch.groups ?? {})) {
+        setKey(spelledValues, getCaptured(group).name, compiled.spellUrlText(text, 'queryName'))
+      }
+
+      const toName = (spellFixed: MapText): string => {
+        return mapTemplate(
+          flag.rawText,
+          (name) => spelledValues[toBareName(name)] ?? '',
+          spellFixed,
+        )
+      }
+      const toCompared = (text: string): string => {
+        const upper = toUpperCaseEscapes(text)
+
+        return isCaseFree ? upper.toLowerCase() : upper
+      }
+      const names = [toName(compiled.encodeFixedQueryName), toName((fixed) => fixed)]
+
+      if (!names.some((name) => toCompared(name) === toCompared(rawName))) {
         return
       }
 
