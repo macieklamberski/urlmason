@@ -187,7 +187,7 @@ const valueRegexes = {
   queryName: toCharacterRegexes(valueCharacters.queryName),
 }
 
-const isQueryPart = (part: SpelledPart): part is 'query' | 'queryName' => {
+export const isQueryPart = (part: SpelledPart): part is 'query' | 'queryName' => {
   return queryParts.includes(part)
 }
 

@@ -41,9 +41,12 @@ import {
 import type { UrlEncoding, UrlLenient, UrlMap, UrlValue, UrlValues } from './types.js'
 import {
   escapeValue,
+  isQueryPart,
   reservedEndRegex,
+  type SpelledPart,
   spellReserved,
   spellText,
+  spellUrlValue,
   spellValue,
 } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
@@ -280,6 +283,9 @@ export type CompiledTemplate = {
   encodeFixedQueryText: MapText
   encodeFixedQueryName: MapText
   toWrittenPair: (text: string) => QueryPair
+  // A value and a pair as a URL spells them, in the spelling a build writes.
+  spellUrlText: (text: string, part: SpelledPart, encoding?: UrlEncoding) => string
+  spellUrlPair: (pair: QueryPair, encoding?: UrlEncoding) => QueryPair
 }
 
 // A text as a pattern: each placeholder a capture, the text around it a literal.
@@ -928,6 +934,12 @@ export const compileTemplate = ({
   const spellQueryText = (text: string, part: QueryPart, encoding?: UrlEncoding): string => {
     return toQueryText(spellText(text, part, encoding))
   }
+  // A value and a pair as a URL spells them, written by the rules a build writes them by.
+  const spellUrlText = (text: string, part: SpelledPart, encoding?: UrlEncoding): string => {
+    const spelled = spellUrlValue(text, part, encoding)
+
+    return isQueryPart(part) ? toQueryText(spelled) : spelled
+  }
   const encodeFixedQueryText: MapText = (text) => spellQueryText(text, 'query')
   const encodeFixedQueryName: MapText = (text) => spellQueryText(text, 'queryName')
   // A pair that opens with `amp;` reads as one behind `&amp;` under the entity mark.
@@ -937,6 +949,15 @@ export const compileTemplate = ({
     }
 
     return toPair(text)
+  }
+  const spellUrlPair = (pair: QueryPair, encoding?: UrlEncoding): QueryPair => {
+    const name = spellUrlText(pair.rawName, 'queryName', encoding)
+
+    if (pair.rawValue === undefined) {
+      return toWrittenPair(name)
+    }
+
+    return toWrittenPair(`${name}=${spellUrlText(pair.rawValue, 'query', encoding)}`)
   }
   // A text as written, with its fixed text taken as `toFixedSource` writes its pattern.
   const toRawQuerySource = (
@@ -1711,5 +1732,7 @@ export const compileTemplate = ({
     encodeFixedQueryText,
     encodeFixedQueryName,
     toWrittenPair,
+    spellUrlText,
+    spellUrlPair,
   }
 }
