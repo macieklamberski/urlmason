@@ -6,14 +6,11 @@ import {
   escapeRegex,
   execOn,
   getQueryParamValues,
-  isBoolean,
   isHttpUrl,
   isNullish,
-  isNumber,
   isObject,
   isPlainObject,
   isPresent,
-  isString,
   parseUrl,
   setKey,
   trimArray,
@@ -79,6 +76,7 @@ import {
 } from './utils/queries.js'
 import { toEscapedLiteralSource, toLengthGuard, toLiteralSource } from './utils/regexes.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
+import { toMapEntries, toMapItems, toValueText } from './utils/values.js'
 
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
 
@@ -326,7 +324,6 @@ const slashRunRegex = /\/+/
 
 // The characters that end a host in a URL.
 const hostDelimiterRegex = /[/?#@\\]/
-const loneSurrogateRegex = /\p{Cs}/u
 
 // The label a host label is converted in front of.
 const contextLabel = 'example'
@@ -442,43 +439,6 @@ const isEmptyList = (placeholder: string): boolean => {
   return emptyListNames.includes(placeholder)
 }
 
-// A map as the names and values it holds, one after another, as `['lang', 'en']`.
-const toMapItems = (map: UrlMap): Array<string> => {
-  return toMapEntries(map).flat()
-}
-
-// A map as its names and values, a name with a list once per item.
-const toMapEntries = (map: UrlMap): Array<[string, string]> => {
-  return Object.entries(map).flatMap(([name, value]) => {
-    return coerceArray(value).map((item): [string, string] => [name, item])
-  })
-}
-
-// Text a value builds from: a string, a number or a boolean, or nothing. A lone surrogate, as text
-// cut inside an emoji, has no UTF-8 form.
-const isTypedText = (item: unknown): boolean => {
-  if (isString(item)) {
-    return !loneSurrogateRegex.test(item)
-  }
-
-  return isNullish(item) || isNumber(item) || isBoolean(item)
-}
-
-// Whether a value builds: text, a list of text, or a map of text or lists of text.
-export const isTypedValue = (value: unknown): boolean => {
-  if (Array.isArray(value)) {
-    return value.every(isTypedText)
-  }
-
-  if (!isObject(value)) {
-    return isTypedText(value)
-  }
-
-  return Object.entries(value).every(([name, item]) => {
-    return isTypedText(name) && coerceArray(item).every(isTypedText)
-  })
-}
-
 // A value as the types write it: a number or a boolean as its text, null as no value, and a map of
 // any prototype as a plain one. A list item or a map entry that holds nothing is left out.
 const toTypedValue = (value: unknown): UrlValue | undefined => {
@@ -539,31 +499,6 @@ const getPlaceholderValue = (params: UrlValues, placeholder: string): UrlValue |
   }
 
   return segments
-}
-
-// A value as one text, as its slot writes it: in a list slot a segment per item and a `name=value`
-// segment per name of a map, and in a slot of one value its items joined by commas.
-export const toSlotText = (value: UrlValue, placeholder: string): string => {
-  if (!isMultiSegment(placeholder)) {
-    return (isPlainObject(value) ? toMapItems(value) : coerceArray(value)).join(',')
-  }
-
-  if (!isPlainObject(value)) {
-    return coerceArray(value).join('/')
-  }
-
-  return toMapEntries(value)
-    .map(([name, item]) => `${name}=${item}`)
-    .join('/')
-}
-
-// A value as text, as a check sees it: a list as its segments joined by `/`.
-export const toValueText = (value: UrlValue): string => {
-  if (isPlainObject(value)) {
-    return toMapItems(value).join(',')
-  }
-
-  return Array.isArray(value) ? value.join('/') : value
 }
 
 // A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own

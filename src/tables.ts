@@ -40,7 +40,6 @@ import {
   encodeLiteral,
   encodeReservedSlot,
   type FlagValueCheck,
-  isTypedValue,
   type ListSplit,
   type ParsedTemplate,
   parseTemplate,
@@ -51,9 +50,7 @@ import {
   type TextPart,
   toAsciiHost,
   toRegexSource,
-  toSlotText,
   toValueParts,
-  toValueText,
 } from './templates.js'
 import type {
   UrlBuildOptions,
@@ -115,6 +112,7 @@ import {
 } from './utils/queries.js'
 import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
+import { isSameValue, isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
 
 // One URL of a row: its main one or an alias.
 type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
@@ -415,12 +413,6 @@ const toUpperCaseEscapes = (text: string): string => {
   return text.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
 }
 
-const toCheckParams = (params: Record<string, UrlValue>): Record<string, string> => {
-  return Object.fromEntries(
-    Object.entries(params).map(([name, value]) => [name, toValueText(value)]),
-  )
-}
-
 // The values with every one the value case mark covers in lowercase, as its main URL holds them.
 // Where a table check or any row check refuses that set, as `en-US` in lowercase, every value stays
 // as written.
@@ -451,35 +443,6 @@ const lowercaseMarked = (
     })
 
   return isRefused ? params : values
-}
-
-// Two values read the same: two strings, or two lists of the same segments.
-const isSameValue = (
-  left: UrlValue | undefined,
-  right: UrlValue | undefined,
-  isSame: (left: string, right: string) => boolean,
-): boolean => {
-  if (left === right) {
-    return true
-  }
-
-  // A passed query reads the same under each name, in any order of the names.
-  if (isPlainObject(left) && isPlainObject(right)) {
-    const names = Object.keys(left)
-
-    return (
-      names.length === Object.keys(right).length &&
-      names.every((name) => isSameValue(left[name], right[name], isSame))
-    )
-  }
-
-  if (!Array.isArray(left) || !Array.isArray(right)) {
-    return isString(left) && isString(right) && isSame(left, right)
-  }
-
-  return (
-    left.length === right.length && left.every((segment, index) => isSame(segment, right[index]))
-  )
 }
 
 // Whether the path behind the base holds fixed text, as `viewtopic.php`, which shows where the
