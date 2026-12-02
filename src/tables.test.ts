@@ -4968,6 +4968,14 @@ describe('defineTable', () => {
       expect(table.getMainUrl(url ?? '')).toBe(url)
     })
 
+    it('should write a flag a strict build escapes in the spelling a pretty build writes', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/n?article{num}' }])
+      const value = 'https://example.com/n?article%3Aa'
+      const expected = 'https://example.com/n?article:a'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read a flag whose fixed name is escaped as not exact', () => {
       const value = 'https://example.com/spip.php?%61rticle12'
       const match = nameFlags.readUrl(value)

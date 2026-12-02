@@ -731,6 +731,8 @@ const getListedDomain = (host: string, entries?: Array<HostEntry>): string | und
   }
 }
 
+const encodings: Array<UrlEncoding> = ['pretty', 'strict']
+
 // Whether a table reads a host it writes or lists with or without `www` in front.
 const hasHostWwwMark = (options: UrlTableOptions): boolean => {
   return options.lenient?.hostWww === true
@@ -1565,17 +1567,20 @@ const compileRowTemplate = ({
       // build writes it otherwise, as `%61rticle12` or `article%312` for `article{id}`, is read
       // differently from server to server. The template's own spelling of its fixed text counts.
       const { rawName } = pairs[index]
-      const spelledValues: Record<string, string> = {}
+      const groups = Object.entries(flagMatch.groups ?? {})
+      // The name a build writes in an encoding, its fixed text as the build or the template does.
+      const toName = (encoding: UrlEncoding, isFixedAsWritten: boolean): string => {
+        const spell: MapText = (text) => compiled.spellUrlText(text, 'queryName', encoding)
+        const values: Record<string, string> = {}
 
-      for (const [group, text] of Object.entries(flagMatch.groups ?? {})) {
-        setKey(spelledValues, getCaptured(group).name, compiled.spellUrlText(text, 'queryName'))
-      }
+        for (const [group, text] of groups) {
+          setKey(values, getCaptured(group).name, spell(text))
+        }
 
-      const toName = (spellFixed: MapText): string => {
         return mapTemplate(
           flag.rawText,
-          (name) => spelledValues[toBareName(name)] ?? '',
-          spellFixed,
+          (name) => values[toBareName(name)] ?? '',
+          isFixedAsWritten ? (fixed) => fixed : spell,
         )
       }
       const toCompared = (text: string): string => {
@@ -1583,7 +1588,10 @@ const compileRowTemplate = ({
 
         return isCaseFree ? upper.toLowerCase() : upper
       }
-      const names = [toName(compiled.encodeFixedQueryName), toName((fixed) => fixed)]
+      const names = encodings.flatMap((encoding) => [
+        toName(encoding, false),
+        toName(encoding, true),
+      ])
 
       if (!names.some((name) => toCompared(name) === toCompared(rawName))) {
         return
