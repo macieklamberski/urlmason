@@ -7808,6 +7808,36 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a main URL spelled as a build writes it', () => {
+    const semicolonFeeds = defineTable(
+      [{ key: 'feed', main: 'https://example.com/feed?a={a}&b={b}' }],
+      { lenient: { semicolonSeparator: true } },
+    )
+    const flagged = defineTable([{ key: 'item', main: 'https://example.com/items?item{id}' }])
+    const entitySearches = defineTable(
+      [{ key: 'search', main: 'https://example.com/search?q={q}{&query*}' }],
+      { lenient: { ampersandEntity: true } },
+    )
+
+    it('should return a URL with a semicolon escaped under the semicolon mark as its main URL', () => {
+      const value = 'https://example.com/feed?a=x%3By&b=1'
+
+      expect(semicolonFeeds.getMainUrl(value)).toBe(value)
+    })
+
+    it('should return a URL with an escaped equals sign in a flag value as its main URL', () => {
+      const value = 'https://example.com/items?item%3D'
+
+      expect(flagged.getMainUrl(value)).toBe(value)
+    })
+
+    it('should return a URL with an escaped entity prefix in a passed name as its main URL', () => {
+      const value = 'https://example.com/search?q=1&amp%3Bx=2'
+
+      expect(entitySearches.getMainUrl(value)).toBe(value)
+    })
+  })
+
   describe('with fixed text the template spells itself', () => {
     const spelled = defineTable([
       { key: 'plus', main: 'https://example.com/plus?a+b=1&v={v}' },

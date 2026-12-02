@@ -84,7 +84,6 @@ import {
   execUnescaped,
   isUtf8Text,
   singleEscapeRegex,
-  spellUrlValue,
   toDecodedText,
   toLowerCaseValue,
   toSpacedText,
@@ -104,7 +103,6 @@ import {
   readSemicolons,
   toFlagNames,
   toPair,
-  toSpelledPair,
   toUrlQuery,
   type UrlQuery,
   writeBase,
@@ -181,6 +179,8 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     // Whether a fixed name of the URL is spelled otherwise than a pretty build writes it, as the
     // template's own `a%41b` for `aAb`.
     hasOtherName: (pairs: Array<QueryPair>) => boolean
+    // A pair as a URL spells it, in the spelling a build of the row writes.
+    spellUrlPair: CompiledTemplate['spellUrlPair']
     // The origin of a template that writes `https` itself, with the host values as the URL has them.
     getHttpsOrigin: (rawParams: RawParams) => string | undefined
     // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
@@ -1034,6 +1034,12 @@ const compileRowTemplate = ({
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
+  // A flag's value sits in its name, so it is spelled as a name.
+  const flagValueNames = new Set(
+    parsed.nameFlags.flatMap((text) =>
+      [...text.matchAll(placeholderRegex)].map(([, name]) => name),
+    ),
+  )
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
   const flagShapes = parsed.nameFlags.map((text) =>
@@ -1676,12 +1682,12 @@ const compileRowTemplate = ({
     }
 
     if (!listNames.has(name)) {
-      return spellUrlValue(value, part)
+      return compiled.spellUrlText(value, flagValueNames.has(name) ? 'queryName' : part)
     }
 
     return value
       .split('/')
-      .map((segment) => spellUrlValue(segment, part))
+      .map((segment) => compiled.spellUrlText(segment, part))
       .join('/')
   }
   const hasOtherName: RowTemplate['hasOtherName'] = (pairs) => {
@@ -1957,6 +1963,7 @@ const compileRowTemplate = ({
     getRawUrl,
     hasPrettierValue,
     hasOtherName,
+    spellUrlPair: compiled.spellUrlPair,
     getHttpsOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,
@@ -2918,7 +2925,7 @@ const createTable = <const Row extends UrlRow>({
       !main.hasPrettierValue(rawRead.params) &&
       !main.hasOtherName(pairs) &&
       (main.passedName === undefined ||
-        pairs.every((pair) => toSpelledPair(pair).text === pair.text))
+        pairs.every((pair) => main.spellUrlPair(pair).text === pair.text))
 
     if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
       const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
@@ -2949,7 +2956,7 @@ const createTable = <const Row extends UrlRow>({
     }
     const keptPairs = pairs
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-      .map((pair) => (main.passedName === undefined ? pair : toSpelledPair(pair)))
+      .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
@@ -3055,7 +3062,7 @@ const createTable = <const Row extends UrlRow>({
           main.passedName === undefined
         )
       })
-      .map((pair) => toSpelledPair(pair, 'strict'))
+      .map((pair) => main.spellUrlPair(pair, 'strict'))
     const pairs = [...parseQuery(builtBody.slice(queryStart)), ...keptPairs]
     const base = writeBase(builtBody.slice(0, queryStart), pairs)
 
