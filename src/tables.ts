@@ -140,7 +140,10 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
     optionalWwwRegex: RegExp
     hostHint?: HostHint
     // Whether the template reads a URL on a host, as a read gates the host.
-    takesHost: (hostname: string) => boolean
+    takesHost: (hostname: string, isWwwOptional?: boolean) => boolean
+    // Whether the host is one a row writes or `hosts` lists, fixed text or one placeholder, not a
+    // tenant's label, which only the tenant `www` mark reads `www` in front of.
+    isNamedHost: boolean
     // The values of a URL the template takes, read as given or with an optional `www`, and with the
     // other trailing slash where its mark covers the template. A row read on the stand-in host gets
     // the scheme, host and base the URL is read under.
@@ -757,11 +760,14 @@ const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl =
 // Whether a host, with or without `www`, is an exact host, one label under a tenant domain, or a
 // subdomain entry or any host under one. `www` is a tenant's label only where it can be a tenant,
 // and in a page table it is read in front of an exact apex host only.
-const isListedHost = (host: string, options: UrlTableOptions): boolean => {
+const isListedHost = (
+  host: string,
+  options: UrlTableOptions,
+  isWwwDropped = hasHostWwwMark(options),
+): boolean => {
   const bareHost = stripWww(host)
   const tenantHosts = options.isWwwTenant ? [host, bareHost] : [bareHost]
   const parentDomains = tenantHosts.map((form) => form.slice(form.indexOf('.') + 1))
-  const isWwwDropped = hasHostWwwMark(options)
 
   return (
     isListedIn(host, options.hosts?.exact) ||
@@ -1080,12 +1086,16 @@ const compileRowTemplate = ({
   const doesClaimUrls = jobs.hostName === undefined || hasHosts
   // The host as given and with an optional `www`, compiled on the first host asked about.
   let hostRegexes: Array<RegExp> | undefined
-  const takesHost: RowTemplate['takesHost'] = (hostname) => {
-    hostRegexes ??= [false, hasHostWwwMark(options)].map((isWwwOptional) => {
-      return toHostPathRegex({ isWwwOptional, pathPattern: '', flags: 'i' })
+  const takesHost: RowTemplate['takesHost'] = (
+    hostname,
+    isWwwOptional = hasHostWwwMark(options),
+  ) => {
+    hostRegexes ??= [false, true].map((isOptional) => {
+      return toHostPathRegex({ isWwwOptional: isOptional, pathPattern: '', flags: 'i' })
     })
+    const regexes = isWwwOptional ? hostRegexes : hostRegexes.slice(0, 1)
 
-    if (!doesClaimUrls || !hostRegexes.some((regex) => regex.test(hostname))) {
+    if (!doesClaimUrls || !regexes.some((regex) => regex.test(hostname))) {
       return false
     }
 
@@ -1097,7 +1107,7 @@ const compileRowTemplate = ({
     }
 
     if (jobs.parentName === undefined) {
-      return isListedHost(hostname, options)
+      return isListedHost(hostname, options, isWwwOptional)
     }
 
     // The tenant domain is the host behind the labels the template writes in front of it.
@@ -1271,7 +1281,7 @@ const compileRowTemplate = ({
       const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
       const isListed = isString(parentValue)
         ? isListedIn(parentValue, options.hosts?.tenant)
-        : isListedHost(url.hostname, options)
+        : isListedHost(url.hostname, options, false)
 
       if (!isListed) {
         return
@@ -1949,6 +1959,7 @@ const compileRowTemplate = ({
     optionalWwwRegex,
     hostHint: toHostHint(),
     takesHost,
+    isNamedHost: jobs.hostName !== undefined || !host.includes('{'),
     readParams,
     readRawParams,
     isCaseKept: (tableUrl, isWwwOptional) => {
@@ -2103,6 +2114,41 @@ const createTable = <const Row extends UrlRow>({
   }
   // A URL whose host and path no template takes is none of the rows, whatever its query.
   const asGivenRegex = joinRegexes(claimed.map((candidate) => candidate.asGivenRegex))
+  // A URL whose `www` host only the host `www` mark reads, as `www.example.com` for a row that
+  // writes or lists `example.com`, is read on the host without `www`, so its values, checks and
+  // main URL hold the host the rows name. A host a row writes or lists itself stays as given.
+  const dropHostWww = (tableUrl: TableUrl): TableUrl => {
+    const { hostname } = tableUrl
+    const takesAsGiven = (host: string, candidates: Array<RowTemplate>): boolean => {
+      return canTakeHost(host) && candidates.some((candidate) => candidate.takesHost(host, false))
+    }
+
+    if (
+      !hasHostWwwMark(options) ||
+      !hostname.startsWith('www.') ||
+      takesAsGiven(hostname, claimed)
+    ) {
+      return tableUrl
+    }
+
+    const bareHost = hostname.slice('www.'.length)
+    // `www` in front of a tenant's host is the tenant `www` mark's to read.
+    const isTenantHost = isListedIn(
+      bareHost.slice(bareHost.indexOf('.') + 1),
+      options.hosts?.tenant,
+    )
+    const namedHosts = claimed.filter((candidate) => candidate.isNamedHost)
+    const isTaken = !isTenantHost && takesAsGiven(bareHost, namedHosts)
+    const url = isTaken ? parseUrl(tableUrl.url.href) : undefined
+
+    if (!url) {
+      return tableUrl
+    }
+
+    url.hostname = bareHost
+
+    return toTableUrl(url)
+  }
   const optionalWwwRegex = joinRegexes(claimed.map((candidate) => candidate.optionalWwwRegex))
 
   // The templates of the key's rows in the order written, each row's main URL before its aliases.
@@ -2505,7 +2551,7 @@ const createTable = <const Row extends UrlRow>({
   // the pairs are the ones of the query with `&amp;` read as `&`.
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const givenUrl = readTableUrl(url)
-    const tableUrl = givenUrl && dropTenantWww(givenUrl, options)
+    const tableUrl = givenUrl && dropHostWww(dropTenantWww(givenUrl, options))
 
     // A host no row takes is none of the rows, so the query is never read for the marks.
     if (!tableUrl || !canTakeHost(tableUrl.hostname)) {
@@ -2539,8 +2585,8 @@ const createTable = <const Row extends UrlRow>({
 
     // A rest value reads the query as the URL spells it, so a mark's rewrite of it read nothing.
     const isRewriteRead = readableUrl !== tableUrl && found.template.restName === undefined
-    const isTenantWwwDropped = tableUrl !== givenUrl
-    const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isTenantWwwDropped
+    const isWwwDropped = tableUrl !== givenUrl
+    const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isWwwDropped
 
     return { ...found, params: found.params, isMarkNeeded }
   }

@@ -29,6 +29,7 @@ type PlayerRow = UrlRow & { ratio?: string }
 const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
 const hexRegex = /^[0-9a-f]+$/i
+const exampleHostRegex = /^example\.(?:com|org)$/
 const exampleSuffixRegex = /^example\.(?:de|fr)$/
 const currencyCodeRegex = /^[A-Z]{3}$/
 const globalDigitsRegex = /^\d+$/g
@@ -7425,7 +7426,7 @@ describe('defineTable', () => {
         main: 'https://{host}/feed',
         options: { hosts: { exact: [groupThenAlternativeRegex] }, lenient: { hostWww: true } },
         value: 'https://www.c.example.com/feed',
-        expected: { host: 'www.c.example.com' },
+        expected: { host: 'c.example.com' },
       },
       {
         main: 'https://blog.{domain}/page',
@@ -8149,6 +8150,431 @@ describe('defineTable', () => {
       const value = 'https://example.com/search?q=1&amp%3Bx=2'
 
       expect(entitySearches.getMainUrl(value)).toBe(value)
+    })
+  })
+
+  describe('with the www matrix', () => {
+    type WwwRead = { host?: string; isLenientMatch: boolean; mainUrl?: string }
+
+    const readWww = (table: ReturnType<typeof defineTable>, url: string): WwwRead | undefined => {
+      const match = table.readUrl(url)
+
+      if (!match) {
+        return
+      }
+
+      const host = match.values.host
+
+      return {
+        host: typeof host === 'string' ? host : undefined,
+        isLenientMatch: match.isLenientMatch,
+        mainUrl: table.getMainUrl(url),
+      }
+    }
+    const hostRow = {
+      key: 'user',
+      main: 'https://{host}/{user}/feed',
+    }
+    const isExampleHost = (host: string): boolean => host === 'example.com'
+    const tables = {
+      fixedHost: [{ key: 'user', main: 'https://example.com/{user}/feed' }],
+      exactHost: [hostRow],
+      patternHost: [hostRow],
+      functionHost: [hostRow],
+      bothHosts: [hostRow],
+      subdomainHost: [hostRow],
+    }
+    const hosts = {
+      fixedHost: undefined,
+      exactHost: { exact: ['example.com'] },
+      patternHost: { exact: [exampleHostRegex] },
+      functionHost: { exact: [isExampleHost] },
+      bothHosts: { exact: ['example.com', 'www.example.com'] },
+      subdomainHost: { subdomain: ['example.com'] },
+    }
+
+    describe('with a fixed host', () => {
+      const plain = defineTable(tables.fixedHost, { hosts: hosts.fixedHost })
+      const marked = defineTable(tables.fixedHost, {
+        hosts: hosts.fixedHost,
+        lenient: { hostWww: true },
+      })
+
+      it('should read the host as written without the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should not read www in front of the host without the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+
+        expect(readWww(plain, value)).toBeUndefined()
+      })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host with the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          isLenientMatch: true,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+    })
+
+    describe('with an exact host', () => {
+      const plain = defineTable(tables.exactHost, { hosts: hosts.exactHost })
+      const marked = defineTable(tables.exactHost, {
+        hosts: hosts.exactHost,
+        lenient: { hostWww: true },
+      })
+
+      it('should read the host as written without the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should not read www in front of the host without the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+
+        expect(readWww(plain, value)).toBeUndefined()
+      })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host with the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: true,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+    })
+
+    describe('with an exact host pattern', () => {
+      const plain = defineTable(tables.patternHost, { hosts: hosts.patternHost })
+      const marked = defineTable(tables.patternHost, {
+        hosts: hosts.patternHost,
+        lenient: { hostWww: true },
+      })
+
+      it('should read the host as written without the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should not read www in front of the host without the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+
+        expect(readWww(plain, value)).toBeUndefined()
+      })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host with the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: true,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+    })
+
+    describe('with an exact host function', () => {
+      const plain = defineTable(tables.functionHost, { hosts: hosts.functionHost })
+      const marked = defineTable(tables.functionHost, {
+        hosts: hosts.functionHost,
+        lenient: { hostWww: true },
+      })
+
+      it('should read the host as written without the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should not read www in front of the host without the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+
+        expect(readWww(plain, value)).toBeUndefined()
+      })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host with the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: true,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+    })
+
+    describe('with an exact host listed with www too', () => {
+      const plain = defineTable(tables.bothHosts, { hosts: hosts.bothHosts })
+      const marked = defineTable(tables.bothHosts, {
+        hosts: hosts.bothHosts,
+        lenient: { hostWww: true },
+      })
+
+      it('should read the host as written without the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host without the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'www.example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://www.example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host with the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'www.example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://www.example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+    })
+
+    describe('with a subdomain entry', () => {
+      const plain = defineTable(tables.subdomainHost, { hosts: hosts.subdomainHost })
+      const marked = defineTable(tables.subdomainHost, {
+        hosts: hosts.subdomainHost,
+        lenient: { hostWww: true },
+      })
+
+      it('should read the host as written without the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host without the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'www.example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://www.example.com/bob/feed',
+        }
+
+        expect(readWww(plain, value)).toEqual(expected)
+      })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should read www in front of the host with the mark', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'www.example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://www.example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+    })
+
+    describe('with a fixed host under each scheme', () => {
+      const httpRow = defineTable([{ key: 'user', main: 'http://example.com/{user}/feed' }], {
+        lenient: { hostWww: true },
+      })
+      const httpsRow = defineTable([{ key: 'user', main: 'https://example.com/{user}/feed' }], {
+        lenient: { hostWww: true },
+      })
+
+      it('should write the host of an http row read on http with www', () => {
+        const value = 'http://www.example.com/bob/feed'
+        const expected = 'http://example.com/bob/feed'
+
+        expect(httpRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the host of an http row read on https with www', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected = 'https://example.com/bob/feed'
+
+        expect(httpRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the host of a https row read on http with www', () => {
+        const value = 'http://www.example.com/bob/feed'
+        const expected = 'https://example.com/bob/feed'
+
+        expect(httpsRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the host of a https row read on https with www', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected = 'https://example.com/bob/feed'
+
+        expect(httpsRow.getMainUrl(value)).toBe(expected)
+      })
+    })
+
+    describe('with a tenant', () => {
+      const tenantRows = [{ key: 'user', main: 'https://{blog}.example.com/{user}/feed' }]
+      const hostMarked = defineTable(tenantRows, {
+        hosts: { tenant: ['example.com'] },
+        lenient: { hostWww: true },
+      })
+      const tenantMarked = defineTable(tenantRows, {
+        hosts: { tenant: ['example.com'] },
+        lenient: { tenantWww: true },
+      })
+
+      it('should not read www in front of a tenant under the host www mark', () => {
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(readWww(hostMarked, value)).toBeUndefined()
+      })
+
+      it('should not read www in front of a tenant beside a host row under the host www mark', () => {
+        const table = defineTable([...tenantRows, hostRow], {
+          hosts: { tenant: ['example.com'] },
+          lenient: { hostWww: true },
+        })
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(readWww(table, value)).toBeUndefined()
+      })
+
+      it('should not read www in front of a tenant of a pattern domain beside a host row', () => {
+        const table = defineTable([...tenantRows, hostRow], {
+          hosts: { tenant: [exampleHostRegex] },
+          lenient: { hostWww: true },
+        })
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(readWww(table, value)).toBeUndefined()
+      })
+
+      it('should not read www in front of a tenant of a function domain beside a host row', () => {
+        const table = defineTable([...tenantRows, hostRow], {
+          hosts: { tenant: [isExampleHost] },
+          lenient: { hostWww: true },
+        })
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(readWww(table, value)).toBeUndefined()
+      })
+
+      it('should read www in front of a tenant under the tenant www mark', () => {
+        const value = 'https://www.alice.example.com/bob/feed'
+        const expected: WwwRead = {
+          isLenientMatch: true,
+          mainUrl: 'https://alice.example.com/bob/feed',
+        }
+
+        expect(readWww(tenantMarked, value)).toEqual(expected)
+      })
     })
   })
 
@@ -11581,7 +12007,7 @@ describe('defineTable', () => {
       it('should read www in front of a listed apex host the list names without it', () => {
         const value = 'https://www.example.com/alice'
         const expected: Record<string, string> = {
-          host: 'www.example.com',
+          host: 'example.com',
           username: 'alice',
           scheme: 'https',
         }
@@ -11613,7 +12039,7 @@ describe('defineTable', () => {
       it('should read www in front of a listed subdomain host in a table without fall-through', () => {
         const value = 'https://www.blog.example.com/alice'
         const expected: Record<string, string> = {
-          host: 'www.blog.example.com',
+          host: 'blog.example.com',
           username: 'alice',
           scheme: 'https',
         }
