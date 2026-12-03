@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import {
   groupReferenceRegex,
+  isCasedSource,
   splitAlternatives,
+  toCaseFreeLiteralSource,
   toLengthGuard,
   toLiteralSource,
   toRunSource,
@@ -212,6 +214,43 @@ describe('toLiteralSource', () => {
     const value = ''
 
     expect(toLiteralSource(value)).toBe(value)
+  })
+})
+
+describe('toCaseFreeLiteralSource', () => {
+  it('should take each letter in either case', () => {
+    const value = 'Feed'
+    const expected = '[Ff][eE][eE][dD]'
+
+    expect(toCaseFreeLiteralSource(value)).toBe(expected)
+  })
+
+  it('should escape a character with no case', () => {
+    const value = '.'
+    const expected = '\\.'
+
+    expect(toCaseFreeLiteralSource(value)).toBe(expected)
+  })
+
+  it('should keep a letter whose capital is two letters as written', () => {
+    const value = 'ß'
+    const expected = 'ß'
+
+    expect(toCaseFreeLiteralSource(value)).toBe(expected)
+  })
+})
+
+describe('isCasedSource', () => {
+  it('should find a letter in a pattern', () => {
+    const value = '^[a-z]+$'
+
+    expect(isCasedSource(value)).toBe(true)
+  })
+
+  it('should find no letter in a pattern of digit and punctuation escapes', () => {
+    const value = '^\\d+\\.\\d+$'
+
+    expect(isCasedSource(value)).toBe(false)
   })
 })
 
