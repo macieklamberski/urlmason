@@ -3,7 +3,6 @@ import {
   decodeFormPart,
   decodePath,
   decodePercent,
-  escapeRegex,
   execOn,
   getQueryParamValues,
   isHttpUrl,
@@ -378,7 +377,7 @@ const toEndingGuard = (
   text: string,
   mapLiteral: MapText,
   isSlashRun = false,
-  toFixedSource: MapText = escapeRegex,
+  toFixedSource: MapText = toLiteralSource,
 ): string => {
   const hasSharedSegment = splitPath(text).some((segment) => {
     return toPlaceholderNames(segment).length > 1
@@ -556,7 +555,7 @@ const toLaterSource = ({ unit }: Capture, separator: string): string | undefined
   }
 
   // Text free of the fixed text, then an end no longer than it, which can be the fixed text.
-  return `(?:(?!${escapeRegex(separator)})${unit})*${unit}{1,${separator.length}}`
+  return `(?:(?!${toLiteralSource(separator)})${unit})*${unit}{1,${separator.length}}`
 }
 
 // A placeholder becomes the capture, the text around it a literal, decoded for a path so an
