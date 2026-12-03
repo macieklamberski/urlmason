@@ -4,7 +4,9 @@ import {
   encodeParserText,
   encodeStrictValue,
   escapeValue,
+  type FixedSpelling,
   isQueryPart,
+  isSpelledAs,
   isUtf8Text,
   spellReserved,
   spellWrittenValue,
@@ -464,6 +466,78 @@ describe('isQueryPart', () => {
     const value = 'queryName'
 
     expect(isQueryPart(value)).toBe(true)
+  })
+})
+
+describe('isSpelledAs', () => {
+  const pathSpelling: FixedSpelling = {
+    isCaseFree: false,
+    isLoose: true,
+    isRun: false,
+    isSlashEscapable: false,
+  }
+  const querySpelling: FixedSpelling = {
+    isCaseFree: false,
+    isLoose: true,
+    isRun: false,
+    isSlashEscapable: true,
+  }
+  const caseFreeSpelling: FixedSpelling = { ...pathSpelling, isCaseFree: true }
+
+  it('should take text spelled as the fixed text', () => {
+    const value = 'feed.xml'
+    const fixed = 'feed.xml'
+
+    expect(isSpelledAs(value, fixed, pathSpelling)).toBe(true)
+  })
+
+  it('should refuse text in another letter case without the case-free spelling', () => {
+    const value = 'Feed.xml'
+    const fixed = 'feed.xml'
+
+    expect(isSpelledAs(value, fixed, pathSpelling)).toBe(false)
+  })
+
+  it('should take text in another letter case under the case-free spelling', () => {
+    const value = 'Feed.xml'
+    const fixed = 'feed.xml'
+
+    expect(isSpelledAs(value, fixed, caseFreeSpelling)).toBe(true)
+  })
+
+  it('should refuse another letter under the case-free spelling', () => {
+    const value = 'food.xml'
+    const fixed = 'feed.xml'
+
+    expect(isSpelledAs(value, fixed, caseFreeSpelling)).toBe(false)
+  })
+
+  it('should refuse another character for an escaped percent sign', () => {
+    const value = '100x'
+    const fixed = '100%25'
+
+    expect(isSpelledAs(value, fixed, pathSpelling)).toBe(false)
+  })
+
+  it('should refuse a slash for an escaped slash in a path', () => {
+    const value = 'a/b'
+    const fixed = 'a%2Fb'
+
+    expect(isSpelledAs(value, fixed, pathSpelling)).toBe(false)
+  })
+
+  it('should refuse an escaped slash for a slash in a path', () => {
+    const value = 'a%2Fb'
+    const fixed = 'a/b'
+
+    expect(isSpelledAs(value, fixed, pathSpelling)).toBe(false)
+  })
+
+  it('should refuse a raw character for its escape in a query', () => {
+    const value = 'a=b'
+    const fixed = 'a%3Db'
+
+    expect(isSpelledAs(value, fixed, querySpelling)).toBe(false)
   })
 })
 
