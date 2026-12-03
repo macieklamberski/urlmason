@@ -39,6 +39,7 @@ const doubledDigitRegex = /^(\d)\1$/
 const lettersAndPipesRegex = /^[a-z|]+$/
 const hyphenFreeRegex = /^[^-]+$/
 const caseFreeLettersRegex = /^[a-z]+$/i
+const caseFreeDigitsRegex = /^\d+$/i
 const lowercaseWordsRegex = /^[a-z ]+$/
 const hostLabelRegex = /^[a-z0-9-]+$/
 const formatRegex = /^(?:rss|atom)$/
@@ -8612,6 +8613,39 @@ describe('defineTable', () => {
       const expected = 'https://example.org/my-post-AB-12'
 
       expect(table.buildUrl('post', value)).toBe(expected)
+    })
+
+    it('should split a segment by a check with the i flag that spells no letter', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{id}-{name}' }], {
+        checks: { id: caseFreeDigitsRegex, name: hostLabelRegex },
+      })
+      const value = 'https://example.com/12-3-post'
+      const expected: ReadValues<typeof table> = { id: '12', name: '3-post' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a host label by a check with the i flag that spells no letter', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://{id}-{name}.example.com/feed' }], {
+        checks: { id: caseFreeDigitsRegex, name: hostLabelRegex },
+      })
+      const value = 'https://12-3-post.example.com/feed'
+      const expected: ReadValues<typeof table> = { id: '12', name: '3-post' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a segment in either case by a check with the i flag that spells a letter', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{name}-{id}' }], {
+        checks: { name: caseFreeLettersRegex, id: hostLabelRegex },
+      })
+      const value = 'https://example.com/MyPost-a-12'
+      const expected: ReadValues<typeof table> = { name: 'MyPost', id: 'a-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
     })
 
     it('should split a segment where a check pattern without the i flag keeps its case', () => {
