@@ -12618,6 +12618,62 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
+    it('should not read a fixed query value in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?format=RSS'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a fixed query value in another case behind which a tail follows as lenient under the text case mark', () => {
+      const table = defineTable(
+        [{ key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' }],
+        { lenient: { textCase: true } },
+      )
+      const value = 'https://example.com/topics/news/page/2?format=RSS'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should not read a query name in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?Format=rss'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read fixed text beside a query value in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'search', main: 'https://example.com/topics/{topic}{/tail*}?q=by:{user}' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?q=BY:alice'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read a flag name in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?xml' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?XML'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read a fragment in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}#!/feed' },
+      ])
+      const value = 'https://example.com/topics/news/page/2#!/Feed'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should read a value of any case its check takes behind which a tail follows', () => {
       const value = 'https://example.com/p/Alice-5/comments'
       const expected: ReadValues<typeof openCheckedName> = {
