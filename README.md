@@ -508,7 +508,7 @@ Returns the row a URL is and its values, or `undefined`. A value reads decoded, 
 
 - `isAliasMatch` says the URL matched an alias.
 - `isExactMatch` says the URL is written as the row writes it: in the same letter case, with the same trailing slash, each own parameter once and no mark needed.
-- `isLenientMatch` says a lenient mark was needed, as for `/Alice/feed/` lowercased to `alice` by the `valueCase` mark, and such a read is never exact.
+- `isLenientMatch` says a lenient mark was needed, as for `/Alice/feed/` lowercased to `alice` by the `valueCase` mark, and such a read is never exact. A URL behind an open tail, which is never exact either, still says whether it needed a mark.
 - `rawValues` holds each value as the URL spells it, for a build to [keep a raw `+`](#plus-signs).
 
 <details>
