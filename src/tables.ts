@@ -3,10 +3,7 @@ import {
   decodePath,
   decodePercent,
   endsWithAnyOf,
-  escapeRegex,
   isAnyOf,
-  isFunction,
-  isHostOf,
   isHttpUrl,
   isPlainObject,
   isPresent,
@@ -25,13 +22,10 @@ import {
   type CheckNames,
   validateCaseMark,
   validateCheckNames,
-  validateCheckRegexAnchors,
-  validateCheckRegexFlags,
   validateEntityNames,
   validateListNames,
   validateListSplit,
   validateOpenTail,
-  validatePatternGroups,
   validateSemicolons,
   validateTenantHost,
 } from './rules.js'
@@ -61,7 +55,6 @@ import type {
   UrlBuildOptions,
   UrlEncoding,
   UrlHiddenRow,
-  UrlHostCheck,
   UrlHosts,
   UrlKeyMatch,
   UrlLenient,
@@ -75,7 +68,13 @@ import type {
   UrlValues,
 } from './types.js'
 import {
-  encodeParserText,
+  type CheckFunction,
+  lowercaseMarked,
+  type RowCheckFunction,
+  toCheckFunctions,
+  toPipeText,
+} from './utils/checks.js'
+import {
   type FixedSpelling,
   isSpelledAs,
   isUtf8Text,
@@ -85,6 +84,18 @@ import {
   toSpacedText,
   toUpperCaseEscapes,
 } from './utils/escapes.js'
+import {
+  anyHostSource,
+  dropTenantWww,
+  getListedDomain,
+  type HostEntry,
+  hasHostWwwMark,
+  isListedHost,
+  isListedIn,
+  isTestedEntry,
+  toEntrySource,
+  toSplitSource,
+} from './utils/hosts.js'
 import {
   hasDotSegment,
   toSegments,
@@ -117,18 +128,26 @@ import {
   toFlagNames,
   toPair,
   toUrlQuery,
-  type UrlQuery,
   writeBase,
   writeQuery,
 } from './utils/queries.js'
-import {
-  groupReferenceRegex,
-  isCasedSource,
-  splitAlternatives,
-  toLengthGuard,
-} from './utils/regexes.js'
+import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
+import {
+  joinRegexes,
+  readQuery,
+  readRootedUrl,
+  readTableUrl,
+  readWrittenRest,
+  type SiteOrigin,
+  standInOrigin,
+  type TableUrl,
+  toShape,
+  toShapePlaceholder,
+  toStandInUrl,
+  toTableUrl,
+} from './utils/urls.js'
 import { isSameValue, isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
 
 // One URL of a row: its main one or an alias.
@@ -252,18 +271,11 @@ type BuiltUrl = {
   refusal?: 'table' | 'row'
 }
 
-type HostEntry = string | RegExp | UrlHostCheck
-
 // The hosts a template can take, as whole hosts and as endings.
 type HostHint = {
   names: Array<string>
   suffixes: Array<string>
 }
-
-// A check of the table gets the value alone, and one of a row the values read beside it.
-type CheckFunction<Rest extends Array<unknown> = []> = (value: string, ...rest: Rest) => boolean
-
-type RowCheckFunction = CheckFunction<[params: Record<string, string | undefined>]>
 
 // A value as the URL spells it, with the part of the URL it was read from.
 type RawParams = Record<string, { value: string; part: TemplatePart }>
@@ -293,27 +305,6 @@ type RawUrl = {
   hash?: string
 }
 
-// A URL as the templates read it: the host joined to the decoded path without its trailing slash,
-// and the query, parsed by the first template that takes the host and path.
-type TableUrl = {
-  url: URL
-  // Read once, since every table asks for it and `URL` writes it anew on each read.
-  hostname: string
-  // The path as the templates read it, and joined to the host, decoded without its trailing slash.
-  path: string
-  hostPath: string
-  // Whether the path ends in a slash, which `hostPath` leaves out.
-  isSlashed: boolean
-  query?: UrlQuery
-}
-
-// The scheme and host of a page, and the tenant domain its host lives under.
-type SiteOrigin = {
-  scheme: string
-  host: string
-  parent?: string
-}
-
 // The scheme, host and base an any-host read takes a URL under.
 type ReadOrigin = SiteOrigin & {
   base?: Array<string>
@@ -340,23 +331,6 @@ type HiddenRead = {
   refusing: RowTemplate
   hidden: RowTemplate
   url: string
-}
-
-type ReadTableUrl = { url: string; tableUrl: TableUrl | undefined }
-
-// A URL split as an any-host read takes it: its path segments, a base read off each, and the
-// stand-in URL behind each base, written and parsed on first use.
-type RootedUrl = {
-  url: string
-  parsedUrl: URL
-  segments: Array<string>
-  // The base lengths a read under the base the path shows tries, shortest first, and the ones
-  // under the slash run mark, where a base holds a run of slashes and ends on a segment.
-  baseLengths: Array<number>
-  runBaseLengths: Array<number>
-  // Each segment decoded, as a base holds it.
-  bases: Array<string>
-  standInUrls: Array<ReadTableUrl | undefined>
 }
 
 // A template of a row, with the table's checks and marks it is read and built under.
@@ -421,148 +395,22 @@ type RootUrlsOptions = {
 
 const slashRunRegex = /\/{2,}/g
 const trailingSlashesRegex = /\/+$/
-const anchorsRegex = /^\^|\$$/g
 // A value every part of a URL reads the same way, so it can move from one part to another.
 const plainValueRegex = /^[\w.~-]+$/
-const captureRegex = /\(\?<p\d+>/g
-const escapedPipeRegex = /%7c/gi
 const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
-const portRegex = /:\d+$/
-// Escapes that match the same text under either case flag, as `\d`, `\W` and `\.`.
-const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
-// A capital, or an escape left that spells a letter, as `\x41`.
-const capitalSourceRegex = /[A-Z]|\\/
 
-// A pattern's source without the escapes the case flag leaves alone.
-const toCasedSource = (pattern: RegExp): string => {
-  return pattern.source.replace(caseFreeEscapeRegex, '')
-}
-
-// Text with `%7C` and `%7c` as the `|` the pipe escape mark reads them as.
-const toPipeText = (text: string): string => {
-  return text.replace(escapedPipeRegex, '|')
-}
-
-// The host a row whose host is one placeholder is read on in any-host reads, with the path behind
-// the base as its path.
-const standInOrigin = 'https://root.invalid'
-// An install sits at most a few segments deep, and each base tried is one more pass over the URL.
-const maxBasePathSegments = 8
-const anyDomainSource = '[^./]+(?:\\.[^./]+)+'
-const anyHostSource = '[^/]+'
 // The values a template builds a URL from to find the rows a check refusal hides, of each kind the
 // first one the checks pass: a value, a reserved value with slashes and a scheme, and a list.
 const sampleValues = ['1', 'a', 'en']
 const sampleReservedValues = ['https://example.com/a/b', 'a/b']
 const sampleLists = [['a', 'b'], ['1']]
 
-// A placeholder in a template's shape: its name left out, its reach over several segments kept.
-const toShapePlaceholder = (_: string, name: string): string => {
-  return name.endsWith('*') ? '{*}' : '{}'
-}
-
-// A template with its placeholders unnamed, so two that differ only in names have one shape.
-const toShape = (text: string): string => {
-  return text.replace(placeholderRegex, toShapePlaceholder)
-}
-
-// A value with its ASCII letters in lowercase, as a rewrite lowercases a URL whose other letters
-// are percent escapes.
-const toAsciiLowerCase = (value: UrlValue): UrlValue => {
-  if (isPlainObject(value)) {
-    return Object.fromEntries(
-      Object.entries(value).map(([name, text]) => {
-        return [name, isString(text) ? toAsciiLowerCaseText(text) : text.map(toAsciiLowerCaseText)]
-      }),
-    )
-  }
-
-  return Array.isArray(value) ? value.map(toAsciiLowerCaseText) : toAsciiLowerCaseText(value)
-}
-
-// The values with every one the value case mark covers in lowercase, as its main URL holds them.
-// Where a table check or any row check refuses that set, as `en-US` in lowercase, every value stays
-// as written.
-const lowercaseMarked = (
-  params: Record<string, UrlValue>,
-  caseNames: Array<string> | undefined,
-  checks: Record<string, CheckFunction>,
-  rowChecks: Record<string, RowCheckFunction>,
-): Record<string, UrlValue> => {
-  const markedNames = (caseNames ?? []).filter((name) => params[name] !== undefined)
-
-  if (markedNames.length === 0) {
-    return params
-  }
-
-  const values = { ...params }
-
-  for (const name of markedNames) {
-    setKey(values, name, toAsciiLowerCase(params[name]))
-  }
-
-  const checkParams = toCheckParams(values)
-  // A row check of another value can read a marked one, as `topic` reading `group`.
-  const isRefused =
-    markedNames.some((name) => checks[name]?.(checkParams[name]) === false) ||
-    Object.entries(checkParams).some(([checkName, text]) => {
-      return rowChecks[checkName]?.(text, checkParams) === false
-    })
-
-  return isRefused ? params : values
-}
-
 // Whether the path behind the base holds fixed text, as `viewtopic.php`, which shows where the
 // base ends. A path of values alone fits behind a base of any length.
 const hasFixedPath = (parsed: ParsedTemplate): boolean => {
   return fixedPathTextRegex.test(parsed.path.replace(placeholderRegex, ''))
-}
-
-// Every check as a function. A host is read with its port, which names no other host, so the check
-// of a name that holds a whole host sees the host alone.
-const toCheckFunctions = <Rest extends Array<unknown>>(
-  checks: Record<string, CheckFunction<Rest> | RegExp | undefined> = {},
-  hostNames: Array<string> = [],
-): Record<string, CheckFunction<Rest>> => {
-  const functions: Record<string, CheckFunction<Rest>> = {}
-
-  for (const [name, check] of Object.entries(checks)) {
-    if (!check) {
-      continue
-    }
-
-    if (isFunction(check)) {
-      setKey(functions, name, check)
-
-      continue
-    }
-
-    validateCheckRegexFlags(name, check)
-    validateCheckRegexAnchors(name, check)
-    validatePatternGroups(name, check)
-
-    // The anchors bind the whole pattern only where no `|` sits outside a group, as in `^\d+|x$`,
-    // and only without the `m` flag, which ends a value at its first line break.
-    const wholeRegex = new RegExp(`^(?:${check.source})$`, check.flags.replace('m', ''))
-
-    setKey(functions, name, (value, ..._rest) => {
-      return wholeRegex.test(value)
-    })
-  }
-
-  for (const name of hostNames) {
-    const hostCheck = functions[name]
-
-    if (hostCheck) {
-      setKey(functions, name, (value, ...rest) => {
-        return hostCheck(value.replace(portRegex, ''), ...rest)
-      })
-    }
-  }
-
-  return functions
 }
 
 // An origin's values under the names that hold the scheme, the host and the tenant domain.
@@ -584,183 +432,6 @@ const toJobValues = (jobs: TemplateJobs | undefined, origin: SiteOrigin): UrlVal
   return values
 }
 
-const toTableUrl = (url: URL): TableUrl => {
-  const path = url.pathname
-
-  return {
-    url,
-    hostname: url.hostname,
-    path,
-    hostPath: `${url.hostname}${decodePath(path)}`.replace(trailingSlashRegex, ''),
-    isSlashed: path.endsWith('/'),
-  }
-}
-
-// The query of a URL, parsed once: a URL no template takes the host and path of is never parsed.
-const readQuery = (tableUrl: TableUrl): UrlQuery => {
-  if (!tableUrl.query) {
-    const { search, hash } = cutHref(tableUrl.url)
-
-    tableUrl.query = toUrlQuery(parseQuery(search), hash)
-  }
-
-  return tableUrl.query
-}
-
-// The query and fragment as the URL spells them, which a mark's rewrite of the query leaves alone.
-const readWrittenRest = (tableUrl: TableUrl): string => {
-  const { search, hash } = cutHref(tableUrl.url)
-
-  return `${search}${hash}`
-}
-
-const toReadTableUrl = (url: string): ReadTableUrl => {
-  const parsedUrl = parseUrl(url)
-
-  if (!parsedUrl || !isHttpUrl(parsedUrl)) {
-    return { url, tableUrl: undefined }
-  }
-
-  // Node 22 keeps a `^` in a path, which newer parsers and a pretty build write as `%5E`.
-  parsedUrl.pathname = encodeParserText(parsedUrl.pathname, 'path')
-
-  return { url, tableUrl: toTableUrl(parsedUrl) }
-}
-
-// Every table is asked about the same URL in turn, so the last URL read is kept for the next one.
-let lastTableUrl: ReadTableUrl | undefined
-
-const readTableUrl = (url: string): TableUrl | undefined => {
-  if (!lastTableUrl || lastTableUrl.url !== url) {
-    lastTableUrl = toReadTableUrl(url)
-  }
-
-  return lastTableUrl.tableUrl
-}
-
-// Every table reads the same URL under any host in turn, so the last one split is kept.
-let lastRootedUrl: RootedUrl | undefined
-
-const readRootedUrl = (url: string): RootedUrl | undefined => {
-  if (lastRootedUrl?.url === url) {
-    return lastRootedUrl
-  }
-
-  const parsedUrl = readTableUrl(url)?.url
-
-  if (!parsedUrl) {
-    return
-  }
-
-  const segments = parsedUrl.pathname.split('/')
-  const baseLengths: Array<number> = []
-  const runBaseLengths: Array<number> = []
-  const maxBaseLength = Math.min(segments.length, maxBasePathSegments + 1)
-
-  for (let baseLength = 1; baseLength <= maxBaseLength; baseLength++) {
-    if (baseLength > 1 && !segments[baseLength - 1]) {
-      continue
-    }
-
-    runBaseLengths.push(baseLength)
-
-    // A base stops in front of the first empty segment, as in `//forum` and `/a//forum`.
-    if (baseLengths.length === baseLength - 1) {
-      baseLengths.push(baseLength)
-    }
-  }
-
-  lastRootedUrl = {
-    url,
-    parsedUrl,
-    segments,
-    baseLengths,
-    runBaseLengths,
-    bases: segments.map(decodePercent),
-    standInUrls: [],
-  }
-
-  return lastRootedUrl
-}
-
-// The URL on the stand-in host that holds the path behind the base, with the query and fragment.
-// It is made the last URL read, so every table reads it parsed once.
-const toStandInUrl = (rootedUrl: RootedUrl, baseLength: number): string => {
-  const { parsedUrl, segments, standInUrls } = rootedUrl
-  let standInUrl = standInUrls[baseLength]
-
-  if (!standInUrl) {
-    const rest = segments
-      .slice(baseLength)
-      .map((segment) => `/${segment}`)
-      .join('')
-
-    standInUrl = toReadTableUrl(`${standInOrigin}${rest}${parsedUrl.search}${parsedUrl.hash}`)
-    standInUrls[baseLength] = standInUrl
-  }
-
-  lastTableUrl = standInUrl
-
-  return standInUrl.url
-}
-
-// One pattern any of the patterns matches, so a table reads a URL on none of its rows at once.
-const joinRegexes = (regexes: Array<RegExp>): RegExp => {
-  // A capture is named, and a name may appear once in a pattern.
-  const sources = regexes.map((regex) => `(?:${regex.source.replace(captureRegex, '(?:')})`)
-
-  // Rows that differ only in their query share one host and path pattern.
-  return new RegExp([...new Set(sources)].join('|') || '(?!)', 'i')
-}
-
-// A function, or a pattern whose flags, groups or capitals would change in the joined host regex,
-// which `isListedHost` tests as written after the match. A host is lowercase in every regex, and
-// the joined ones differ in their `i` flag, so a capital matches only under the pattern's own flag.
-const isTestedEntry = (entry: HostEntry): boolean => {
-  if (isString(entry)) {
-    return false
-  }
-
-  return (
-    isFunction(entry) ||
-    !isAnyOf(entry.flags, ['', 'i']) ||
-    groupReferenceRegex.test(entry.source) ||
-    capitalSourceRegex.test(toCasedSource(entry))
-  )
-}
-
-// A pattern as a regex source without its anchors. Each alternative loses its own anchors, so
-// `^\d+$|^x$` reads as `\d+|x` inside the group.
-const toPatternSource = (pattern: RegExp): string => {
-  const alternatives = splitAlternatives(pattern.source).map((alternative) => {
-    return alternative.replace(anchorsRegex, '')
-  })
-
-  return `(?:${alternatives.join('|')})`
-}
-
-// A host or domain entry as a regex source: a string as a literal, a pattern without its anchors,
-// and a tested entry as any host, as it may take `localhost`, an IP address or `[::1]`.
-const toEntrySource = (entry: HostEntry): string => {
-  if (isString(entry)) {
-    return escapeRegex(entry)
-  }
-
-  if (isFunction(entry) || isTestedEntry(entry)) {
-    return anyHostSource
-  }
-
-  return toPatternSource(entry)
-}
-
-// A check pattern as the source that splits a part two values share. A host is lowercase, so a host
-// pattern that spells a capital is tested after the match, but a value keeps its case, so a check
-// that spells one splits by its own source. Only a group reference, which would point elsewhere in
-// the joined regex, makes a check split as any domain.
-const toSplitSource = (check: RegExp): string => {
-  return groupReferenceRegex.test(check.source) ? anyDomainSource : toPatternSource(check)
-}
-
 // The host strings as a parsed URL spells them, so one written in Unicode or capitals matches.
 const toAsciiHosts = (hosts: UrlHosts | undefined): UrlHosts | undefined => {
   if (!hosts) {
@@ -778,81 +449,7 @@ const toAsciiHosts = (hosts: UrlHosts | undefined): UrlHosts | undefined => {
   }
 }
 
-const isListedIn = (value: string, entries: Array<HostEntry> = []): boolean => {
-  return entries.some((entry) => {
-    return isFunction(entry) ? entry(value) : isHostOf(`https://${value}`, entry)
-  })
-}
-
-// The host or its nearest parent domain an entry lists, tried as `a.b.example.com`, then
-// `b.example.com`, `example.com` and `com`.
-const getListedDomain = (host: string, entries?: Array<HostEntry>): string | undefined => {
-  let start = 0
-
-  while (start !== -1) {
-    const domain = host.slice(start)
-
-    if (isListedIn(domain, entries)) {
-      return domain
-    }
-
-    const dot = host.indexOf('.', start)
-
-    start = dot === -1 ? -1 : dot + 1
-  }
-}
-
 const encodings: Array<UrlEncoding> = ['pretty', 'strict']
-
-// Whether a table reads a host it writes or lists with or without `www` in front.
-const hasHostWwwMark = (options: UrlTableOptions): boolean => {
-  return options.lenient?.hostWww === true
-}
-
-// A URL whose host is `www` in front of a tenant label, as `www.alice.example.com`, read on the
-// tenant's host `alice.example.com` under the tenant `www` mark. A tenant domain's certificate
-// covers one label, so only the host without `www` serves the tenant, and the main URL writes it.
-const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl => {
-  // One `www` only, so `www.www.example.com` is the tenant `www` where `www` can be a tenant.
-  const isWwwFirst = tableUrl.hostname.startsWith('www.')
-  const bareHost = isWwwFirst ? tableUrl.hostname.slice('www.'.length) : tableUrl.hostname
-  const parentDomain = bareHost.slice(bareHost.indexOf('.') + 1)
-  const isTenantWww =
-    options.lenient?.tenantWww === true &&
-    isWwwFirst &&
-    isListedIn(parentDomain, options.hosts?.tenant)
-  const url = isTenantWww ? parseUrl(tableUrl.url.href) : undefined
-
-  if (!url) {
-    return tableUrl
-  }
-
-  url.hostname = bareHost
-
-  return toTableUrl(url)
-}
-
-// Whether a host, with or without `www`, is an exact host, one label under a tenant domain, or a
-// subdomain entry or any host under one. `www` is a tenant's label only where it can be a tenant,
-// and `www` in front of a tenant is the tenant `www` mark's, which reads the URL without it first.
-const isListedHost = (
-  host: string,
-  options: UrlTableOptions,
-  isWwwDropped = hasHostWwwMark(options),
-): boolean => {
-  const bareHost = stripWww(host)
-  const isWwwLabel = host !== bareHost
-  const parentDomain = host.slice(host.indexOf('.') + 1)
-  const isTenantHost =
-    (!isWwwLabel || options.isWwwTenant === true) && isListedIn(parentDomain, options.hosts?.tenant)
-
-  return (
-    isListedIn(host, options.hosts?.exact) ||
-    (isWwwDropped && isListedIn(bareHost, options.hosts?.exact)) ||
-    isTenantHost ||
-    getListedDomain(host, options.hosts?.subdomain) !== undefined
-  )
-}
 
 // A template as two functions: the values of a URL it takes, and its URL for a page's values.
 const compileRowTemplate = ({
