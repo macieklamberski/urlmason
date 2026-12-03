@@ -40,6 +40,12 @@ const toTextBytes = (text: string): Uint8Array => {
 // Text decoded to the bytes it writes and read as UTF-8, so a byte no character holds reads as
 // U+FFFD, as `URLSearchParams` decodes it, and `%E9` and `%EF%BF%BD` read the same.
 export const toDecodedText = (text: string): string => {
+  // A text with no escape decodes as written, but a lone surrogate as U+FFFD and a leading U+FEFF
+  // dropped as a byte order mark.
+  if (!text.includes('%') && text.charCodeAt(0) !== 0xfeff) {
+    return text.toWellFormed()
+  }
+
   return textDecoder.decode(toTextBytes(text))
 }
 
