@@ -233,7 +233,7 @@ describe('toEscapedLiteralSource', () => {
 
   it('should take the escape of a letter in either case when case free', () => {
     const value = 't'
-    const expected = '(?:t|%74|%54)'
+    const expected = '(?:[tT]|%74|%54)'
 
     expect(toEscapedLiteralSource(value, true, false)).toBe(expected)
   })

@@ -134,6 +134,8 @@ const casedApexHostRegex = /^EXAMPLE\.com$/
 const uppercaseCodeRegex = /^[A-Z]{2}$/
 const caseFreeSlugRegex = /^[a-z]+-[a-z]+$/i
 const twoWordsRegex = /^[a-z]+-[a-z]+$/
+const hyphenatedLettersRegex = /^[a-z-]+$/
+const upperCodeRegex = /^[A-Z0-9-]+$/
 const filePathRegex = /^[a-z/]+$/
 const letterRegex = /^[a-z]$/
 const languageRegex = /^[a-z]{2}$/
@@ -8492,6 +8494,112 @@ describe('defineTable', () => {
       })
       const value = 'https://example.com/my-post-a-12.xml'
       const expected: UrlRawValues = { name: 'my-post', id: 'a-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.rawValues).toEqual(expected)
+    })
+
+    it('should split a segment where a check pattern without the i flag keeps its case', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{name}-{id}' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+      })
+      const value = 'https://example.com/my-post-AB-12'
+      const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a query value where a check pattern without the i flag keeps its case', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post?v={name}-{id}' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+      })
+      const value = 'https://example.com/post?v=my-post-AB-12'
+      const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a fragment segment where a check pattern without the i flag keeps its case', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post#{name}-{id}' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+      })
+      const value = 'https://example.com/post#my-post-AB-12'
+      const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a flag name where a check pattern without the i flag keeps its case', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post?{name}-{id}' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+      })
+      const value = 'https://example.com/post?my-post-AB-12'
+      const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should write the main URL of a segment a check pattern without the i flag splits under the text case mark', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/p/{name}-{id}.xml' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+        lenient: { textCase: true },
+      })
+      const value = 'https://example.com/P/my-post-AB-12.XML'
+      const expected = 'https://example.com/p/my-post-AB-12.xml'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read the raw values of a segment a check pattern without the i flag splits under the text case mark', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/p/{name}-{id}' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+        lenient: { textCase: true },
+      })
+      const value = 'https://example.com/P/my-post-AB-12'
+      const expected: UrlRawValues = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.rawValues).toEqual(expected)
+    })
+
+    it('should read the raw values of a query value a check pattern without the i flag splits under the text case mark', () => {
+      const table = defineTable(
+        [{ key: 'post', main: 'https://example.com/post?v=p-{name}-{id}' }],
+        {
+          checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+          lenient: { textCase: true },
+        },
+      )
+      const value = 'https://example.com/post?v=P-my-post-AB-12'
+      const expected: UrlRawValues = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.rawValues).toEqual(expected)
+    })
+
+    it('should read the raw values of a fragment segment a check pattern without the i flag splits under the text case mark', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post#p-{name}-{id}' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+        lenient: { textCase: true },
+      })
+      const value = 'https://example.com/post#P-my-post-AB-12'
+      const expected: UrlRawValues = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.rawValues).toEqual(expected)
+    })
+
+    it('should read the raw values of a flag name a check pattern without the i flag splits under the text case mark', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post?p-{name}-{id}' }], {
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+        lenient: { textCase: true },
+      })
+      const value = 'https://example.com/post?P-my-post-AB-12'
+      const expected: UrlRawValues = { name: 'my-post', id: 'AB-12' }
       const match = table.readUrl(value)
 
       expect(match?.rawValues).toEqual(expected)

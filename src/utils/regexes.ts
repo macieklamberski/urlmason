@@ -6,6 +6,10 @@ import type { MapText } from './texts.js'
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 const hexLetterRegex = /[a-f]/i
 export const slashesRegex = /\/+/
+// An escape that takes the same text under either case flag, as `\d`, `\W` and `\.`.
+const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
+// A letter, or an escape left that may spell one.
+const casedSourceRegex = /\p{L}|\\/u
 // A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
 // `%`, which split or end the path or open an escape.
 const pathTextRegex = /^[!-~]$(?<![/?#%])/
@@ -72,11 +76,41 @@ const toHexDigitSource = (digit: string): string => {
   return hexLetterRegex.test(digit) ? `[${digit.toUpperCase()}${digit.toLowerCase()}]` : digit
 }
 
+// An escape as a pattern that takes it in either case of hex.
+const toTripletSource = (triplet: string): string => {
+  return `%${toHexDigitSource(triplet[1])}${toHexDigitSource(triplet[2])}`
+}
+
 // Fixed text as a pattern that takes each of its escapes in either case of hex.
 export const toLiteralSource = (text: string): string => {
-  return mapEscapes(text, escapeRegex, (triplet) => {
-    return `%${toHexDigitSource(triplet[1])}${toHexDigitSource(triplet[2])}`
-  })
+  return mapEscapes(text, escapeRegex, toTripletSource)
+}
+
+// A character as a pattern that takes it in every case the `i` flag folds it to. One whose other
+// case is two characters, as `ß`, and one past the code units the flag folds, stays as written.
+const toCaseFreeCharacterSource = (character: string): string => {
+  const cases = [...new Set([character, character.toLowerCase(), character.toUpperCase()])]
+
+  if (cases.length === 1 || cases.some((spelling) => spelling.length > 1)) {
+    return escapeRegex(character)
+  }
+
+  return `[${cases.join('')}]`
+}
+
+// Fixed text as a pattern that takes it in any letter case without the `i` flag, as `[pP]` for `p`.
+export const toCaseFreeLiteralSource = (text: string): string => {
+  return mapEscapes(
+    text,
+    (piece) => [...piece].map(toCaseFreeCharacterSource).join(''),
+    toTripletSource,
+  )
+}
+
+// Whether a pattern spells a letter, which a regex with the `i` flag takes in either case. An
+// escape such as `\d` takes no letter, and one such as `\x41` may.
+export const isCasedSource = (source: string): boolean => {
+  return casedSourceRegex.test(source.replace(caseFreeEscapeRegex, ''))
 }
 
 // A character's escape in either case of hex, as `%3[aA]` for `:`.
@@ -87,13 +121,15 @@ const toEscapeSource = (character: string): string => {
 }
 
 // Fixed text as a pattern that also takes each character as its escape, a slash only with
-// `isSlashEscapable`, since a path reads `%2F` as no separator. A case free one takes a letter's
-// escape in either case too, as `%54` and `%74` for `t`.
+// `isSlashEscapable`, since a path reads `%2F` as no separator. A case free one takes a letter and
+// its escape in either case too, as `T`, `%54` and `%74` for `t`, without the `i` flag.
 export const toEscapedLiteralSource = (
   text: string,
   isCaseFree: boolean,
   isSlashEscapable: boolean,
 ): string => {
+  const toCharacterSource = isCaseFree ? toCaseFreeCharacterSource : escapeRegex
+
   return text
     .split(singleEscapeRegex)
     .map((piece, index) => {
@@ -108,7 +144,7 @@ export const toEscapedLiteralSource = (
 
         return isSlashEscapable || !pathTextRegex.test(character)
           ? toLiteralSource(piece)
-          : `(?:${toLiteralSource(piece)}|${escapeRegex(character)})`
+          : `(?:${toLiteralSource(piece)}|${toCharacterSource(character)})`
       }
 
       return [...piece]
@@ -122,7 +158,7 @@ export const toEscapedLiteralSource = (
             : [character]
           const escapes = cases.map(toEscapeSource)
 
-          return `(?:${[escapeRegex(character), ...escapes].join('|')})`
+          return `(?:${[toCharacterSource(character), ...escapes].join('|')})`
         })
         .join('')
     })
