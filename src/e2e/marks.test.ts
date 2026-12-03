@@ -57,6 +57,13 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
           return
         }
 
+        // A template the trailing slash mark lets read the URL in its turn yields it to a template
+        // of its shape that writes the slash, which reads it as written: README, "Only a template
+        // of its shape that writes the URL's slash goes ahead of it".
+        if (isOtherTemplate && mark === 'trailingSlash') {
+          return
+        }
+
         expect(markedMatch?.key).toBe(match.key)
         expect(markedMatch?.values).toEqual(match.values)
 
