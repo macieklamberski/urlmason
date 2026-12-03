@@ -33,6 +33,7 @@ const hexRegex = /^[0-9a-f]+$/i
 const exampleHostRegex = /^example\.(?:com|org)$/
 const exampleSuffixRegex = /^example\.(?:de|fr)$/
 const currencyCodeRegex = /^[A-Z]{3}$/
+const pairedNameRegex = /^[A-Z][a-z]\+[A-Z][a-z]+$/
 const globalDigitsRegex = /^\d+$/g
 const unanchoredDigitsRegex = /\d+$/
 const doubledDigitRegex = /^(\d)\1$/
@@ -7924,6 +7925,73 @@ describe('defineTable', () => {
       const expected = 'https://example.com/tag/hyde+park'
       const match = cased.readUrl(value)
       const built = cased.buildUrl('tag', match?.values, { rawValues: match?.rawValues })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build a raw value in another case where the value case mark covers it', () => {
+      const rooms = defineTable([{ key: 'room', main: 'https://example.com/{room}{/tail*}' }])
+      const value = 'https://example.com/C+Plus/'
+      const expected = 'https://example.com/c+plus/latest.xml'
+      const match = rooms.readUrl(value)
+      const feeds = defineTable([{ key: 'press', main: 'https://example.com/{room}/latest.xml' }], {
+        lenient: { valueCase: ['room'] },
+      })
+      const built = feeds.buildUrl('press', match?.values, { rawValues: match?.rawValues })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build a raw list in another case where the value case mark covers it', () => {
+      const table = defineTable([{ key: 'labels', main: 'https://example.com/labels{/labels*}' }], {
+        lenient: { valueCase: ['labels'] },
+      })
+      const value = { labels: ['C+Plus', 'Hyde%2BPark'] }
+      const expected = 'https://example.com/labels/c+plus/hyde%2Bpark'
+      const built = table.buildUrl('labels', value, { rawValues: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build a raw value with a letter outside ASCII under the value case mark', () => {
+      const feeds = defineTable([{ key: 'press', main: 'https://example.com/{room}/latest.xml' }], {
+        lenient: { valueCase: ['room'] },
+      })
+      const value = { room: 'Ä+Plus' }
+      const expected = 'https://example.com/%C3%84+plus/latest.xml'
+      const built = feeds.buildUrl('press', value, { rawValues: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should not build a raw value that differs in more than case under the value case mark', () => {
+      const feeds = defineTable([{ key: 'press', main: 'https://example.com/{room}/latest.xml' }], {
+        lenient: { valueCase: ['room'] },
+      })
+      const value = { room: 'c plus' }
+      const expected = 'https://example.com/c%20plus/latest.xml'
+      const built = feeds.buildUrl('press', value, { rawValues: { room: 'C%2BPlus' } })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should not build a raw value in another case without the value case mark', () => {
+      const feeds = defineTable([{ key: 'press', main: 'https://example.com/{room}/latest.xml' }])
+      const value = { room: 'c+plus' }
+      const expected = 'https://example.com/c%2Bplus/latest.xml'
+      const built = feeds.buildUrl('press', value, { rawValues: { room: 'C+Plus' } })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build a raw value as written where a check refuses it in lowercase', () => {
+      const feeds = defineTable([{ key: 'press', main: 'https://example.com/{room}/latest.xml' }], {
+        checks: { room: pairedNameRegex },
+        lenient: { valueCase: ['room'] },
+      })
+      const value = { room: 'Cc+Plus' }
+      const expected = 'https://example.com/Cc+Plus/latest.xml'
+      const built = feeds.buildUrl('press', value, { rawValues: value })
 
       expect(built).toBe(expected)
     })

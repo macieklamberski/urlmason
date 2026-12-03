@@ -363,7 +363,7 @@ Servers split on a raw `+` in a path. Some read it as a space and some as a plus
 
 - `getMainUrl` keeps both, so `/tag/Hyde+Park` and `/tag/Hyde%2BPark` are two main URLs.
 - `readUrl` returns `rawValues`, each value as the URL spells it, as `{ tag: 'Hyde+Park' }`, a list as its segments and a passed query as a map. A URL behind an open tail and a base read on any host have them too. Values that share a segment, a host label, a query value or a fragment split where `values` split, so `art-deco%2D12` on `/{slug}-{id}` spells `{ slug: 'art-deco', id: '12' }`.
-- `buildUrl` takes `{ rawValues }` and writes a path or fragment value as its raw value does, where the raw value decodes to the value. A value changed after the read, as one lowercased, builds as if it had none.
+- `buildUrl` takes `{ rawValues }` and writes a path or fragment value as its raw value does, where the raw value decodes to the value. A value changed after the read, as one lowercased, builds as if it had none. Where the building table's [`valueCase` mark](#definetablerows-options) writes the value in lowercase, a raw value that differs from it only in ASCII letter case is written in lowercase too, so a raw `C+Plus` builds `c+plus`.
 
 ```typescript
 const pages = defineTable([{ key: 'tag', main: 'https://example.com/tag/{tag}' }])

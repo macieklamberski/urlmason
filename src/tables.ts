@@ -2183,9 +2183,27 @@ const compileRowTemplate = ({
       setKey(values, name, lowercaseValues[toBareName(name)])
     }
 
-    const url = builtCompiled.fill(values, encoding, rawValues)
+    // A raw value of a value the mark lowercased is lowercased as a read lowercases it, so a raw
+    // `C+Plus` spells the value `c+plus`.
+    const caseRawValues: UrlRawValues = { ...rawValues }
+
+    if (lowercaseValues !== bareValues) {
+      for (const name of lenient?.valueCase ?? []) {
+        const rawValue = caseRawValues[name]
+
+        if (isString(rawValue)) {
+          setKey(caseRawValues, name, toLowerCaseValue(rawValue))
+        }
+
+        if (Array.isArray(rawValue)) {
+          setKey(caseRawValues, name, rawValue.map(toLowerCaseValue))
+        }
+      }
+    }
+
+    const url = builtCompiled.fill(values, encoding, caseRawValues)
     // A base is read apart from the rest of the URL, as a read under a base takes it.
-    const ownUrl = hasBase ? compiled.fill(values, encoding, rawValues) : url
+    const ownUrl = hasBase ? compiled.fill(values, encoding, caseRawValues) : url
     const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
     const tableUrl = parsedUrl && toTableUrl(parsedUrl)
     const base = hasBase ? { base: values['base*'] } : undefined
@@ -2215,7 +2233,7 @@ const compileRowTemplate = ({
     const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
       const name = toBareName(placeholder)
 
-      return isReadBack(placeholder, value, readValues[name], encoding, rawValues?.[name])
+      return isReadBack(placeholder, value, readValues[name], encoding, caseRawValues[name])
     })
 
     return isBuiltAsGiven ? { url } : { refusal: 'table' }
