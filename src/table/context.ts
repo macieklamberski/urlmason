@@ -7,6 +7,7 @@ import type {
 } from '../templates.js'
 import type {
   UrlEncoding,
+  UrlLenient,
   UrlRawValues,
   UrlRow,
   UrlTableOptions,
@@ -207,6 +208,7 @@ export type TableContext<Row extends UrlRow> = {
   compiledRows: Array<Array<RowTemplate>>
   claimed: Array<RowTemplate>
   options: UrlTableOptions
+  lenient: UrlLenient
   checks: Record<string, CheckFunction>
   rowChecks: Array<Record<string, RowCheckFunction>>
   readTemplate: (url: string, origin?: ReadOrigin) => FoundTemplate | undefined
