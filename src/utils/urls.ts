@@ -1,0 +1,190 @@
+import { decodePath, decodePercent, isHttpUrl, parseUrl } from 'trousse'
+import { encodeParserText } from './escapes.js'
+import { trailingSlashRegex } from './paths.js'
+import { placeholderRegex } from './placeholders.js'
+import { cutHref, parseQuery, toUrlQuery, type UrlQuery } from './queries.js'
+
+// A URL as the templates read it: the host joined to the decoded path without its trailing slash,
+// and the query, parsed by the first template that takes the host and path.
+export type TableUrl = {
+  url: URL
+  // Read once, since every table asks for it and `URL` writes it anew on each read.
+  hostname: string
+  // The path as the templates read it, and joined to the host, decoded without its trailing slash.
+  path: string
+  hostPath: string
+  // Whether the path ends in a slash, which `hostPath` leaves out.
+  isSlashed: boolean
+  query?: UrlQuery
+}
+
+// The scheme and host of a page, and the tenant domain its host lives under.
+export type SiteOrigin = {
+  scheme: string
+  host: string
+  parent?: string
+}
+
+type ReadTableUrl = { url: string; tableUrl: TableUrl | undefined }
+
+// A URL split as an any-host read takes it: its path segments, a base read off each, and the
+// stand-in URL behind each base, written and parsed on first use.
+type RootedUrl = {
+  url: string
+  parsedUrl: URL
+  segments: Array<string>
+  // The base lengths a read under the base the path shows tries, shortest first, and the ones
+  // under the slash run mark, where a base holds a run of slashes and ends on a segment.
+  baseLengths: Array<number>
+  runBaseLengths: Array<number>
+  // Each segment decoded, as a base holds it.
+  bases: Array<string>
+  standInUrls: Array<ReadTableUrl | undefined>
+}
+
+const captureRegex = /\(\?<p\d+>/g
+
+// The host a row whose host is one placeholder is read on in any-host reads, with the path behind
+// the base as its path.
+export const standInOrigin = 'https://root.invalid'
+// An install sits at most a few segments deep, and each base tried is one more pass over the URL.
+const maxBasePathSegments = 8
+
+// A placeholder in a template's shape: its name left out, its reach over several segments kept.
+export const toShapePlaceholder = (_: string, name: string): string => {
+  return name.endsWith('*') ? '{*}' : '{}'
+}
+
+// A template with its placeholders unnamed, so two that differ only in names have one shape.
+export const toShape = (text: string): string => {
+  return text.replace(placeholderRegex, toShapePlaceholder)
+}
+
+export const toTableUrl = (url: URL): TableUrl => {
+  const path = url.pathname
+
+  return {
+    url,
+    hostname: url.hostname,
+    path,
+    hostPath: `${url.hostname}${decodePath(path)}`.replace(trailingSlashRegex, ''),
+    isSlashed: path.endsWith('/'),
+  }
+}
+
+// The query of a URL, parsed once: a URL no template takes the host and path of is never parsed.
+export const readQuery = (tableUrl: TableUrl): UrlQuery => {
+  if (!tableUrl.query) {
+    const { search, hash } = cutHref(tableUrl.url)
+
+    tableUrl.query = toUrlQuery(parseQuery(search), hash)
+  }
+
+  return tableUrl.query
+}
+
+// The query and fragment as the URL spells them, which a mark's rewrite of the query leaves alone.
+export const readWrittenRest = (tableUrl: TableUrl): string => {
+  const { search, hash } = cutHref(tableUrl.url)
+
+  return `${search}${hash}`
+}
+
+const toReadTableUrl = (url: string): ReadTableUrl => {
+  const parsedUrl = parseUrl(url)
+
+  if (!parsedUrl || !isHttpUrl(parsedUrl)) {
+    return { url, tableUrl: undefined }
+  }
+
+  // Node 22 keeps a `^` in a path, which newer parsers and a pretty build write as `%5E`.
+  parsedUrl.pathname = encodeParserText(parsedUrl.pathname, 'path')
+
+  return { url, tableUrl: toTableUrl(parsedUrl) }
+}
+
+// Every table is asked about the same URL in turn, so the last URL read is kept for the next one.
+let lastTableUrl: ReadTableUrl | undefined
+
+export const readTableUrl = (url: string): TableUrl | undefined => {
+  if (!lastTableUrl || lastTableUrl.url !== url) {
+    lastTableUrl = toReadTableUrl(url)
+  }
+
+  return lastTableUrl.tableUrl
+}
+
+// Every table reads the same URL under any host in turn, so the last one split is kept.
+let lastRootedUrl: RootedUrl | undefined
+
+export const readRootedUrl = (url: string): RootedUrl | undefined => {
+  if (lastRootedUrl?.url === url) {
+    return lastRootedUrl
+  }
+
+  const parsedUrl = readTableUrl(url)?.url
+
+  if (!parsedUrl) {
+    return
+  }
+
+  const segments = parsedUrl.pathname.split('/')
+  const baseLengths: Array<number> = []
+  const runBaseLengths: Array<number> = []
+  const maxBaseLength = Math.min(segments.length, maxBasePathSegments + 1)
+
+  for (let baseLength = 1; baseLength <= maxBaseLength; baseLength++) {
+    if (baseLength > 1 && !segments[baseLength - 1]) {
+      continue
+    }
+
+    runBaseLengths.push(baseLength)
+
+    // A base stops in front of the first empty segment, as in `//forum` and `/a//forum`.
+    if (baseLengths.length === baseLength - 1) {
+      baseLengths.push(baseLength)
+    }
+  }
+
+  lastRootedUrl = {
+    url,
+    parsedUrl,
+    segments,
+    baseLengths,
+    runBaseLengths,
+    bases: segments.map(decodePercent),
+    standInUrls: [],
+  }
+
+  return lastRootedUrl
+}
+
+// The URL on the stand-in host that holds the path behind the base, with the query and fragment.
+// It is made the last URL read, so every table reads it parsed once.
+export const toStandInUrl = (rootedUrl: RootedUrl, baseLength: number): string => {
+  const { parsedUrl, segments, standInUrls } = rootedUrl
+  let standInUrl = standInUrls[baseLength]
+
+  if (!standInUrl) {
+    const rest = segments
+      .slice(baseLength)
+      .map((segment) => `/${segment}`)
+      .join('')
+
+    standInUrl = toReadTableUrl(`${standInOrigin}${rest}${parsedUrl.search}${parsedUrl.hash}`)
+    standInUrls[baseLength] = standInUrl
+  }
+
+  lastTableUrl = standInUrl
+
+  return standInUrl.url
+}
+
+// One pattern any of the patterns matches, so a table reads a URL on none of its rows at once.
+export const joinRegexes = (regexes: Array<RegExp>): RegExp => {
+  // A capture is named, and a name may appear once in a pattern.
+  const sources = regexes.map((regex) => `(?:${regex.source.replace(captureRegex, '(?:')})`)
+
+  // Rows that differ only in their query share one host and path pattern.
+  return new RegExp([...new Set(sources)].join('|') || '(?!)', 'i')
+}
