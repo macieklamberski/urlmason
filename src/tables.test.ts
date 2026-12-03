@@ -39,6 +39,7 @@ const doubledDigitRegex = /^(\d)\1$/
 const lettersAndPipesRegex = /^[a-z|]+$/
 const hyphenFreeRegex = /^[^-]+$/
 const caseFreeLettersRegex = /^[a-z]+$/i
+const caseFreeDigitsRegex = /^\d+$/i
 const lowercaseWordsRegex = /^[a-z ]+$/
 const hostLabelRegex = /^[a-z0-9-]+$/
 const formatRegex = /^(?:rss|atom)$/
@@ -140,6 +141,12 @@ const upperCodeRegex = /^[A-Z0-9-]+$/
 const filePathRegex = /^[a-z/]+$/
 const letterRegex = /^[a-z]$/
 const languageRegex = /^[a-z]{2}$/
+const caseFreeLanguageRegex = /^[a-z]{2}$/i
+const localHostRegex = /^localhost$/
+const caseFreeLocalHostRegex = /^localhost$/i
+const numberedNodeRegex = /^node\d+$/
+const escapedCapitalHostRegex = /^\x41[.]example$/
+const subtractedLetterHostRegex = /^[[a-z]--[x]]+\.example$/v
 const segmentsRegex = /^[\w.=-]+(?:\/[\w.=-]+)*$/
 
 type KeyedTable = {
@@ -6656,6 +6663,17 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should read a query name escaped behind a run of trailing slashes where the row writes it plain', () => {
+      const value = 'https://example.com/blog//?%69d=12'
+      const expected: ReadValues<typeof table> = { id: '12' }
+      const table = defineTable([{ key: 'blog', main: 'https://example.com/blog?id={id}' }], {
+        lenient: { slashRun: true, trailingSlash: true },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a run of slashes in front of fixed text as one slash', () => {
       const value = 'https://example.com//feed/12'
       const expected: ReadValues<typeof items> = { id: '12' }
@@ -7600,6 +7618,15 @@ describe('defineTable', () => {
     ])
     const rawPipePath = defineTable([{ key: 'post', main: 'https://example.com/a|b/{id}' }])
     const rawPipeFragment = defineTable([{ key: 'post', main: 'https://example.com/{id}#a|b' }])
+
+    it('should read a query name escaped on a root path where the row writes it plain', () => {
+      const value = 'https://example.com/?%69d=12'
+      const expected: ReadValues<typeof table> = { id: '12' }
+      const table = defineTable([{ key: 'item', main: 'https://example.com/?id={id}' }])
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
 
     it('should build an escape a query reads the same raw decoded in a fixed value', () => {
       const value = { page: '2' }
@@ -8574,6 +8601,54 @@ describe('defineTable', () => {
       expect(match?.rawValues).toEqual(expected)
     })
 
+    it('should build a segment a check pattern without the i flag splits on a host the table does not list', () => {
+      const table = defineTable([{ key: 'post', main: 'https://{host}/{name}-{id}' }], {
+        hosts: { exact: ['example.com'] },
+        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+      })
+      const value = {
+        host: 'example.org',
+        name: 'my-post',
+        id: 'AB-12',
+      }
+      const expected = 'https://example.org/my-post-AB-12'
+
+      expect(table.buildUrl('post', value)).toBe(expected)
+    })
+
+    it('should split a segment by a check with the i flag that spells no letter', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{id}-{name}' }], {
+        checks: { id: caseFreeDigitsRegex, name: hostLabelRegex },
+      })
+      const value = 'https://example.com/12-3-post'
+      const expected: ReadValues<typeof table> = { id: '12', name: '3-post' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a host label by a check with the i flag that spells no letter', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://{id}-{name}.example.com/feed' }], {
+        checks: { id: caseFreeDigitsRegex, name: hostLabelRegex },
+      })
+      const value = 'https://12-3-post.example.com/feed'
+      const expected: ReadValues<typeof table> = { id: '12', name: '3-post' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should split a segment in either case by a check with the i flag that spells a letter', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{name}-{id}' }], {
+        checks: { name: caseFreeLettersRegex, id: hostLabelRegex },
+      })
+      const value = 'https://example.com/MyPost-a-12'
+      const expected: ReadValues<typeof table> = { name: 'MyPost', id: 'a-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should split a segment where a check pattern without the i flag keeps its case', () => {
       const table = defineTable([{ key: 'post', main: 'https://example.com/{name}-{id}' }], {
         checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
@@ -8591,6 +8666,30 @@ describe('defineTable', () => {
       })
       const value = 'https://example.com/post?v=my-post-AB-12'
       const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should refuse an ASCII letter for a fixed letter past ASCII where a check pattern without the i flag splits a query value', () => {
+      const table = defineTable(
+        [{ key: 'listing', main: 'https://example.com/ara?q=ılan-{name}-{id}' }],
+        { checks: { name: hyphenatedLettersRegex, id: upperCodeRegex } },
+      )
+      const value = 'https://example.com/ara?q=Ilan-ev-AB-12'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read every letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value', () => {
+      const table = defineTable(
+        [{ key: 'unit', main: 'https://example.com/units?q=µ{name}-{id}' }],
+        {
+          checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+        },
+      )
+      const value = 'https://example.com/units?q=%CE%BCmeter-AB-12'
+      const expected: ReadValues<typeof table> = { name: 'meter', id: 'AB-12' }
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
@@ -8820,6 +8919,15 @@ describe('defineTable', () => {
       const rawValues = table.readUrl(value)?.rawValues
 
       expect(rawValues).toEqual(expected)
+    })
+
+    it('should not take a host whose label holds a value a check with the i flag refuses', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://{lang}-{site}.example.com/feed' }], {
+        checks: { lang: caseFreeLanguageRegex },
+      })
+      const value = 'https://blog-news.example.com/feed'
+
+      expect(table.isOwnHost(value)).toBe(false)
     })
   })
 
@@ -10227,6 +10335,24 @@ describe('defineTable', () => {
     const plain = defineTable(rows)
     const marked = defineTable(rows, { lenient: { hostWww: true } })
     const markedPages = defineTable(rows, { lenient: { hostWww: true }, isFallThrough: true })
+
+    it('should split a segment by a check that keeps its case on a www host another row writes', () => {
+      const table = defineTable(
+        [
+          { key: 'post', main: 'https://example.com/{name}-{id}' },
+          { key: 'about', main: 'https://www.example.com/about' },
+        ],
+        {
+          checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+          lenient: { hostWww: true },
+        },
+      )
+      const value = 'https://www.example.com/my-post-AB-12'
+      const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
 
     it('should not read www in front of a host without the mark', () => {
       const value = 'https://www.example.com/feed'
@@ -12417,6 +12543,22 @@ describe('defineTable', () => {
       { checks: { name: caseFreeLettersRegex, id: digitsRegex } },
     )
 
+    it('should read a query name escaped in front of an open tail where the row writes it plain', () => {
+      const value = 'https://example.com/blog?%69d=12'
+      const expected: ReadValues<typeof table> = { id: '12' }
+      const table = defineTable([{ key: 'blog', main: 'https://example.com/blog{/tail*}?id={id}' }])
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return no main URL for a URL behind the open tail of a template with no path', () => {
+      const value = 'https://example.com/about/team'
+      const table = defineTable([{ key: 'site', main: 'https://example.com{/tail*}' }])
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
     it('should read a site root under a template with no path as exact', () => {
       const table = defineTable([{ key: 'site', main: 'https://example.com{/tail*}' }])
       const value = 'https://example.com/'
@@ -12475,6 +12617,62 @@ describe('defineTable', () => {
       const match = openCaseFree.readUrl(value)
 
       expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should not read a fixed query value in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?format=RSS'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a fixed query value in another case behind which a tail follows as lenient under the text case mark', () => {
+      const table = defineTable(
+        [{ key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' }],
+        { lenient: { textCase: true } },
+      )
+      const value = 'https://example.com/topics/news/page/2?format=RSS'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should not read a query name in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?Format=rss'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read fixed text beside a query value in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'search', main: 'https://example.com/topics/{topic}{/tail*}?q=by:{user}' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?q=BY:alice'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read a flag name in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?xml' },
+      ])
+      const value = 'https://example.com/topics/news/page/2?XML'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read a fragment in another case behind which a tail follows', () => {
+      const table = defineTable([
+        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}#!/feed' },
+      ])
+      const value = 'https://example.com/topics/news/page/2#!/Feed'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should read a value of any case its check takes behind which a tail follows', () => {
@@ -14567,6 +14765,49 @@ describe('defineTable', () => {
       const value = 'https://abc.example/feed'
       const expected: Record<string, string> = { host: 'abc.example' }
       const table = defineTable(feedRows, { hosts: { exact: [letterSetHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a host a set subtraction with the v flag takes', () => {
+      const value = 'https://y.example/feed'
+      const expected: Record<string, string> = { host: 'y.example' }
+      const table = defineTable(feedRows, { hosts: { exact: [subtractedLetterHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a host a pattern spells in capitals with a hex escape', () => {
+      const value = 'https://a.example/feed'
+      const table = defineTable(feedRows, { hosts: { exact: [escapedCapitalHostRegex] } })
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a one-label host a pattern lists', () => {
+      const value = 'https://localhost/feed'
+      const expected: Record<string, string> = { host: 'localhost' }
+      const table = defineTable(feedRows, { hosts: { exact: [localHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a one-label host a pattern with the i flag lists', () => {
+      const value = 'https://localhost/feed'
+      const expected: Record<string, string> = { host: 'localhost' }
+      const table = defineTable(feedRows, { hosts: { exact: [caseFreeLocalHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a one-label host a pattern with an escape lists', () => {
+      const value = 'https://node1/feed'
+      const expected: Record<string, string> = { host: 'node1' }
+      const table = defineTable(feedRows, { hosts: { exact: [numberedNodeRegex] } })
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)

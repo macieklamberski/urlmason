@@ -121,7 +121,12 @@ import {
   writeBase,
   writeQuery,
 } from './utils/queries.js'
-import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
+import {
+  groupReferenceRegex,
+  isCasedSource,
+  splitAlternatives,
+  toLengthGuard,
+} from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import { isSameValue, isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
@@ -182,9 +187,6 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
       isLoose: boolean,
       isTailTaken?: boolean,
     ) => RawRead | undefined
-    // Whether the decoded path holds its fixed text in the template's case, for a URL no raw read
-    // takes, as one behind an open tail.
-    isCaseKept: (matches: ReadMatches) => boolean
     // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
     // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
     hasNonUtf8Value: (rawRead: RawRead) => boolean
@@ -904,7 +906,8 @@ const compileRowTemplate = ({
   validateCaseMark(key, parsed, lenient)
 
   // Two values in one part of the URL: one whose check is a pattern is read by that pattern. The
-  // twin of a decoded read is matched case-sensitively, so a pattern of any case stays out of it.
+  // twin of a decoded read is matched case-sensitively, so a pattern with the `i` flag that spells a
+  // letter stays out of it, while one that spells none, as `^\d+$`, reads the same there.
   const splitPatterns: Record<string, string> = {}
   const casedSplitPatterns: Record<string, string> = {}
 
@@ -914,11 +917,13 @@ const compileRowTemplate = ({
     for (const name of partNames.length > 1 ? partNames : []) {
       const check = givenRowChecks?.[name] ?? options.checks?.[name]
 
-      if (check instanceof RegExp && isAnyOf(check.flags, ['', 'i'])) {
-        setKey(splitPatterns, name, toSplitSource(check))
+      if (!(check instanceof RegExp) || !isAnyOf(check.flags, ['', 'i'])) {
+        continue
       }
 
-      if (check instanceof RegExp && !check.flags) {
+      setKey(splitPatterns, name, toSplitSource(check))
+
+      if (!check.flags || !isCasedSource(check.source)) {
         setKey(casedSplitPatterns, name, toSplitSource(check))
       }
     }
@@ -1469,7 +1474,6 @@ const compileRowTemplate = ({
     })
   }
   const pathPieces = toPieces(path, (literal) => encodeLiteral(literal, 'path'))
-  const readPathPieces = toPieces(readPath, decodePath)
   const fragmentPieces = toPieces(parsed.fragment ?? '', (literal) => {
     return encodeLiteral(literal, 'fragment')
   })
@@ -1572,31 +1576,6 @@ const compileRowTemplate = ({
     return Object.entries(match.indices?.groups ?? {}).find(([group, range]) => {
       return range !== undefined && getCaptured(group).name === openTailName
     })?.[1]
-  }
-
-  const isCaseKept: RowTemplate['isCaseKept'] = ({ hostPath }) => {
-    if (!hostPath) {
-      return true
-    }
-
-    const text = hostPath.input
-    const tailRange = findTailRange(hostPath)
-    // The decoded path leaves out a trailing slash, and the rest of a run in front of it.
-    const end = isOpen
-      ? (tailRange?.[0] ?? text.length + 1) - 1
-      : text.replace(trailingSlashesRegex, '').length
-    const pathMatch = readWrittenPart({
-      match: hostPath,
-      part: 'path',
-      text,
-      start: text.indexOf('/') === -1 ? text.length : text.indexOf('/'),
-      end,
-      toOffset: (offset) => offset,
-      pieces: readPathPieces,
-      spelling: { isCaseFree: false, isLoose: false, isRun: isSlashRun, isSlashEscapable: false },
-    })
-
-    return pathMatch !== undefined
   }
 
   const readRawParams: RowTemplate['readRawParams'] = (
@@ -2294,7 +2273,6 @@ const compileRowTemplate = ({
     isNamedHost: jobs.hostName !== undefined || !host.includes('{'),
     readParams,
     readRawParams,
-    isCaseKept,
     hasNonUtf8Value,
     isSlashFree,
     isSlashRun,
@@ -2688,7 +2666,7 @@ const createTable = <const Row extends UrlRow>({
     params: Record<string, UrlValue>,
     lowercaseNames: Array<string>,
   ): boolean => {
-    // A loose read, so an escape never lets the case in.
+    // A loose read, so an escape never lets the case in. A URL behind an open tail is read too.
     const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
       const read = template.readRawParams(
         tableUrl,
@@ -2697,6 +2675,7 @@ const createTable = <const Row extends UrlRow>({
         lowercaseNames,
         isRespelled,
         isCaseFree,
+        true,
         true,
       )
 
@@ -2707,12 +2686,7 @@ const createTable = <const Row extends UrlRow>({
       return false
     }
 
-    if (isRead(true, true)) {
-      return true
-    }
-
-    // A URL behind an open tail reads no raw values, so its fixed text is checked on its path.
-    return !template.isCaseKept(matches)
+    return isRead(true, true)
   }
 
   // A template that takes a URL, without values where it refuses the URL.
