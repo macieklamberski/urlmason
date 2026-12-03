@@ -5328,6 +5328,13 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should return undefined for a URL without the flag whose name holds the value', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/item?{id}' }])
+      const value = 'https://example.com/item'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should read two values in the name split by the check of the first', () => {
       const value = 'https://forum.example.com/showthread.php?123-My-Topic'
       const expected: ReadValues<typeof nameFlags> = {
@@ -8610,6 +8617,18 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a long s of a shared query value written as a capital S', () => {
+      const table = defineTable(
+        [{ key: 'post', main: 'https://example.com/post?v=ſ{year}-{id}' }],
+        {
+          checks: { year: digitsRegex, id: digitsRegex },
+        },
+      )
+      const value = 'https://example.com/post?v=S2024-12'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should split a fragment segment where a check pattern without the i flag keeps its case', () => {
