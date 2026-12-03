@@ -131,6 +131,7 @@ const dateRegex = /^\d{4}(?:\/\d{2}){0,2}$/
 const uploadsListRegex = /^UULF/
 const upperApexHostRegex = /^EXAMPLE\.com$/i
 const casedApexHostRegex = /^EXAMPLE\.com$/
+const upperLocalHostRegex = /^LOCALHOST$/i
 const uppercaseCodeRegex = /^[A-Z]{2}$/
 const caseFreeSlugRegex = /^[a-z]+-[a-z]+$/i
 const twoWordsRegex = /^[a-z]+-[a-z]+$/
@@ -14620,6 +14621,58 @@ describe('defineTable', () => {
       }
       const table = defineTable([{ key: 'feed', main: 'https://{blog}.{domain}/feed' }], {
         hosts: { tenant: [letterHostRegex] },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a host with no dot an exact function takes', () => {
+      const value = 'https://localhost/feed'
+      const expected: Record<string, string> = { host: 'localhost' }
+      const table = defineTable(feedRows, { hosts: { exact: [(host) => host === 'localhost'] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a host with no dot an exact pattern spelling capitals takes', () => {
+      const value = 'https://localhost/feed'
+      const expected: Record<string, string> = { host: 'localhost' }
+      const table = defineTable(feedRows, { hosts: { exact: [upperLocalHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a bracketed IPv6 host an exact function takes', () => {
+      const value = 'https://[::1]/feed'
+      const expected: Record<string, string> = { host: '[::1]' }
+      const table = defineTable(feedRows, { hosts: { exact: [(host) => host === '[::1]'] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a host with no dot a subdomain function takes', () => {
+      const value = 'https://localhost/feed'
+      const expected: Record<string, string> = { host: 'localhost' }
+      const table = defineTable(feedRows, {
+        hosts: { subdomain: [(domain) => domain === 'localhost'] },
+      })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a tenant under a domain with no dot a function takes', () => {
+      const value = 'https://alice.localhost/feed'
+      const expected: ReadValues<typeof table> = {
+        blog: 'alice',
+        domain: 'localhost',
+      }
+      const table = defineTable([{ key: 'feed', main: 'https://{blog}.{domain}/feed' }], {
+        hosts: { tenant: [(domain) => domain === 'localhost'] },
       })
       const match = table.readUrl(value)
 
