@@ -1820,6 +1820,23 @@ describe('defineTable', () => {
       expect(table.buildUrl('channel', value)).toBe(expected)
     })
 
+    it('should build nothing for an alias whose URL its main reads as other values', () => {
+      const table = defineTable(
+        [
+          { key: 'feed', main: 'https://example.com/news/{id}' },
+          {
+            key: 'page',
+            main: 'https://example.com/{+raw}',
+            aliases: ['https://example.com/legacy/{+raw}'],
+          },
+        ],
+        { isFallThrough: true },
+      )
+      const value = { raw: 'news/5' }
+
+      expect(table.buildUrl('page', value)).toBeUndefined()
+    })
+
     it('should build a build-only row whose URL a row of another key reads', () => {
       const table = defineTable([
         { key: 'playlist', main: 'https://example.com/feed?list={listId}' },

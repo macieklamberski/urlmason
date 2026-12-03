@@ -2273,15 +2273,31 @@ const createTable = <const Row extends UrlRow>({
         // `feed` beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs,
         // a row of the same key reads the same feed in another spelling, a build-only row writes
         // URLs other rows read by design, and a URL no row reads, as on a host only an any-host
-        // read takes, still builds.
+        // read takes, still builds. Another template of the row reads it as the same values, so an
+        // alias whose URL a main `/{+raw}` read first as `legacy/…` builds nothing.
         const found =
           build.url === undefined || rows[candidate.rowIndex].isBuildOnly
             ? undefined
             : readTemplate(build.url)
+        const isOtherKey = (template: RowTemplate): boolean => {
+          return (
+            rows[template.rowIndex].key !== key &&
+            toShape(template.text) !== toShape(candidate.text)
+          )
+        }
+        const isReadOtherwise = (template: RowTemplate, readParams: Record<string, UrlValue>) => {
+          return candidate.names.map(toBareName).some((name) => {
+            const value = params?.[name]
+
+            return value !== undefined && !isSameRead(template, name, readParams[name], value)
+          })
+        }
         const isOtherFeed =
           found !== undefined &&
-          rows[found.template.rowIndex].key !== key &&
-          toShape(found.template.text) !== toShape(candidate.text)
+          found.template !== candidate &&
+          (found.template.rowIndex === candidate.rowIndex
+            ? isReadOtherwise(found.template, found.params)
+            : isOtherKey(found.template))
 
         if (isOtherFeed) {
           return {}
