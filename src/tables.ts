@@ -14,10 +14,8 @@ import {
   setKey,
   startsWithAnyOf,
   stripWww,
-  t,
   trimObject,
 } from 'trousse'
-import locales from './locales.json' with { type: 'json' }
 import {
   type CheckNames,
   validateCaseMark,
@@ -29,6 +27,18 @@ import {
   validateSemicolons,
   validateTenantHost,
 } from './rules.js'
+import { createBuilds } from './table/builds.js'
+import type {
+  BuiltUrl,
+  FoundTemplate,
+  HostHint,
+  RawParams,
+  RawRead,
+  ReadOrigin,
+  RowTemplate,
+  TableContext,
+  TakenTemplate,
+} from './table/context.js'
 import {
   type CompiledTemplate,
   compileTemplate,
@@ -52,7 +62,6 @@ import {
   toValueParts,
 } from './templates.js'
 import type {
-  UrlBuildOptions,
   UrlEncoding,
   UrlHiddenRow,
   UrlHosts,
@@ -143,174 +152,11 @@ import {
   type SiteOrigin,
   standInOrigin,
   type TableUrl,
-  toShape,
   toShapePlaceholder,
   toStandInUrl,
   toTableUrl,
 } from './utils/urls.js'
 import { isSameValue, isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
-
-// One URL of a row: its main one or an alias.
-type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' | 'passedName'> &
-  Pick<CompiledTemplate, 'orderPairs'> & {
-    rowIndex: number
-    isAlias: boolean
-    // The template as the row writes it.
-    text: string
-    // The query parameters the template sets itself.
-    ownNames: Array<string>
-    // The placeholders of the host, which a URL reads in any case.
-    hostNames: Array<string>
-    // The parameters the template sets to a fixed value, as `alt=rss`, and the ones it reads a
-    // value from, as `id={id}`.
-    fixedQuery: Array<[name: string, value: string]>
-    valueNames: Array<string>
-    // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-    // the pair holds another value than the template takes or spells the name in another case or
-    // escapes it otherwise.
-    readOwnPair: (
-      pair: QueryPair,
-      values: Record<string, UrlValue>,
-    ) => Array<[name: string, value: string]> | undefined
-    // The host and path a URL the template takes matches, as given and with an optional `www`.
-    asGivenRegex: RegExp
-    optionalWwwRegex: RegExp
-    hostHint?: HostHint
-    // Whether the template reads a URL on a host, as a read gates the host.
-    takesHost: (hostname: string, isWwwOptional?: boolean) => boolean
-    // Whether the host is one a row writes or `hosts` lists, fixed text or one placeholder, not a
-    // tenant's label, which only the tenant `www` mark reads `www` in front of.
-    isNamedHost: boolean
-    // The values of a URL the template takes, read as given or with an optional `www`, and with the
-    // other trailing slash where its mark covers the template. A row read on the stand-in host gets
-    // the scheme, host and base the URL is read under.
-    readParams: (
-      tableUrl: TableUrl,
-      isWwwOptional: boolean,
-      isSlashLoose: boolean,
-      origin?: ReadOrigin,
-    ) => TemplateRead | undefined
-    // The values of a URL as it spells them, sliced at the offsets of the decoded read's matches,
-    // read only from a URL written as the template is, or in a spelling a mark covers, then written
-    // in the template's spelling. A respelled read also takes the other trailing slash and a run of
-    // slashes where the marks cover them, and a case-free one fixed text in any case. A loose read
-    // takes the URL as the decoded read took it: each escape in its pretty spelling and a pair
-    // given twice with one value.
-    readRawParams: (
-      tableUrl: TableUrl,
-      matches: ReadMatches,
-      params: Record<string, UrlValue>,
-      lowercaseNames: Array<string>,
-      isRespelled: boolean,
-      isCaseFree: boolean,
-      isLoose: boolean,
-      isTailTaken?: boolean,
-    ) => RawRead | undefined
-    // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
-    // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
-    hasNonUtf8Value: (rawRead: RawRead) => boolean
-    // Whether the trailing slash mark covers the template.
-    isSlashFree: boolean
-    // Whether the slash run mark covers the template.
-    isSlashRun: boolean
-    // The reserved values of the path and the fragment the pipe escape mark covers.
-    pipeNames: Array<string>
-    // The names the template reads as written, `{+name}` and `{#name}`.
-    reservedValueNames: Array<string>
-    // The template's URL with values written as they were read, and the pairs no row names kept.
-    getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
-    // Whether a value of the URL holds an escape a pretty main URL writes raw, as `Hello%21`.
-    hasPrettierValue: (rawParams: RawParams) => boolean
-    // Each value as the URL spells it: a list as its segments, a passed query as a map, and the
-    // scheme, host and base of an any-host read as the origin gives them.
-    toRawValues: (rawRead: RawRead, origin?: ReadOrigin) => UrlRawValues
-    // Whether a fixed name of the URL is spelled otherwise than a pretty build writes it, as the
-    // template's own `a%41b` for `aAb`.
-    hasOtherName: (pairs: Array<QueryPair>) => boolean
-    // A pair as a URL spells it, in the spelling a build of the row writes.
-    spellUrlPair: CompiledTemplate['spellUrlPair']
-    // The origin of a template that writes `https` itself, with the host values as the URL has them.
-    getHttpsOrigin: (rawParams: RawParams) => string | undefined
-    // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
-    isHttpsWritten: boolean
-    // The checks that refuse the values, the table's before the row's, or none where they pass.
-    toRefusal: (params: Record<string, UrlValue>) => BuiltUrl['refusal']
-    // The path without its trailing slash and the own parameter names, with every value left out,
-    // and whether the path has an open tail. Two templates of one shape differ only in their values
-    // and host, as two rows for two values of `format`.
-    shape: string
-    // The length of the text a URL the template takes holds outside its values, the trailing slash
-    // of the path left out.
-    fixedTextLength: number
-    // The path segments in front of an open tail or a reserved value, and infinity for a template
-    // without one.
-    openDepth: number
-    // Whether the template writes a fragment, which a URL it takes has to carry.
-    hasFragment: boolean
-    // The flags whose name holds a value, as `?article{id}`, and whether a pair is one of them.
-    nameFlagCount: number
-    isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
-    // Every value the template writes, the names a check or a value case mark may give.
-    checkNames: Array<string>
-    // A page's origin fills the slots that hold the scheme, the host and the tenant domain.
-    getUrl: (
-      params?: UrlValues,
-      encoding?: UrlEncoding,
-      site?: SiteOrigin,
-      rawValues?: UrlRawValues,
-    ) => BuiltUrl
-    // The template's URL for the values, neither checked nor read back.
-    fillUrl: (params: UrlValues) => string | undefined
-  }
-
-// A template's URL for the values, or why the values build none. A value the types or a table
-// check refuse, or one the URL would not read back, builds no URL of the key, and one a row check
-// refuses none of the row. Without either, the values leave a placeholder of the template empty.
-type BuiltUrl = {
-  url?: string
-  refusal?: 'table' | 'row'
-}
-
-// The hosts a template can take, as whole hosts and as endings.
-type HostHint = {
-  names: Array<string>
-  suffixes: Array<string>
-}
-
-// A value as the URL spells it, with the part of the URL it was read from.
-type RawParams = Record<string, { value: string; part: TemplatePart }>
-
-// A URL read in its own spelling: its values, and its path and pairs as the template writes them.
-type RawRead = {
-  params: RawParams
-  // The values read, in lowercase where a value case mark covers them.
-  values: Record<string, UrlValue>
-  pathname: string
-  pairs: Array<QueryPair>
-  // The fragment of a template that writes one, with its `#`.
-  hash?: string
-  // Whether the URL has the other trailing slash or fixed text in another case, which a main URL
-  // writes as the template does.
-  isRespelled: boolean
-  // Whether only a loose read took the URL, which is then not written as the row writes it, and
-  // which a main URL writes as the template does.
-  isLoose: boolean
-}
-
-// A URL a template writes from raw values, before its query, with its pairs in the template order.
-type RawUrl = {
-  base: string
-  pairs: Array<QueryPair>
-  // The fragment of a template that writes one, with its `#`.
-  hash?: string
-}
-
-// The scheme, host and base an any-host read takes a URL under.
-type ReadOrigin = SiteOrigin & {
-  base?: Array<string>
-  // The base as the URL spells it.
-  writtenBase?: Array<string>
-}
 
 // The names the template a stand-in row was made from gives its scheme and its host.
 type OriginNames = Pick<TemplateJobs, 'schemeName' | 'hostName'>
@@ -324,13 +170,6 @@ type TableParts<Key extends string, Row> = {
   // stand-in.
   checkNames: CheckNames
   findHiddenRows: () => Array<UrlHiddenRow<Row>>
-}
-
-// A URL one template's check refuses and another template reads, by a template of each.
-type HiddenRead = {
-  refusing: RowTemplate
-  hidden: RowTemplate
-  url: string
 }
 
 // A template of a row, with the table's checks and marks it is read and built under.
@@ -400,12 +239,6 @@ const plainValueRegex = /^[\w.~-]+$/
 const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
-
-// The values a template builds a URL from to find the rows a check refusal hides, of each kind the
-// first one the checks pass: a value, a reserved value with slashes and a scheme, and a list.
-const sampleValues = ['1', 'a', 'en']
-const sampleReservedValues = ['https://example.com/a/b', 'a/b']
-const sampleLists = [['a', 'b'], ['1']]
 
 // Whether the path behind the base holds fixed text, as `viewtopic.php`, which shows where the
 // base ends. A path of values alone fits behind a base of any length.
@@ -1910,7 +1743,6 @@ const createTable = <const Row extends UrlRow>({
   originNames = [],
 }: TableInput<Row>): TableParts<Row['key'], Row> => {
   type Key = Row['key']
-  type Select = (row: Row) => boolean
 
   // The given rows are copied and never written to.
   const rows = givenRows.map((row) => copyRow<Row>(row))
@@ -2058,108 +1890,6 @@ const createTable = <const Row extends UrlRow>({
   }
   const optionalWwwRegex = joinRegexes(claimed.map((candidate) => candidate.optionalWwwRegex))
 
-  // The templates of the key's rows in the order written, each row's main URL before its aliases.
-  const getRowTemplates = (key: string, select?: Select): Array<Array<RowTemplate>> => {
-    if (!rows.some((row) => row.key === key)) {
-      throw new Error(t(locales.errors.unknownKey, { key }))
-    }
-
-    return compiledRows.filter((_templates, rowIndex) => {
-      return rows[rowIndex].key === key && (select?.(copyRow(rows[rowIndex])) ?? true)
-    })
-  }
-
-  // The URLs each row of the key builds, each listed once, or undefined where a template refuses a
-  // value for the key. Every template is asked, so a value a template refuses never builds another
-  // template with no place for it, as the home feed for a page that fails its check.
-  const buildRowUrls = (
-    key: string,
-    params: UrlValues | undefined,
-    buildOptions: UrlBuildOptions<Row> | undefined,
-    site?: SiteOrigin,
-  ): Array<Array<string>> | undefined => {
-    const rowUrls: Array<Array<string>> = []
-
-    for (const templates of getRowTemplates(key, buildOptions?.select)) {
-      const builds = templates.map((candidate) => {
-        const build = candidate.getUrl(
-          params,
-          buildOptions?.encoding,
-          site,
-          buildOptions?.rawValues,
-        )
-
-        // A URL another key reads by a template of another shape names something else, as a page
-        // `feed` beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs,
-        // a row of the same key reads the same feed in another spelling, a build-only row writes
-        // URLs other rows read by design, and a URL no row reads, as on a host only an any-host
-        // read takes, still builds. Another template of the row reads it as the same values, so an
-        // alias whose URL a main `/{+raw}` read first as `legacy/…` builds nothing.
-        const found =
-          build.url === undefined || rows[candidate.rowIndex].isBuildOnly
-            ? undefined
-            : readTemplate(build.url)
-        const isOtherKey = (template: RowTemplate): boolean => {
-          return (
-            rows[template.rowIndex].key !== key &&
-            toShape(template.text) !== toShape(candidate.text)
-          )
-        }
-        const isReadOtherwise = (template: RowTemplate, readParams: Record<string, UrlValue>) => {
-          return candidate.names.map(toBareName).some((name) => {
-            const value = params?.[name]
-
-            return value !== undefined && !isSameRead(template, name, readParams[name], value)
-          })
-        }
-        const isOtherFeed =
-          found !== undefined &&
-          found.template !== candidate &&
-          (found.template.rowIndex === candidate.rowIndex
-            ? isReadOtherwise(found.template, found.params)
-            : isOtherKey(found.template))
-
-        if (isOtherFeed) {
-          return {}
-        }
-
-        return build
-      })
-
-      if (builds.some((build) => build.refusal === 'table')) {
-        return
-      }
-
-      const urls = builds.some((build) => build.refusal === 'row')
-        ? []
-        : builds.map((build) => build.url)
-
-      rowUrls.push([...new Set(urls.filter(isPresent))])
-    }
-
-    return rowUrls
-  }
-
-  // A key with several shapes builds the first one whose placeholders the values fill.
-  const buildUrl = (
-    key: Key,
-    params?: UrlValues,
-    buildOptions?: UrlBuildOptions<Row>,
-    site?: SiteOrigin,
-  ): string | undefined => {
-    return buildRowUrls(key, params, buildOptions, site)?.flat()[0]
-  }
-
-  // Every URL the values fill of the first row of the key that builds one.
-  const buildUrls = (
-    key: Key,
-    params?: UrlValues,
-    buildOptions?: UrlBuildOptions<Row>,
-    site?: SiteOrigin,
-  ): Array<string> => {
-    return buildRowUrls(key, params, buildOptions, site)?.find((urls) => urls.length > 0) ?? []
-  }
-
   // A parameter that the templates of a key set to different fixed values, or that only some of
   // them set, tells that key's feeds apart, as `alt=rss` beside a row with no `alt`. Under
   // another value it names a feed no row knows.
@@ -2285,24 +2015,6 @@ const createTable = <const Row extends UrlRow>({
 
     return isRead(true, true)
   }
-
-  // A template that takes a URL, without values where it refuses the URL.
-  type TakenTemplate = {
-    template: RowTemplate
-    params?: Record<string, UrlValue>
-    // The decoded matches the values were read from.
-    matches?: ReadMatches
-    // The values the value case mark lowercased, which the URL spells otherwise.
-    lowercaseNames: Array<string>
-    tableUrl: TableUrl
-    isWwwOptional: boolean
-    // Whether a mark was needed for the URL to read: the other trailing slash, `;` or `&amp;`
-    // read as `&`, `%7C` read as `|`, or copies of a case-marked name in two cases.
-    isMarkNeeded: boolean
-    // The template whose check refused the URL, which passes it on only to its own shape.
-    checkRefused?: RowTemplate
-  }
-  type FoundTemplate = Required<Omit<TakenTemplate, 'checkRefused'>>
 
   // The first template that takes the URL decides. A value a check refuses passes the URL on only
   // to a template of the same shape, as a row for another value of `format`, and a parameter that
@@ -2536,117 +2248,6 @@ const createTable = <const Row extends UrlRow>({
     const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isWwwDropped
 
     return { ...found, params: found.params, matches: found.matches, isMarkNeeded }
-  }
-
-  // The template's URL built from the sample values, the first of each kind its checks pass, with
-  // the base empty and every query name it may leave out left out.
-  const buildSampleUrl = (template: RowTemplate): string | undefined => {
-    const parsed = parsedRows[template.rowIndex][compiledRows[template.rowIndex].indexOf(template)]
-    const toSamples = (placeholder: string): Array<UrlValue> => {
-      const name = toBareName(placeholder)
-
-      if (name === parsed.jobs.schemeName) {
-        return ['https']
-      }
-
-      if (name === parsed.jobs.hostName) {
-        return template.hostHint?.names ?? []
-      }
-
-      if (name === parsed.jobs.parentName) {
-        return (options.hosts?.tenant ?? []).filter(isString)
-      }
-
-      if (isMultiSegment(placeholder)) {
-        return sampleLists
-      }
-
-      return parsed.reservedNames.includes(name) ? sampleReservedValues : sampleValues
-    }
-    const values: Record<string, UrlValue> = {}
-
-    for (const placeholder of template.names) {
-      if (placeholder === 'base*') {
-        continue
-      }
-
-      const name = toBareName(placeholder)
-      const sample = toSamples(placeholder).find((candidate) => {
-        return template.toRefusal({ ...values, [name]: candidate }) === undefined
-      })
-
-      if (sample === undefined) {
-        return
-      }
-
-      setKey(values, name, sample)
-    }
-
-    return template.fillUrl(values)
-  }
-
-  // The template whose check refuses the sample URL of another, and the template of another shape
-  // that reads it once a URL a check refuses passes on.
-  const findHiddenRead = (template: RowTemplate): HiddenRead | undefined => {
-    const url = buildSampleUrl(template)
-    const tableUrl = url === undefined ? undefined : readTableUrl(url)
-    const refusing = tableUrl && readTableTemplate(tableUrl)?.checkRefused
-    const hidden = tableUrl && refusing && readTableTemplate(tableUrl, undefined, true)
-
-    if (!url || !refusing || !hidden?.params) {
-      return
-    }
-
-    return { refusing, hidden: hidden.template, url }
-  }
-
-  // Each pair of rows where a check refusal hides the second, once, with the first URL found.
-  const findHiddenRows = (): Array<UrlHiddenRow<Row>> => {
-    const hiddenReads: Array<HiddenRead> = []
-    const hasCheck = [checks, ...rowChecks].some((functions) => Object.keys(functions).length > 0)
-    const shapes = new Set(claimed.map((template) => template.shape))
-
-    // A table without a check refuses no URL, and one of one shape passes a refused URL on to all.
-    if (options.isFallThrough || !hasCheck || shapes.size < 2) {
-      return []
-    }
-
-    for (const template of claimed) {
-      let hiddenRead: HiddenRead | undefined
-
-      // A check may throw on a sample value no URL it reads holds, as a value left out.
-      try {
-        hiddenRead = findHiddenRead(template)
-      } catch {}
-
-      const isListed = hiddenReads.some((listed) => {
-        return (
-          listed.refusing.rowIndex === hiddenRead?.refusing.rowIndex &&
-          listed.hidden.rowIndex === hiddenRead.hidden.rowIndex
-        )
-      })
-
-      if (hiddenRead && !isListed) {
-        hiddenReads.push(hiddenRead)
-      }
-    }
-
-    const toText = (template: RowTemplate): string => {
-      const { main, aliases = [] } = rows[template.rowIndex]
-
-      return [main, ...aliases][compiledRows[template.rowIndex].indexOf(template)]
-    }
-
-    return hiddenReads.map(({ refusing, hidden, url }) => {
-      return {
-        key: rows[refusing.rowIndex].key,
-        row: copyRow(rows[refusing.rowIndex]),
-        template: toText(refusing),
-        hiddenRow: copyRow(rows[hidden.rowIndex]),
-        hiddenTemplate: toText(hidden),
-        url,
-      }
-    })
   }
 
   // The values of a read are typed from the key it read, which a read here holds as any key.
@@ -3193,6 +2794,20 @@ const createTable = <const Row extends UrlRow>({
 
     return claimed.some((candidate) => candidate.takesHost(tableUrl.hostname))
   }
+
+  const context: TableContext<Row> = {
+    rows,
+    parsedRows,
+    compiledRows,
+    claimed,
+    options,
+    checks,
+    rowChecks,
+    readTemplate,
+    readTableTemplate,
+    isSameRead,
+  }
+  const { buildUrl, buildUrls, findHiddenRows } = createBuilds(context)
 
   const forSite: UrlTable<Key, Row>['forSite'] = (url) => {
     const parsedUrl = parseUrl(url)
