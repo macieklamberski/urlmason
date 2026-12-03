@@ -1,15 +1,20 @@
+import type { CheckNames } from '../rules.js'
 import type {
   CompiledTemplate,
   ParsedTemplate,
   ReadMatches,
+  TemplateJobs,
   TemplatePart,
   TemplateRead,
 } from '../templates.js'
 import type {
   UrlEncoding,
+  UrlHiddenRow,
   UrlLenient,
+  UrlMatch,
   UrlRawValues,
   UrlRow,
+  UrlTable,
   UrlTableOptions,
   UrlValue,
   UrlValues,
@@ -201,16 +206,47 @@ export type TakenTemplate = {
 }
 export type FoundTemplate = Required<Omit<TakenTemplate, 'checkRefused'>>
 
+// The names the template a stand-in row was made from gives its scheme and its host.
+export type OriginNames = Pick<TemplateJobs, 'schemeName' | 'hostName'>
+
+// A table, and the read its any-host reads use: on the stand-in host, under the scheme, host and
+// base the URL is read under.
+export type TableParts<Key extends string, Row> = {
+  table: UrlTable<Key, Row>
+  readStandIn: (url: string, origin: ReadOrigin) => UrlMatch<Key, Row> | undefined
+  // The names the row checks and the value case mark give, checked on the table given, not a
+  // stand-in.
+  checkNames: CheckNames
+  findHiddenRows: () => Array<UrlHiddenRow<Row>>
+}
+
+export type TableInput<Row> = {
+  rows: Array<Row>
+  options?: UrlTableOptions
+  // The names of each row's templates a stand-in table was made from, by row and template.
+  originNames?: Array<Array<OriginNames>>
+}
+
 // A table's rows, templates and checks, and the reads of it its builds use.
 export type TableContext<Row extends UrlRow> = {
   rows: Array<Row>
   parsedRows: Array<Array<ParsedTemplate>>
   compiledRows: Array<Array<RowTemplate>>
+  compiled: Array<RowTemplate>
   claimed: Array<RowTemplate>
+  inReadOrder: Array<RowTemplate>
   options: UrlTableOptions
   lenient: UrlLenient
   checks: Record<string, CheckFunction>
   rowChecks: Array<Record<string, RowCheckFunction>>
+  hostNames: Set<string>
+  hostSuffixes: Array<string>
+  isAnyHostTaken: boolean
+  asGivenRegex: RegExp
+  optionalWwwRegex: RegExp
+  createTable: <TableRow extends UrlRow>(
+    input: TableInput<TableRow>,
+  ) => TableParts<TableRow['key'], TableRow>
   readTemplate: (url: string, origin?: ReadOrigin) => FoundTemplate | undefined
   readTableTemplate: (
     tableUrl: TableUrl,
