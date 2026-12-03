@@ -3062,14 +3062,13 @@ const createTable = <const Row extends UrlRow>({
     // The tail is read for the checks alone: no feed is built from it.
     const values = omit(found.params, [openTailName])
     const rawRead = readRawParams(found)
-    // A value the value case mark lowercased needed the mark, and one already in lowercase did not.
-    const isLenientMatch =
-      found.isMarkNeeded || found.lowercaseNames.length > 0 || rawRead?.isRespelled === true
-    const isSchemeRewritten =
-      found.template.isHttpsWritten && found.tableUrl.url.protocol === 'http:'
-
     // A URL with no main URL, as one behind an open tail, still has raw values.
     const valuesRead = rawRead ?? readRawParams(found, true)
+    // A value the value case mark lowercased needed the mark, and one already in lowercase did not.
+    const isLenientMatch =
+      found.isMarkNeeded || found.lowercaseNames.length > 0 || valuesRead?.isRespelled === true
+    const isSchemeRewritten =
+      found.template.isHttpsWritten && found.tableUrl.url.protocol === 'http:'
     const rawValues = valuesRead && found.template.toRawValues(valuesRead, origin)
 
     return toMatch({

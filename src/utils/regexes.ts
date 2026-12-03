@@ -5,7 +5,7 @@ import type { MapText } from './texts.js'
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 const hexLetterRegex = /[a-f]/i
-const slashesRegex = /\/+/
+export const slashesRegex = /\/+/
 // An escape that takes the same text under either case flag, as `\d`, `\W` and `\.`.
 const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
 // A letter, or an escape left that may spell one.

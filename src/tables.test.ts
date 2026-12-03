@@ -6137,6 +6137,28 @@ describe('defineTable', () => {
 
       expect(table.readUrl(value)).toBeUndefined()
     })
+
+    it('should read a query name in another case behind an open tail as lenient', () => {
+      const table = defineTable(
+        [{ key: 'issue', main: 'https://example.com/issues/{id}{/tail*}?view={view}' }],
+        { lenient: { textCase: true } },
+      )
+      const value = 'https://example.com/issues/5/comments?VIEW=full'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should read a query name in another case behind an open tail on any host as lenient', () => {
+      const table = defineTable(
+        [{ key: 'tag', main: '{scheme}://{host}{/base*}/tag/{id}{/tail*}?view={view}' }],
+        { hosts: { exact: ['example.com'] }, lenient: { textCase: true } },
+      )
+      const value = 'https://example.org/forum/tag/5/comments?VIEW=full'
+      const match = table.readUrl(value, anyHostOptions)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
   })
 
   describe('with the semicolon separator mark', () => {
@@ -6858,6 +6880,119 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should keep a value checked by a pattern that takes a slash in its segment', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'page',
+            main: 'https://example.com/{user}/{slug}-{id}/files{/path*}',
+            checks: { slug: unspacedRegex },
+          },
+        ],
+        { lenient: { slashRun: true } },
+      )
+      const value = 'https://example.com/alice/notes-2/files/drafts-3/files/a.md'
+      const expected: ReadValues<typeof table> = {
+        user: 'alice',
+        slug: 'notes',
+        id: '2',
+        path: ['drafts-3', 'files', 'a.md'],
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep a value checked by a pattern that takes a slash in its segment behind runs', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'page',
+            main: 'https://example.com/{user}/{slug}-{id}/files{/path*}',
+            checks: { slug: unspacedRegex },
+          },
+        ],
+        { lenient: { slashRun: true } },
+      )
+      const value = 'https://example.com//alice//notes-2/files/drafts-3/files/a.md'
+      const expected: ReadValues<typeof table> = {
+        user: 'alice',
+        slug: 'notes',
+        id: '2',
+        path: ['drafts-3', 'files', 'a.md'],
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep a value checked by a pattern that takes a slash behind a fixed doubled slash', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'page',
+            main: 'https://example.com/a//{slug}-{id}/files{/path*}',
+            checks: { slug: unspacedRegex },
+          },
+        ],
+        { lenient: { slashRun: true } },
+      )
+      const value = 'https://example.com/a//notes-2/files/drafts-3/files/a.md'
+      const expected: ReadValues<typeof table> = {
+        slug: 'notes',
+        id: '2',
+        path: ['drafts-3', 'files', 'a.md'],
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep a value checked by a pattern that takes a slash in front of a reserved value', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'page',
+            main: 'https://example.com/{slug}-{id}/{+rest}',
+            checks: { slug: unspacedRegex },
+          },
+        ],
+        { lenient: { slashRun: true } },
+      )
+      const value = 'https://example.com/notes-2/drafts-3/a.md'
+      const expected: ReadValues<typeof table> = {
+        slug: 'notes',
+        id: '2',
+        rest: 'drafts-3/a.md',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep a value checked by a pattern that takes a slash in a loose read', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'page',
+            main: 'https://example.com/{user}/{slug}-{id}/files{/path*}',
+            checks: { slug: unspacedRegex },
+          },
+        ],
+        { lenient: { slashRun: true, textCase: true } },
+      )
+      const value = 'https://example.com/alice/notes-2/Files/drafts-3/files/a.md'
+      const expected: ReadValues<typeof table> = {
+        user: 'alice',
+        slug: 'notes',
+        id: '2',
+        path: ['drafts-3', 'files', 'a.md'],
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a run of slashes behind a path that ends in a slash after a reserved value', () => {
       const table = defineTable([{ key: 'go', main: 'https://example.com/go/{+url}/feed/' }], {
         lenient: { slashRun: true },
@@ -6867,6 +7002,19 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes in front of an open tail as lenient', () => {
+      const table = defineTable(
+        [{ key: 'issue', main: 'https://example.com/issues/{id}{/tail*}' }],
+        {
+          lenient: { slashRun: true },
+        },
+      )
+      const value = 'https://example.com/issues//5/comments'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
     })
 
     describe('with the trailing slash mark too', () => {
@@ -8477,6 +8625,22 @@ describe('defineTable', () => {
       const value = `https://example.com/alice/${'a'.repeat(995)}-b.xml`
 
       expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read an escaped ending in lowercase hex as exact', () => {
+      const table = defineTable([{ key: 'page', main: 'https://example.com/{a}-{b}/café' }])
+      const value = 'https://example.com/1-2/caf%c3%a9'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should keep an escaped ending in lowercase hex in the main URL', () => {
+      const table = defineTable([{ key: 'page', main: 'https://example.com/{a}-{b}/café' }])
+      const value = 'https://example.com/1-2/caf%c3%a9'
+      const expected = 'https://example.com/1-2/caf%c3%a9'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 
@@ -12103,6 +12267,14 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.key).toBe(expected)
+    })
+
+    it('should read an escaped ending of a fragment in lowercase hex as exact', () => {
+      const table = defineTable([{ key: 'page', main: 'https://example.com/app#{a}-{b}/café' }])
+      const value = 'https://example.com/app#1-2/caf%c3%a9'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
     })
   })
 
