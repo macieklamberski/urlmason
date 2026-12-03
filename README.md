@@ -363,7 +363,7 @@ Servers split on a raw `+` in a path. Some read it as a space and some as a plus
 
 - `getMainUrl` keeps both, so `/tag/Hyde+Park` and `/tag/Hyde%2BPark` are two main URLs.
 - `readUrl` returns `rawValues`, each value as the URL spells it, as `{ tag: 'Hyde+Park' }`, a list as its segments and a passed query as a map. A URL behind an open tail and a base read on any host have them too. Values that share a segment, a host label, a query value or a fragment split where `values` split, so `art-deco%2D12` on `/{slug}-{id}` spells `{ slug: 'art-deco', id: '12' }`.
-- `buildUrl` takes `{ rawValues }` and writes a path or fragment value as its raw value does, where the raw value decodes to the value. A value changed after the read, as one lowercased, builds as if it had none.
+- `buildUrl` takes `{ rawValues }` and writes a path or fragment value as its raw value does, where the raw value decodes to the value. A value changed after the read, as one lowercased, builds as if it had none. Where the building table's [`valueCase` mark](#definetablerows-options) writes the value in lowercase, a raw value that differs from it only in ASCII letter case is written in lowercase too, so a raw `C+Plus` builds `c+plus`.
 
 ```typescript
 const pages = defineTable([{ key: 'tag', main: 'https://example.com/tag/{tag}' }])
@@ -421,7 +421,7 @@ A template may write a fragment, as `#!/video/{id}` or `{#x}`, and then reads on
 
 A value inside the name of a flag stops at a slash, as in a path, so a value with a slash builds no URL. Two flags whose names start alike each read their own pair, and a flag given twice reads as not exact, as does one written with an equals sign, as `?xml=`, whose main URL writes `?xml`.
 
-A name holds one value, as RFC 6570 builds it. A template may write a name twice, as `/{user}/{user}`, and a URL may give a query name the template takes twice, as `?q=cats&q=cats`. Either reads only when every copy holds the same value, so `/alice/bob` and `?q=cats&q=dogs` read nothing. Copies of a name the `valueCase` mark covers hold the same value in any letter case, so `/Alice/alice` reads `alice`. A list in place of the one value would build back as `/alice,bob/alice,bob`.
+A name holds one value, as RFC 6570 builds it. A template may write a name twice, as `/{user}/{user}`, and a URL may give a query name the template takes twice, as `?q=cats&q=cats`. Either reads only when every copy holds the same value, so `/alice/bob` and `?q=cats&q=dogs` read nothing. Servers differ on which copy of a query name they use, PHP the last, others the first or all of them, so urlmason picks none, and a `{&query*}` map keeps every copy in order for the caller to apply its server's rule. Copies of a name the `valueCase` mark covers hold the same value in any letter case, so `/Alice/alice` reads `alice`. A list in place of the one value would build back as `/alice,bob/alice,bob`.
 
 </details>
 
@@ -483,7 +483,7 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 
 - `trailingSlash` reads a URL with or without a trailing slash, where the template's path ends in fixed text, one value or a list. Without it, `/feed/` reads only where a template or an alias writes `/feed/`.
 - `textCase` reads the text of the templates outside placeholders, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, `/Rss.aspx` reads only where a template or an alias writes `/Rss.aspx`, since a server can treat path letters as case-sensitive, and `format=RSS` beside an alias of a row that writes `format=rss` reads nothing either. Its earlier name, `fixedCase`, still works.
-- `valueCase` lists the values read in any letter case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`, with an escaped letter or digit written as itself, as `abdc` for `AB%44C`. A value whose check refuses it in lowercase stays as written, as `en-US` under `/^[a-z]{2}-[A-Z]{2}$/`. A `{+x}` or `{#x}` value reads as written, so naming one throws.
+- `valueCase` lists the values read with the letters A to Z in either case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`, while a letter outside them keeps its case, as `cafÉ` for `/CAF%C3%89`, with an escaped letter or digit written as itself, as `abdc` for `AB%44C`. A value whose check refuses it in lowercase stays as written, as `en-US` under `/^[a-z]{2}-[A-Z]{2}$/`. A `{+x}` or `{#x}` value reads as written, so naming one throws.
 - `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, so a [strict main URL](#reserved-values-and-lists-in-front-of-them) that writes `|` as `%7C` reads back.

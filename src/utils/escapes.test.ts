@@ -156,9 +156,9 @@ describe('toLowerCaseValue', () => {
     expect(toLowerCaseValue(value)).toBe(expected)
   })
 
-  it('should write a letter outside ASCII in lowercase', () => {
+  it('should keep a letter outside ASCII as written', () => {
     const value = 'CAFÉ'
-    const expected = 'café'
+    const expected = 'cafÉ'
 
     expect(toLowerCaseValue(value)).toBe(expected)
   })
