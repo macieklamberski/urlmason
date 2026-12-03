@@ -308,7 +308,7 @@ A row can add its own `checks` beside the table's, and a function there also get
 
 A host reads as the row writes it, and with or without `www` in front only under the [`hostWww` and `tenantWww` lenient marks](#definetablerows-options). `isWwwTenant` lets `www` be a tenant, so `www.example.com` reads on `https://{user}.example.com/feed`.
 
-A host reads as a parsed URL spells it: in lowercase, with a label outside ASCII in punycode. A host in a template or a string entry can be written either way: a template on `bücher.example` reads `https://bücher.example/` and `https://xn--bcher-kva.example/` alike, and a build writes the punycode. A pattern or a function sees the host only in that form.
+A host reads as a parsed URL spells it: in lowercase, with a label outside ASCII in punycode. A host in a template or a string entry can be written either way: a template on `bücher.example` reads `https://bücher.example/` and `https://xn--bcher-kva.example/` alike, and a build writes the punycode. A pattern or a function sees the host only in that form, and a pattern tests it with its own flags in a read and in `isOwnHost` alike, so `/^Example\.com$/i` takes `example.com` and `/^Example\.com$/` takes no host.
 
 </details>
 

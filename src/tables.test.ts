@@ -130,6 +130,7 @@ const yearRegex = /^\d{4}$/
 const dateRegex = /^\d{4}(?:\/\d{2}){0,2}$/
 const uploadsListRegex = /^UULF/
 const upperApexHostRegex = /^EXAMPLE\.com$/i
+const casedApexHostRegex = /^EXAMPLE\.com$/
 const uppercaseCodeRegex = /^[A-Z]{2}$/
 const caseFreeSlugRegex = /^[a-z]+-[a-z]+$/i
 const twoWordsRegex = /^[a-z]+-[a-z]+$/
@@ -2520,6 +2521,15 @@ describe('defineTable', () => {
       const value = 'https://example.com/posts/1'
 
       expect(table.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return false for a host an exact pattern without the i flag spells in capitals', () => {
+      const table = defineTable([{ key: 'post', main: 'https://{host}/posts/{id}' }], {
+        hosts: { exact: [casedApexHostRegex] },
+      })
+      const value = 'https://example.com/posts/1'
+
+      expect(table.isOwnHost(value)).toBe(false)
     })
   })
 
@@ -14129,6 +14139,38 @@ describe('defineTable', () => {
       const value = 'https://aa.example/feed'
       const expected: Record<string, string> = { host: 'aa.example' }
       const table = defineTable(feedRows, { hosts: { exact: [doubledLetterHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a host an exact pattern with the i flag spells in capitals', () => {
+      const value = 'https://example.com/feed'
+      const expected: Record<string, string> = { host: 'example.com' }
+      const table = defineTable(feedRows, { hosts: { exact: [upperApexHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a host under a subdomain pattern with the i flag spells in capitals', () => {
+      const value = 'https://blog.example.com/feed'
+      const expected: Record<string, string> = { host: 'blog.example.com' }
+      const table = defineTable(feedRows, { hosts: { subdomain: [upperApexHostRegex] } })
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a tenant under a domain a pattern with the i flag spells in capitals', () => {
+      const value = 'https://alice.example.com/feed'
+      const expected: ReadValues<typeof table> = {
+        blog: 'alice',
+        domain: 'example.com',
+      }
+      const table = defineTable([{ key: 'feed', main: 'https://{blog}.{domain}/feed' }], {
+        hosts: { tenant: [upperApexHostRegex] },
+      })
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
