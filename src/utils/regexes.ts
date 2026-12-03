@@ -5,7 +5,7 @@ import type { MapText } from './texts.js'
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 const hexLetterRegex = /[a-f]/i
-const slashesRegex = /\/+/
+export const slashesRegex = /\/+/
 // A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
 // `%`, which split or end the path or open an escape.
 const pathTextRegex = /^[!-~]$(?<![/?#%])/

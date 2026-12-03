@@ -79,6 +79,7 @@ import {
   writeQuery,
 } from './utils/queries.js'
 import {
+  slashesRegex,
   toEscapedLiteralSource,
   toLengthGuard,
   toLiteralSource,
@@ -589,16 +590,17 @@ export const toRegexSource = ({
 
   // A segment of several values is read once, in a lookahead, so a failing part behind it retries
   // none of its splits. A slash count keeps a pattern that takes a slash inside the segment, so a
-  // segment holding or behind a list or a reserved value, where the count is unknown, stays open,
-  // and so does every segment under the slash run mark.
+  // segment holding or behind a list or a reserved value, where the count is unknown, stays open.
+  // Under the slash run mark each slash the template writes reads a run, so the runs are counted.
   let isSegmentOpen = false
-  let isCountKnown = !isSlashRun
+  let isCountKnown = true
   let slashCount = 0
   let openCount = 0
+  const slashSource = isSlashRun ? '/+[^/]+' : '/[^/]*'
   const closeSegment = (): string => {
     isSegmentOpen = false
 
-    return `(?=/|$)(?<=^[^/]*(?:/[^/]*){${openCount}}))[^/]*`
+    return `(?=/|$)(?<=^[^/]*(?:${slashSource}){${openCount}}))[^/]*`
   }
   const hasCapture = (index: number): boolean => {
     const end = pieces.findIndex((piece, later) => {
@@ -618,7 +620,7 @@ export const toRegexSource = ({
     const rest = isClosing ? piece.slice(firstSlash) : piece
     const slash = rest.lastIndexOf('/')
 
-    slashCount += piece.split('/').length - 1
+    slashCount += piece.split(isSlashRun ? slashesRegex : '/').length - 1
 
     // A text that opens on its values opens a segment too, as a fragment of `#{a}{b}` does.
     if (!capture.segmentMaxLength || (slash === -1 && index > 0) || countSegmentValues(index) < 2) {
@@ -657,7 +659,11 @@ export const toRegexSource = ({
 
         slashCount += piece.length - middle.length
 
-        return `${isAfterAsWritten ? single : ''}${middle ? toFixedPiece(middle, index) : ''}${end === -1 ? single : ''}`
+        const fixedSource = middle ? toFixedPiece(middle, index) : ''
+        // The slash in front of the value ends a segment still open.
+        const closing = end === -1 && isSegmentOpen ? closeSegment() : ''
+
+        return `${isAfterAsWritten ? single : ''}${fixedSource}${closing}${end === -1 ? single : ''}`
       }
 
       if (captures[piece] !== undefined) {

@@ -295,7 +295,7 @@ A list that only says yes or no to a value belongs here, in the table. A list th
 <details>
 <summary><a id="row-checks-and-pattern-rules"></a>Row checks and pattern rules</summary>
 
-A row can add its own `checks` beside the table's, and a function there also gets the row's other values, as `(date, { host }) => …`. A value the URL or the build leaves out, such as an optional query name, is missing there. A row check or a value case mark that names a value none of the templates writes throws when the table is defined, while the table's checks may name more, so one set of checks can serve several tables. A pattern throws unless it's anchored at both ends with no `g` or `y` flag, and so does one with a backreference or a named group, since it is joined with the table's other patterns.
+A row can add its own `checks` beside the table's, and a function there also gets the row's other values, as `(date, { host }) => …`. A value the URL or the build leaves out, such as an optional query name, is missing there. A row check or a value case mark that names a value none of the templates writes throws when the table is defined, while the table's checks may name more, so one set of checks can serve several tables. A pattern throws unless it's anchored at both ends with no `g` or `y` flag, and so does one with a backreference or a named group, since it is joined with the table's other patterns. A value that shares a path segment with another stays in that segment even where its pattern takes a slash, as `^\S+$` for `{slug}` of `{slug}-{id}`, under the [`slashRun` mark](#definetablerows-options) too.
 
 </details>
 
