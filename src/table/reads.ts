@@ -1,19 +1,12 @@
-import { decodePath, endsWithAnyOf, isAnyOf, isString, omit, parseUrl, setKey } from 'trousse'
-import type { ParsedTemplate, ReadMatches } from '../templates.js'
+import { decodePath, endsWithAnyOf, isAnyOf, omit } from 'trousse'
+import type { ParsedTemplate } from '../templates.js'
 import { parseTemplate } from '../templates.js'
-import type { UrlKeyMatch, UrlMatch, UrlReadOptions, UrlRow, UrlValue } from '../types.js'
-import { lowercaseMarked, toPipeText } from '../utils/checks.js'
-import { dropTenantWww, hasHostWwwMark, isListedIn } from '../utils/hosts.js'
+import type { UrlKeyMatch, UrlLenient, UrlMatch, UrlReadOptions, UrlRow } from '../types.js'
+import { lowercaseMarked } from '../utils/checks.js'
+import { hasHostWwwMark } from '../utils/hosts.js'
 import { toSegments } from '../utils/paths.js'
 import { basePlaceholder, openTailName, placeholderRegex } from '../utils/placeholders.js'
-import {
-  entityPrefix,
-  isEntityPair,
-  isNameOf,
-  readAmpersandEntities,
-  readSemicolons,
-  toUrlQuery,
-} from '../utils/queries.js'
+import { entityPrefix } from '../utils/queries.js'
 import { copyRow } from '../utils/rows.js'
 import {
   readQuery,
@@ -22,7 +15,6 @@ import {
   standInOrigin,
   type TableUrl,
   toStandInUrl,
-  toTableUrl,
 } from '../utils/urls.js'
 import { isSameValue } from '../utils/values.js'
 import type {
@@ -35,6 +27,10 @@ import type {
   TableParts,
   TakenTemplate,
 } from './context.js'
+import { createGateContext, type GateRead, readGates } from './gates.js'
+import { queryRewriteMarks, type RewriteContext, urlRewrites } from './rewrites.js'
+import { type GateVerdict, runGates, runSteps } from './steps.js'
+import { type ValueContext, valueSteps } from './values.js'
 
 // The rows a stand-in table reads: with a base only, or every one, and of those the ones a
 // template takes.
@@ -42,6 +38,8 @@ type RootUrlsOptions = {
   isBaseNeeded: boolean
   takesTemplate: (parsed: ParsedTemplate) => boolean
 }
+
+const takenVerdicts: Array<GateVerdict> = ['taken', 'markTaken']
 
 const fixedPathTextRegex = /[^/]/
 
@@ -76,172 +74,17 @@ export const createReads = <Row extends UrlRow>(
 
     return endsWithAnyOf(hostname, context.hostSuffixes)
   }
-  // A URL whose `www` host only the host `www` mark reads, as `www.example.com` for a row that
-  // writes or lists `example.com`, is read on the host without `www`, so its values, checks and
-  // main URL hold the host the rows name. A host a row writes or lists itself stays as given.
-  const dropHostWww = (tableUrl: TableUrl): TableUrl => {
-    const { hostname } = tableUrl
-    const takesAsGiven = (host: string, candidates: Array<RowTemplate>): boolean => {
-      return canTakeHost(host) && candidates.some((candidate) => candidate.takesHost(host, false))
+  const rewriteContext: RewriteContext = { ...context, canTakeHost }
+  const gateContext = createGateContext(context)
+  // A row's own marks over the table's.
+  const rowLenients: Array<UrlLenient> = context.rows.map((row) => {
+    return {
+      ...context.lenient,
+      trailingSlash: row.lenient?.trailingSlash ?? context.lenient.trailingSlash,
+      pipeEscape: row.lenient?.pipeEscape ?? context.lenient.pipeEscape,
+      slashRun: row.lenient?.slashRun ?? context.lenient.slashRun,
     }
-
-    if (
-      !hasHostWwwMark(context.options) ||
-      !hostname.startsWith('www.') ||
-      takesAsGiven(hostname, context.claimed)
-    ) {
-      return tableUrl
-    }
-
-    const bareHost = hostname.slice('www.'.length)
-    // `www` in front of a tenant's host is the tenant `www` mark's to read.
-    const isTenantHost = isListedIn(
-      bareHost.slice(bareHost.indexOf('.') + 1),
-      context.options.hosts?.tenant,
-    )
-    const namedHosts = context.claimed.filter((candidate) => candidate.isNamedHost)
-    const isTaken = !isTenantHost && takesAsGiven(bareHost, namedHosts)
-    const url = isTaken ? parseUrl(tableUrl.url.href) : undefined
-
-    if (!url) {
-      return tableUrl
-    }
-
-    url.hostname = bareHost
-
-    return toTableUrl(url)
-  }
-
-  // A parameter that the templates of a key set to different fixed values, or that only some of
-  // them set, tells that key's feeds apart, as `alt=rss` beside a row with no `alt`. Under
-  // another value it names a feed no row knows.
-  const getSelectorNames = (keyTemplates: Array<RowTemplate>): Array<string> => {
-    const fixedNames = keyTemplates.flatMap((template) => template.fixedQuery.map(([name]) => name))
-    const getFixedValues = (template: RowTemplate, name: string): string => {
-      const values = template.fixedQuery
-        .filter(([fixedName]) => fixedName === name)
-        .map(([, value]) => value)
-
-      return JSON.stringify([...values].sort((left, right) => left.localeCompare(right)))
-    }
-
-    return [...new Set(fixedNames)].filter((name) => {
-      return new Set(keyTemplates.map((template) => getFixedValues(template, name))).size > 1
-    })
-  }
-  const keyRows = Map.groupBy(
-    context.compiledRows.entries(),
-    ([rowIndex]) => context.rows[rowIndex].key,
-  )
-  const keySelectorNames: Record<string, Array<string>> = Object.fromEntries(
-    [...keyRows].map(([key, keyEntries]) => {
-      return [key, getSelectorNames(keyEntries.flatMap(([, templates]) => templates))]
-    }),
-  )
-  const fixedQueryTemplates = context.compiled.filter(
-    (candidate) => candidate.fixedQuery.length > 0,
-  )
-  // A fixed value in another case, as `type=Post` for `type=post`, can be another feed on the
-  // server, so only the fixed case mark reads it as the same.
-  const isSameFixedValue = (value: string, fixedValue: string, isCaseFree: boolean): boolean => {
-    return isCaseFree
-      ? isAnyOf(value, fixedValue, (text) => text.toLowerCase())
-      : value === fixedValue
-  }
-  // A parameter another template taking the same host and path sets to a value this one does
-  // not set, tells the two apart too, also across keys, as `type=comments` on `/feed`.
-  const getPathSelectorNames = (
-    template: RowTemplate,
-    hostPath: string,
-    isWwwOptional: boolean,
-    isCaseFree: boolean,
-  ): Array<string> => {
-    return fixedQueryTemplates
-      .filter((candidate) => {
-        return (isWwwOptional ? candidate.optionalWwwRegex : candidate.asGivenRegex).test(hostPath)
-      })
-      .flatMap((candidate) => candidate.fixedQuery)
-      .filter(([name, value]) => {
-        return !template.fixedQuery.some(([ownName, ownValue]) => {
-          return isNameOf(name, ownName) && isSameFixedValue(value, ownValue, isCaseFree)
-        })
-      })
-      .map(([name]) => name)
-  }
-
-  const hasUnlistedSelector = (
-    template: RowTemplate,
-    tableUrl: TableUrl,
-    isWwwOptional: boolean,
-    isCaseFree: boolean,
-  ): boolean => {
-    // A URL with no query has no parameter to refuse.
-    if (!tableUrl.url.search) {
-      return false
-    }
-
-    const row = context.rows[template.rowIndex]
-    const names = [
-      ...keySelectorNames[row.key],
-      ...getPathSelectorNames(template, tableUrl.hostPath, isWwwOptional, isCaseFree),
-    ]
-
-    // A passed query takes every parameter, so none names a feed the row doesn't know.
-    if (names.length === 0 || template.passedName !== undefined) {
-      return false
-    }
-
-    const rowFixedQuery = context.compiledRows[template.rowIndex].flatMap(
-      (candidate) => candidate.fixedQuery,
-    )
-    const openNames = [...template.valueNames, ...template.optionalNames]
-
-    return [...readQuery(tableUrl).searchParams].some(([name, value]) => {
-      const isSelectorName = isNameOf(name, names)
-      const isOpenName = isNameOf(name, openNames)
-
-      if (!isSelectorName || isOpenName) {
-        return false
-      }
-
-      return !rowFixedQuery.some(([fixedName, fixedValue]) => {
-        return isNameOf(name, fixedName) && isSameFixedValue(value, fixedValue, isCaseFree)
-      })
-    })
-  }
-
-  // Fixed text in another case, as `/Blog` for `/blog`, can be another page on the server, so a
-  // template refuses a URL in another case unless the fixed case mark lets it read, as a lenient
-  // match.
-  const isCaseDrifted = (
-    template: RowTemplate,
-    tableUrl: TableUrl,
-    matches: ReadMatches,
-    params: Record<string, UrlValue>,
-    lowercaseNames: Array<string>,
-  ): boolean => {
-    // A loose read, so an escape never lets the case in. A URL behind an open tail is read too.
-    const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
-      const read = template.readRawParams(
-        tableUrl,
-        matches,
-        params,
-        lowercaseNames,
-        isRespelled,
-        isCaseFree,
-        true,
-        true,
-      )
-
-      return read !== undefined
-    }
-
-    if (isRead(false, false) || isRead(true, false)) {
-      return false
-    }
-
-    return isRead(true, true)
-  }
+  })
 
   // The first template that takes the URL decides. A value a check refuses passes the URL on only
   // to a template of the same shape, as a row for another value of `format`, and a parameter that
@@ -278,20 +121,9 @@ export const createReads = <Row extends UrlRow>(
         continue
       }
 
-      const writtenParams = read.values
-      const pipedParams = { ...writtenParams }
-
-      for (const name of template.pipeNames) {
-        const value = pipedParams[name]
-
-        if (isString(value)) {
-          setKey(pipedParams, name, toPipeText(value))
-        }
-      }
-
-      const isPipeRead = template.pipeNames.some((name) => {
-        return pipedParams[name] !== writtenParams[name]
-      })
+      const valueContext: ValueContext = { lenient: rowLenients[template.rowIndex], template }
+      const valueRun = runSteps(valueSteps, read.values, valueContext)
+      const pipedParams = valueRun.value
       // The checks and everything that reads the values later see a marked value in lowercase.
       const params = lowercaseMarked(
         pipedParams,
@@ -308,22 +140,21 @@ export const createReads = <Row extends UrlRow>(
           !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
         )
       })
-      const isCaseDrift = isCaseDrifted(template, tableUrl, read.matches, params, lowercaseNames)
+      const gateRead: GateRead = {
+        template,
+        tableUrl,
+        isWwwOptional,
+        matches: read.matches,
+        params,
+        lowercaseNames,
+      }
+      const verdict = runGates(readGates, gateRead, gateContext)
 
-      if (isCaseDrift && !hasTextCaseMark) {
+      if (verdict === 'skipped') {
         continue
       }
 
-      const isCheckRefused = template.toRefusal(params) !== undefined
-
-      const isSelectorListed = !hasUnlistedSelector(template, tableUrl, isWwwOptional, false)
-      // A fixed value the URL gives in another case needs the fixed case mark.
-      const isSelectorCaseFree =
-        !isSelectorListed &&
-        hasTextCaseMark &&
-        !hasUnlistedSelector(template, tableUrl, isWwwOptional, true)
-
-      if (!isCheckRefused && (isSelectorListed || isSelectorCaseFree)) {
+      if (takenVerdicts.includes(verdict)) {
         const taken: TakenTemplate = {
           template,
           params,
@@ -333,11 +164,10 @@ export const createReads = <Row extends UrlRow>(
           isWwwOptional,
           isMarkNeeded:
             (isWwwOptional && !template.asGivenRegex.test(tableUrl.hostPath)) ||
-            isPipeRead ||
+            valueRun.marks.length > 0 ||
             read.isCaseBlind ||
             !spelledRead ||
-            isSelectorCaseFree ||
-            isCaseDrift,
+            verdict === 'markTaken',
         }
 
         if (spelledRead) {
@@ -348,7 +178,7 @@ export const createReads = <Row extends UrlRow>(
         continue
       }
 
-      if (isCheckRefused && !isPassedOn && !checkRefused) {
+      if (verdict === 'checkRefused' && !isPassedOn && !checkRefused) {
         checkRefused = template
       }
 
@@ -433,48 +263,31 @@ export const createReads = <Row extends UrlRow>(
     }
   }
 
-  // The template a URL is read by. Under the ampersand mark the server sees the query with `&`, so
-  // the pairs are the ones of the query with `&amp;` read as `&`.
+  // The template a URL is read by, after the rewrites of its host and query.
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const givenUrl = readTableUrl(url)
-    const tableUrl = givenUrl && dropHostWww(dropTenantWww(givenUrl, context.options))
 
-    // A host no row takes is none of the rows, so the query is never read for the marks.
-    if (!tableUrl || !canTakeHost(tableUrl.hostname)) {
+    if (!givenUrl) {
       return
     }
 
-    const takesHostPath = (): boolean => {
-      return [context.asGivenRegex, context.optionalWwwRegex].some((regex) =>
-        regex.test(tableUrl.hostPath),
-      )
-    }
-    let readableUrl = tableUrl
+    const rewrite = runSteps(urlRewrites, givenUrl, rewriteContext)
 
-    if (hasAmpersandMark && takesHostPath() && readQuery(tableUrl).pairs.some(isEntityPair)) {
-      const { pairs, hash } = readQuery(tableUrl)
-
-      readableUrl = { ...tableUrl, query: toUrlQuery(readAmpersandEntities(pairs), hash) }
+    if (!canTakeHost(rewrite.value.hostname)) {
+      return
     }
 
-    const hasSemicolon =
-      context.lenient.semicolonSeparator === true && readableUrl.url.search.includes(';')
-
-    if (hasSemicolon && takesHostPath()) {
-      const { pairs, hash } = readQuery(readableUrl)
-
-      readableUrl = { ...readableUrl, query: toUrlQuery(readSemicolons(pairs), hash) }
-    }
-
-    const found = readTableTemplate(readableUrl, origin)
+    const found = readTableTemplate(rewrite.value, origin)
 
     if (!found?.params || !found.matches) {
       return
     }
 
+    const isWwwDropped = rewrite.marks.some((mark) => !queryRewriteMarks.includes(mark))
     // A rest value reads the query as the URL spells it, so a mark's rewrite of it read nothing.
-    const isRewriteRead = readableUrl !== tableUrl && found.template.restName === undefined
-    const isWwwDropped = tableUrl !== givenUrl
+    const isRewriteRead =
+      rewrite.marks.some((mark) => queryRewriteMarks.includes(mark)) &&
+      found.template.restName === undefined
     const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isWwwDropped
 
     return { ...found, params: found.params, matches: found.matches, isMarkNeeded }
