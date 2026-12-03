@@ -1468,8 +1468,7 @@ const compileRowTemplate = ({
       return index % 2 === 1 ? piece : mapLiteral(piece)
     })
   }
-  // A template with no path is a site, which a URL names with the slash of its root.
-  const pathPieces = toPieces(path || '/', (literal) => encodeLiteral(literal, 'path'))
+  const pathPieces = toPieces(path, (literal) => encodeLiteral(literal, 'path'))
   const readPathPieces = toPieces(readPath, decodePath)
   const fragmentPieces = toPieces(parsed.fragment ?? '', (literal) => {
     return encodeLiteral(literal, 'fragment')
@@ -1657,8 +1656,12 @@ const compileRowTemplate = ({
     const pathEnd = isOpen
       ? toPathOffset((tailRange?.[0] ?? hostMatch.input.length + 1) - 1)
       : hostPathText.length
+    // A template with no path is a site, which a URL names with or without the slash of its root.
+    const end = !path && pathEnd !== undefined ? hostname.length : pathEnd
+    const behind = hostPathText.slice(end)
+    const isBehindTaken = !behind || (!path && behind === '/') || (isOpen && isTailTaken)
 
-    if (pathEnd === undefined || (pathEnd < hostPathText.length && !isTailTaken)) {
+    if (end === undefined || !isBehindTaken) {
       return
     }
 
@@ -1676,7 +1679,7 @@ const compileRowTemplate = ({
       part: 'path',
       text: hostPathText,
       start: hostname.length,
-      end: pathEnd,
+      end,
       toOffset: toPathOffset,
       pieces: pathPieces,
       spelling,

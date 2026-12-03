@@ -12397,6 +12397,47 @@ describe('defineTable', () => {
       { checks: { name: caseFreeLettersRegex, id: digitsRegex } },
     )
 
+    it('should read a site root under a template with no path as exact', () => {
+      const table = defineTable([{ key: 'site', main: 'https://example.com{/tail*}' }])
+      const value = 'https://example.com/'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read a query name in another case at a site root as lenient under the text case mark', () => {
+      const table = defineTable([{ key: 'tag', main: 'https://example.com{/tail*}?tag={tag}' }], {
+        lenient: { textCase: true },
+      })
+      const value = 'https://example.com/?Tag=photography'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should read fixed query text in another case at a site root as lenient under the text case mark', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com{/tail*}?type=rss' }], {
+        lenient: { textCase: true },
+      })
+      const value = 'https://example.com/?TYPE=rss'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should read a flag name in another case at a site root as lenient under the text case mark', () => {
+      const table = defineTable(
+        [{ key: 'post', main: 'https://example.com{/tail*}?article{id}' }],
+        {
+          lenient: { textCase: true },
+        },
+      )
+      const value = 'https://example.com/?Article12'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
     it('should not read fixed text in another case behind which a tail follows', () => {
       const value = 'https://example.com/Photos/alice/albums'
 
