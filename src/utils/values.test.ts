@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { isTypedValue, toSlotText } from './values.js'
+import { isSameValue, isTypedValue, toSlotText, toValueText } from './values.js'
 
 describe('isTypedValue', () => {
   const cutEmoji = '😀'.slice(0, 1)
@@ -112,5 +112,76 @@ describe('toSlotText', () => {
     const expected = 'lang=en/tag=news/tag=sports'
 
     expect(toSlotText(value, 'path*')).toBe(expected)
+  })
+})
+
+describe('toValueText', () => {
+  it('should join a map as its names and values by commas', () => {
+    const value = {
+      lang: 'en',
+      tag: 'news',
+    }
+    const expected = 'lang,en,tag,news'
+
+    expect(toValueText(value)).toBe(expected)
+  })
+})
+
+describe('isSameValue', () => {
+  const isExact = (left: string, right: string): boolean => {
+    return left === right
+  }
+  const isCaseFree = (left: string, right: string): boolean => {
+    return left.toLowerCase() === right.toLowerCase()
+  }
+
+  it('should read two missing values as the same', () => {
+    expect(isSameValue(undefined, undefined, isExact)).toBe(true)
+  })
+
+  it('should read two maps that differ under one name as different', () => {
+    const value1 = {
+      lang: 'en',
+      page: '2',
+    }
+    const value2 = {
+      lang: 'en',
+      page: '3',
+    }
+
+    expect(isSameValue(value1, value2, isExact)).toBe(false)
+  })
+
+  it('should read a map and a missing value as different', () => {
+    const value = { lang: 'en' }
+
+    expect(isSameValue(value, undefined, isExact)).toBe(false)
+  })
+
+  it('should read a list and a missing value as different', () => {
+    const value = ['news']
+
+    expect(isSameValue(value, undefined, isExact)).toBe(false)
+  })
+
+  it('should read a list of one segment and its text as different', () => {
+    const value1 = ['News']
+    const value2 = 'news'
+
+    expect(isSameValue(value1, value2, isCaseFree)).toBe(false)
+  })
+
+  it('should read two lists that differ in a segment as different', () => {
+    const value1 = ['news', '2024']
+    const value2 = ['news', '2025']
+
+    expect(isSameValue(value1, value2, isExact)).toBe(false)
+  })
+
+  it('should read a list and a longer one that starts with it as different', () => {
+    const value1 = ['news']
+    const value2 = ['news', '2024']
+
+    expect(isSameValue(value1, value2, isExact)).toBe(false)
   })
 })
