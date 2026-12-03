@@ -392,6 +392,15 @@ const fixedPathTextRegex = /[^/]/
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
 const portRegex = /:\d+$/
+// Escapes that match the same text under either case flag, as `\d`, `\W` and `\.`.
+const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
+// A capital, or an escape left that spells a letter, as `\x41`.
+const capitalSourceRegex = /[A-Z]|\\/
+
+// A pattern's source without the escapes the case flag leaves alone.
+const toCasedSource = (pattern: RegExp): string => {
+  return pattern.source.replace(caseFreeEscapeRegex, '')
+}
 
 // Text with `%7C` and `%7c` as the `|` the pipe escape mark reads them as.
 const toPipeText = (text: string): string => {
@@ -666,15 +675,19 @@ const joinRegexes = (regexes: Array<RegExp>): RegExp => {
   return new RegExp([...new Set(sources)].join('|') || '(?!)', 'i')
 }
 
-// A function, or a pattern whose flags or groups would change in the joined host regex, which
-// `isListedHost` tests as written after the match.
+// A function, or a pattern whose flags, groups or capitals would change in the joined host regex,
+// which `isListedHost` tests as written after the match. A host is lowercase in every regex, and
+// the joined ones differ in their `i` flag, so a capital matches only under the pattern's own flag.
 const isTestedEntry = (entry: HostEntry): boolean => {
   if (isString(entry)) {
     return false
   }
 
   return (
-    isFunction(entry) || !isAnyOf(entry.flags, ['', 'i']) || groupReferenceRegex.test(entry.source)
+    isFunction(entry) ||
+    !isAnyOf(entry.flags, ['', 'i']) ||
+    groupReferenceRegex.test(entry.source) ||
+    capitalSourceRegex.test(toCasedSource(entry))
   )
 }
 
