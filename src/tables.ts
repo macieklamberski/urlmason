@@ -121,7 +121,12 @@ import {
   writeBase,
   writeQuery,
 } from './utils/queries.js'
-import { groupReferenceRegex, splitAlternatives, toLengthGuard } from './utils/regexes.js'
+import {
+  groupReferenceRegex,
+  isCasedSource,
+  splitAlternatives,
+  toLengthGuard,
+} from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import { isSameValue, isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
@@ -901,7 +906,8 @@ const compileRowTemplate = ({
   validateCaseMark(key, parsed, lenient)
 
   // Two values in one part of the URL: one whose check is a pattern is read by that pattern. The
-  // twin of a decoded read is matched case-sensitively, so a pattern of any case stays out of it.
+  // twin of a decoded read is matched case-sensitively, so a pattern with the `i` flag that spells a
+  // letter stays out of it, while one that spells none, as `^\d+$`, reads the same there.
   const splitPatterns: Record<string, string> = {}
   const casedSplitPatterns: Record<string, string> = {}
 
@@ -911,11 +917,13 @@ const compileRowTemplate = ({
     for (const name of partNames.length > 1 ? partNames : []) {
       const check = givenRowChecks?.[name] ?? options.checks?.[name]
 
-      if (check instanceof RegExp && isAnyOf(check.flags, ['', 'i'])) {
-        setKey(splitPatterns, name, toSplitSource(check))
+      if (!(check instanceof RegExp) || !isAnyOf(check.flags, ['', 'i'])) {
+        continue
       }
 
-      if (check instanceof RegExp && !check.flags) {
+      setKey(splitPatterns, name, toSplitSource(check))
+
+      if (!check.flags || !isCasedSource(check.source)) {
         setKey(casedSplitPatterns, name, toSplitSource(check))
       }
     }
