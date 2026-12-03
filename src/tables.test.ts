@@ -8405,6 +8405,22 @@ describe('defineTable', () => {
 
       expect(table.readUrl(value)).toBeUndefined()
     })
+
+    it('should read an escaped ending in lowercase hex as exact', () => {
+      const table = defineTable([{ key: 'page', main: 'https://example.com/{a}-{b}/café' }])
+      const value = 'https://example.com/1-2/caf%c3%a9'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should keep an escaped ending in lowercase hex in the main URL', () => {
+      const table = defineTable([{ key: 'page', main: 'https://example.com/{a}-{b}/café' }])
+      const value = 'https://example.com/1-2/caf%c3%a9'
+      const expected = 'https://example.com/1-2/caf%c3%a9'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
   })
 
   describe('with a list that ends inside its last segment', () => {
@@ -12030,6 +12046,14 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.key).toBe(expected)
+    })
+
+    it('should read an escaped ending of a fragment in lowercase hex as exact', () => {
+      const table = defineTable([{ key: 'page', main: 'https://example.com/app#{a}-{b}/café' }])
+      const value = 'https://example.com/app#1-2/caf%c3%a9'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
     })
   })
 
