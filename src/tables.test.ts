@@ -6135,6 +6135,28 @@ describe('defineTable', () => {
 
       expect(table.readUrl(value)).toBeUndefined()
     })
+
+    it('should read a query name in another case behind an open tail as lenient', () => {
+      const table = defineTable(
+        [{ key: 'issue', main: 'https://example.com/issues/{id}{/tail*}?view={view}' }],
+        { lenient: { textCase: true } },
+      )
+      const value = 'https://example.com/issues/5/comments?VIEW=full'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should read a query name in another case behind an open tail on any host as lenient', () => {
+      const table = defineTable(
+        [{ key: 'tag', main: '{scheme}://{host}{/base*}/tag/{id}{/tail*}?view={view}' }],
+        { hosts: { exact: ['example.com'] }, lenient: { textCase: true } },
+      )
+      const value = 'https://example.org/forum/tag/5/comments?VIEW=full'
+      const match = table.readUrl(value, anyHostOptions)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
   })
 
   describe('with the semicolon separator mark', () => {
@@ -6865,6 +6887,19 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes in front of an open tail as lenient', () => {
+      const table = defineTable(
+        [{ key: 'issue', main: 'https://example.com/issues/{id}{/tail*}' }],
+        {
+          lenient: { slashRun: true },
+        },
+      )
+      const value = 'https://example.com/issues//5/comments'
+      const match = table.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
     })
 
     describe('with the trailing slash mark too', () => {
