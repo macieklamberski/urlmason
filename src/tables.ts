@@ -727,6 +727,16 @@ const isTestedEntry = (entry: HostEntry): boolean => {
   )
 }
 
+// A pattern as a regex source without its anchors. Each alternative loses its own anchors, so
+// `^\d+$|^x$` reads as `\d+|x` inside the group.
+const toPatternSource = (pattern: RegExp): string => {
+  const alternatives = splitAlternatives(pattern.source).map((alternative) => {
+    return alternative.replace(anchorsRegex, '')
+  })
+
+  return `(?:${alternatives.join('|')})`
+}
+
 // A host or domain entry as a regex source: a string as a literal, a pattern without its anchors,
 // and a tested entry as any domain.
 const toEntrySource = (entry: HostEntry): string => {
@@ -738,12 +748,15 @@ const toEntrySource = (entry: HostEntry): string => {
     return anyDomainSource
   }
 
-  // Each alternative loses its own anchors, so `^\d+$|^x$` reads as `\d+|x` inside the group.
-  const alternatives = splitAlternatives(entry.source).map((alternative) => {
-    return alternative.replace(anchorsRegex, '')
-  })
+  return toPatternSource(entry)
+}
 
-  return `(?:${alternatives.join('|')})`
+// A check pattern as the source that splits a part two values share. A host is lowercase, so a host
+// pattern that spells a capital is tested after the match, but a value keeps its case, so a check
+// that spells one splits by its own source. Only a group reference, which would point elsewhere in
+// the joined regex, makes a check split as any domain.
+const toSplitSource = (check: RegExp): string => {
+  return groupReferenceRegex.test(check.source) ? anyDomainSource : toPatternSource(check)
 }
 
 // The host strings as a parsed URL spells them, so one written in Unicode or capitals matches.
@@ -902,11 +915,11 @@ const compileRowTemplate = ({
       const check = givenRowChecks?.[name] ?? options.checks?.[name]
 
       if (check instanceof RegExp && isAnyOf(check.flags, ['', 'i'])) {
-        setKey(splitPatterns, name, toEntrySource(check))
+        setKey(splitPatterns, name, toSplitSource(check))
       }
 
       if (check instanceof RegExp && !check.flags) {
-        setKey(casedSplitPatterns, name, toEntrySource(check))
+        setKey(casedSplitPatterns, name, toSplitSource(check))
       }
     }
   }
