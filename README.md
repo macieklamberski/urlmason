@@ -362,7 +362,7 @@ A query is written in the order the template writes it, then every other pair in
 Servers split on a raw `+` in a path. Some read it as a space and some as a plus, so only the URL's own spelling says which. Pretty keeps a raw `+` and a `%2B` in a path or fragment value as the URL writes them:
 
 - `getMainUrl` keeps both, so `/tag/Hyde+Park` and `/tag/Hyde%2BPark` are two main URLs.
-- `readUrl` returns `rawValues`, each value as the URL spells it, as `{ tag: 'Hyde+Park' }`, a list as its segments and a passed query as a map. A URL behind an open tail and a base read on any host have them too.
+- `readUrl` returns `rawValues`, each value as the URL spells it, as `{ tag: 'Hyde+Park' }`, a list as its segments and a passed query as a map. A URL behind an open tail and a base read on any host have them too. Values that share a segment, a host label, a query value or a fragment split where `values` split, so `art-deco%2D12` on `/{slug}-{id}` spells `{ slug: 'art-deco', id: '12' }`.
 - `buildUrl` takes `{ rawValues }` and writes a path or fragment value as its raw value does, where the raw value decodes to the value. A value changed after the read, as one lowercased, builds as if it had none.
 
 ```typescript
