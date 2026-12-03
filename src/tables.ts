@@ -12,7 +12,6 @@ import {
   parseUrl,
   pick,
   setKey,
-  startsWithAnyOf,
   stripWww,
   trimObject,
 } from 'trousse'
@@ -39,6 +38,7 @@ import type {
   TableContext,
   TakenTemplate,
 } from './table/context.js'
+import { createMains } from './table/mains.js'
 import {
   type CompiledTemplate,
   compileTemplate,
@@ -125,12 +125,10 @@ import {
 } from './utils/placeholders.js'
 import {
   appendValue,
-  cutHref,
   entityPrefix,
   isEntityPair,
   isNamed,
   isNameOf,
-  parseQuery,
   type QueryPair,
   readAmpersandEntities,
   readSemicolons,
@@ -138,7 +136,6 @@ import {
   toPair,
   toUrlQuery,
   writeBase,
-  writeQuery,
 } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
@@ -237,8 +234,6 @@ const trailingSlashesRegex = /\/+$/
 // A value every part of a URL reads the same way, so it can move from one part to another.
 const plainValueRegex = /^[\w.~-]+$/
 const fixedPathTextRegex = /[^/]/
-const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
-const httpSchemeRegex = /^http:/
 
 // Whether the path behind the base holds fixed text, as `viewtopic.php`, which shows where the
 // base ends. A path of values alone fits behind a base of any length.
@@ -2503,234 +2498,19 @@ const createTable = <const Row extends UrlRow>({
     return readOwn(url)
   }
 
-  // Whether a value a template reads is a value the source URL read: in any case for a host value
-  // and one a value case mark covers.
-  const isSameRead = (
-    template: RowTemplate,
-    name: string,
-    value: UrlValue | undefined,
-    sourceValue: UrlValue | undefined,
-  ): boolean => {
-    if ([...(lenient.valueCase ?? []), ...template.hostNames].includes(name)) {
-      return isSameValue(value, sourceValue, (left, right) =>
-        isAnyOf(left, right, (text) => text.toLowerCase()),
-      )
-    }
-
-    return isSameValue(value, sourceValue, (left, right) => left === right)
+  const context: Omit<TableContext<Row>, 'isSameRead'> = {
+    rows,
+    parsedRows,
+    compiledRows,
+    claimed,
+    options,
+    checks,
+    rowChecks,
+    readTemplate,
+    readTableTemplate,
+    lenient,
   }
-
-  // The URL a template read, written as its row's main URL, or undefined where it cannot be.
-  const writeMainUrl = (
-    template: RowTemplate,
-    tableUrl: TableUrl,
-    rawRead: RawRead,
-  ): string | undefined => {
-    const { url } = tableUrl
-    const [main] = compiledRows[template.rowIndex]
-    // The query and the fragment behind a reserved value are part of it, and stay as written but
-    // where the pipe escape mark reads `%7C` as `|`.
-    const writtenRest = readWrittenRest(tableUrl)
-    const { restName } = template
-    const hasReserved = restName !== undefined
-    const isRestPiped = hasReserved && template.pipeNames.includes(restName)
-    const reservedRest = isRestPiped ? toPipeText(writtenRest) : writtenRest
-    const pairs = hasReserved ? [] : rawRead.pairs.filter((pair) => pair.text)
-    // A parameter the main URL does not name stays, only when its `{?a,b}` names it where it has
-    // one, and never under `isQueryKept: false`.
-    const isKept = (pair: QueryPair): boolean => {
-      // A passed query takes every pair, so each one is a value of the main URL.
-      if (main.passedName !== undefined) {
-        return true
-      }
-
-      if (main.optionalNames.length > 0 || options.isQueryKept === false) {
-        return isNamed(pair, main.optionalNames)
-      }
-
-      return true
-    }
-
-    // A respelled or loosely read URL is written from its values, as an alias is, so the main URL
-    // has the slash, the fixed text and the one copy of each pair its template writes.
-    const isPrettySpelled =
-      !main.hasPrettierValue(rawRead.params) &&
-      !main.hasOtherName(pairs) &&
-      (main.passedName === undefined ||
-        pairs.every((pair) => main.spellUrlPair(pair).text === pair.text))
-
-    if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
-      const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
-
-      if (hasReserved) {
-        return `${origin ?? url.origin}${rawRead.pathname}${reservedRest}`
-      }
-
-      const mainPairs = pairs.filter((pair) => {
-        return isNamed(pair, main.ownNames) || main.isFlagPair(pair, rawRead.values) || isKept(pair)
-      })
-      const stayingPairs = main.orderPairs(mainPairs, rawRead.values)
-      // A query that needs no change stays as written, an empty one, an empty pair and a bare `#`
-      // included.
-      const rest =
-        writeQuery(stayingPairs) === writeQuery(pairs)
-          ? `${writeQuery(rawRead.pairs)}${rawRead.hash ?? readQuery(tableUrl).hash}`
-          : `${writeQuery(stayingPairs)}${rawRead.hash ?? readQuery(tableUrl).hash}`
-
-      return `${origin ?? url.origin}${rawRead.pathname}${rest}`
-    }
-
-    // A value the alias reads under an optional name is written where the main URL writes it.
-    const movedNames = template.optionalNames.filter((name) => main.checkNames.includes(name))
-    const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
-    const isOwnFlag = (pair: QueryPair): boolean => {
-      return template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)
-    }
-    const keptPairs = pairs
-      .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-      .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
-    const rawUrl = main.getRawUrl(rawRead, keptPairs)
-
-    if (!rawUrl) {
-      return
-    }
-
-    // An `https` URL read by its row's main template stays `https`, as it does on an exact read.
-    const isSchemeKept = !template.isAlias && url.protocol === 'https:'
-    const base = isSchemeKept ? rawUrl.base.replace(httpSchemeRegex, 'https:') : rawUrl.base
-    const mainUrl = `${base}${writeQuery(rawUrl.pairs)}`
-
-    // A port the main URL cannot keep, as one on a host it writes itself, leaves the URL as it is.
-    if (url.port && parseUrl(mainUrl)?.port !== url.port) {
-      return
-    }
-
-    // An `https` URL is never written down to `http`.
-    if (url.protocol === 'https:' && startsWithAnyOf(mainUrl, 'http:')) {
-      return
-    }
-
-    const hasOtherValue = pairs.some((pair) => {
-      const isMainPair = isNamed(pair, main.ownNames) && !isNamed(pair, template.ownNames)
-      const isMainFlag =
-        main.isFlagPair(pair, rawRead.values) && !template.isFlagPair(pair, rawRead.values)
-
-      if (!isMainPair && !isMainFlag) {
-        return false
-      }
-
-      const values = main.readOwnPair(pair, rawRead.values)
-
-      return !values?.every(([name, value]) => isSameRead(main, name, value, rawRead.values[name]))
-    })
-
-    // A parameter or a flag the main URL sets, given under another value, is read differently
-    // from server to server.
-    if (hasOtherValue) {
-      return
-    }
-
-    // A parameter the main URL sets, given twice, is read differently from server to server.
-    const isMainPairTwice = main.ownNames.some((name) => {
-      return (
-        !isNameOf(name, template.ownNames) && pairs.filter((pair) => isNamed(pair, name)).length > 1
-      )
-    })
-
-    if (isMainPairTwice) {
-      return
-    }
-
-    // A value the main URL has no place for is left out, its query and fragment with it.
-    if (hasReserved) {
-      return main.restName === undefined
-        ? `${mainUrl}${rawUrl.hash ?? ''}`
-        : `${mainUrl}${reservedRest}`
-    }
-
-    // A fragment the alias writes is its own, and no part of a main URL that writes none. A bare
-    // `#` stays.
-    const givenHash = template.hasFragment ? '' : readQuery(tableUrl).hash
-
-    // The fragment stays as given, as on a URL already on its main host.
-    return `${mainUrl}${rawUrl.hash ?? givenHash}`
-  }
-
-  // A strict build of the values the main URL reads keeps its fixed text as the template writes it.
-  // The pairs no row names are spelled strictly too.
-  const writeStrictMainUrl = (readBack: FoundTemplate, mainUrl: string): string | undefined => {
-    const [main] = compiledRows[readBack.template.rowIndex]
-    const values = omit(readBack.params, [openTailName])
-
-    const templateUrl = main.getUrl(values, 'strict').url
-    const parsedMainUrl = parseUrl(mainUrl)
-
-    if (!templateUrl || !parsedMainUrl) {
-      return
-    }
-
-    // The origin is the one the main URL writes, so an `https` URL on an `http` template keeps
-    // `https`, and a port stays.
-    const builtUrl = templateUrl.replace(originRegex, parsedMainUrl.origin)
-
-    // A reserved value holds the query, which stays as the value writes it.
-    if (main.restName !== undefined) {
-      return builtUrl
-    }
-
-    // A fragment the main URL writes is built strictly too, and any other stays as given.
-    const hashStart = main.hasFragment ? builtUrl.indexOf('#') : builtUrl.length
-    const hash = main.hasFragment ? builtUrl.slice(hashStart) : cutHref(parsedMainUrl).hash
-    const builtBody = builtUrl.slice(0, hashStart)
-    const queryStart = builtBody.includes('?') ? builtBody.indexOf('?') : builtBody.length
-    // The build wrote every pair the row names, its optional ones and flags included, and a passed
-    // query took every other pair.
-    const keptPairs = parseQuery(parsedMainUrl.search)
-      .filter((pair) => {
-        return (
-          pair.text &&
-          !isNamed(pair, [...main.ownNames, ...main.optionalNames]) &&
-          !main.isFlagPair(pair, values) &&
-          main.passedName === undefined
-        )
-      })
-      .map((pair) => main.spellUrlPair(pair, 'strict'))
-    const pairs = [...parseQuery(builtBody.slice(queryStart)), ...keptPairs]
-    const base = writeBase(builtBody.slice(0, queryStart), pairs)
-
-    return `${base}${writeQuery(pairs)}${hash}`
-  }
-
-  // The read of a main URL under the row and the values of the URL it was written from.
-  const readMainUrl = (mainUrl: string, source: FoundTemplate): FoundTemplate | undefined => {
-    // A kept parameter can pick another row on the main URL's path, as `type=comments` on `/feed`.
-    const readBack = readTemplate(mainUrl)
-
-    if (readBack?.template.rowIndex !== source.template.rowIndex) {
-      return
-    }
-
-    // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
-    // `{board}_by_{user}`, so the main URL reads under other values.
-    const { optionalNames, passedName } = readBack.template
-    const isReadAsWritten = Object.entries(readBack.params).every(([name, value]) => {
-      const sourceValue = source.params[name]
-
-      // A pair the source does not name is copied into the main URL as written, as `page=3` from
-      // an alias into `{?page}`, so it holds no fixed text of the main URL.
-      if (sourceValue === undefined && (optionalNames.includes(name) || name === passedName)) {
-        return true
-      }
-
-      return isSameRead(readBack.template, name, value, sourceValue)
-    })
-
-    if (!isReadAsWritten) {
-      return
-    }
-
-    return readBack
-  }
+  const { isSameRead, writeMainUrl, writeStrictMainUrl, readMainUrl } = createMains(context)
 
   // A URL written as its row's main URL, every value as spelled but where a mark covers it, and a
   // main URL as itself. A main URL under `http` or another `www` is rewritten too. Any other
@@ -2813,19 +2593,7 @@ const createTable = <const Row extends UrlRow>({
     return claimed.some((candidate) => candidate.takesHost(tableUrl.hostname))
   }
 
-  const context: TableContext<Row> = {
-    rows,
-    parsedRows,
-    compiledRows,
-    claimed,
-    options,
-    checks,
-    rowChecks,
-    readTemplate,
-    readTableTemplate,
-    isSameRead,
-  }
-  const { buildUrl, buildUrls, findHiddenRows } = createBuilds(context)
+  const { buildUrl, buildUrls, findHiddenRows } = createBuilds({ ...context, isSameRead })
 
   const forSite: UrlTable<Key, Row>['forSite'] = (url) => {
     const parsedUrl = parseUrl(url)
