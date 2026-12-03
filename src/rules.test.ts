@@ -734,6 +734,13 @@ describe('validateParamNames', () => {
 
     expect(throwing).not.toThrow()
   })
+
+  it('should take two names that read the same only in uppercase', () => {
+    const value = 'https://example.com/feed{?straße,STRASSE}'
+    const throwing = () => validateParamNames(value, ['straße', 'STRASSE'])
+
+    expect(throwing).not.toThrow()
+  })
 })
 
 describe('validateReservedNames', () => {
@@ -910,6 +917,22 @@ describe('validateCheckNames', () => {
     )
   })
 
+  it('should throw for a value case mark of a value one template reads as written', () => {
+    const value: CheckNames = {
+      templates: [
+        { key: 'raw', rowIndex: 0, names: ['path'], reservedNames: ['path'] },
+        { key: 'page', rowIndex: 1, names: ['path'], reservedNames: [] },
+      ],
+      rowCheckNames: [[], []],
+      caseNames: ['path'],
+    }
+    const throwing = () => validateCheckNames(value)
+
+    expect(throwing).toThrow(
+      'The valueCase mark names path, a value a template reads as written with {+path} or {#path}',
+    )
+  })
+
   it('should throw for a check of a row of a value only another row writes', () => {
     const value: CheckNames = {
       templates,
@@ -1058,6 +1081,13 @@ describe('validateOpenTail', () => {
 })
 
 describe('validateCaseMark', () => {
+  it('should take values that share a segment without the mark', () => {
+    const value = parseTemplate('https://example.com/{user}-{lang}/feed')
+    const throwing = () => validateCaseMark('feed', value, undefined)
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should take a marked value beside one list', () => {
     const value = parseTemplate('https://example.com{/path*}/{id}')
     const options: UrlLenient = { valueCase: ['id'] }

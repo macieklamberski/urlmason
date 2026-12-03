@@ -10,6 +10,7 @@ import {
   readSemicolons,
   toPair,
   toSearchParams,
+  writeBase,
   writeQuery,
 } from './queries.js'
 
@@ -160,6 +161,14 @@ describe('parseQuery', () => {
 
     expect(texts).toEqual(expected)
   })
+
+  it('should keep a question mark inside a query written without its question mark', () => {
+    const value = 'q=why?'
+    const expected: Array<string> = ['q=why?']
+    const texts = parseQuery(value).map((pair) => pair.text)
+
+    expect(texts).toEqual(expected)
+  })
 })
 
 describe('writeQuery', () => {
@@ -217,6 +226,29 @@ describe('isNamed', () => {
     const value = toPair('type=rss')
 
     expect(isNamed(value, 'alt')).toBe(false)
+  })
+
+  it('should leave a pair under a name that reads the same only in uppercase', () => {
+    const value = toPair('straße=1')
+
+    expect(isNamed(value, 'strasse')).toBe(false)
+  })
+})
+
+describe('writeBase', () => {
+  it('should write the slash of the root in front of a query on a host with no path', () => {
+    const value = 'https://example.com'
+    const pairs = [toPair('alt=rss')]
+    const expected = 'https://example.com/'
+
+    expect(writeBase(value, pairs)).toBe(expected)
+  })
+
+  it('should keep a base whose path holds a URL', () => {
+    const value = 'https://example.com/go/https://example.org'
+    const pairs = [toPair('alt=rss')]
+
+    expect(writeBase(value, pairs)).toBe(value)
   })
 })
 
