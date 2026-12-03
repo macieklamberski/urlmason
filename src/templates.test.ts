@@ -162,6 +162,20 @@ describe('parseTemplate', () => {
     expect(parseTemplate(value).jobs).toEqual(expected)
   })
 
+  it('should read no job of a placeholder in front of fixed labels', () => {
+    const value = 'https://www.{blog}.example.com/feed'
+    const expected: TemplateJobs = {}
+
+    expect(parseTemplate(value).jobs).toEqual(expected)
+  })
+
+  it('should read no job of a last label that holds fixed text beside its values', () => {
+    const value = 'https://feeds.{site}-{region}/feed'
+    const expected: TemplateJobs = {}
+
+    expect(parseTemplate(value).jobs).toEqual(expected)
+  })
+
   it('should read a value named host outside the host as a plain value', () => {
     const value = 'https://example.com/mirror/{host}'
     const expected: Partial<ParsedTemplate> = {
@@ -230,6 +244,14 @@ describe('parseTemplate', () => {
     const params = parseTemplate(value).params
 
     expect(params).toMatchObject(expected)
+  })
+
+  it('should read no parameter from an empty pair of the query', () => {
+    const value = 'https://example.com/feed?alt=rss&&page=1'
+    const expected = ['alt', 'page']
+    const names = parseTemplate(value).params.map((param) => param.name)
+
+    expect(names).toEqual(expected)
   })
 
   it.each(misplacedQueryTemplates)(
@@ -522,6 +544,13 @@ describe('toAsciiHost', () => {
     expect(toAsciiHost(value)).toBe(expected)
   })
 
+  it('should keep a label a parser ends at a backslash as written', () => {
+    const value = 'bü\\cher.example'
+    const expected = 'bü\\cher.example'
+
+    expect(toAsciiHost(value)).toBe(expected)
+  })
+
   it('should keep a placeholder as written and lowercase the text beside it', () => {
     const value = '{blogName}-Books.example.com'
     const expected = '{blogName}-books.example.com'
@@ -729,6 +758,15 @@ describe('defineTable', () => {
     it('should write the numbers of a list as their text', () => {
       const table = defineTable([{ key: 'items', main: 'https://example.com/items?ids={ids}' }])
       const value = { ids: [1, 2] }
+      const expected = 'https://example.com/items?ids=1,2'
+
+      // @ts-expect-error: This is for testing purposes.
+      expect(table.buildUrl('items', value)).toBe(expected)
+    })
+
+    it('should leave out an item of a list that holds nothing', () => {
+      const table = defineTable([{ key: 'items', main: 'https://example.com/items?ids={ids}' }])
+      const value = { ids: ['1', null, '2'] }
       const expected = 'https://example.com/items?ids=1,2'
 
       // @ts-expect-error: This is for testing purposes.
@@ -1039,6 +1077,22 @@ describe('defineTable', () => {
     it('should read a fixed escape behind two values as written', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/{a}/{b}/café' }])
       const value = 'https://example.com/1/2/caf%C3%A9'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read a fixed escape in lowercase hex as written', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/{id}/café' }])
+      const value = 'https://example.com/5/caf%c3%a9'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read a lone query value past 9,000 characters as written', () => {
+      const table = defineTable([{ key: 'search', main: 'https://example.com/search?url={url}' }])
+      const value = `https://example.com/search?url=${'a'.repeat(9100)}`
       const match = table.readUrl(value)
 
       expect(match?.isExactMatch).toBe(true)
