@@ -49,7 +49,9 @@ const toEscapedPair = (
     return
   }
 
-  const escaped = `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  // The character as the URL writes it, which a value case mark may have lowercased.
+  const written = url[offset] ?? character
+  const escaped = `%${written.charCodeAt(0).toString(16).toUpperCase()}`
 
   return [url, `${url.slice(0, offset)}${escaped}${url.slice(offset + 1)}`]
 }

@@ -416,6 +416,11 @@ const toShapePlaceholder = (_: string, name: string): string => {
   return name.endsWith('*') ? '{*}' : '{}'
 }
 
+// A template with its placeholders unnamed, so two that differ only in names have one shape.
+const toShape = (text: string): string => {
+  return text.replace(placeholderRegex, toShapePlaceholder)
+}
+
 // A value with its ASCII letters in lowercase, as a rewrite lowercases a URL whose other letters
 // are percent escapes.
 const toAsciiLowerCase = (value: UrlValue): UrlValue => {
@@ -2264,13 +2269,37 @@ const createTable = <const Row extends UrlRow>({
           buildOptions?.rawValues,
         )
 
-        // A URL another row reads by another template names something else, as a page `feed`
-        // beside a fixed `/feed` row, so it is left out. Rows writing one template share its URLs,
-        // and a URL no row reads, as on a host only an any-host read takes, still builds.
-        const found = build.url === undefined ? undefined : readTemplate(build.url)
-        const isOtherRow = found !== undefined && found.template.rowIndex !== candidate.rowIndex
+        // A URL another key reads by a template of another shape names something else, as a page
+        // `feed` beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs,
+        // a row of the same key reads the same feed in another spelling, a build-only row writes
+        // URLs other rows read by design, and a URL no row reads, as on a host only an any-host
+        // read takes, still builds. Another template of the row reads it as the same values, so an
+        // alias whose URL a main `/{+raw}` read first as `legacy/…` builds nothing.
+        const found =
+          build.url === undefined || rows[candidate.rowIndex].isBuildOnly
+            ? undefined
+            : readTemplate(build.url)
+        const isOtherKey = (template: RowTemplate): boolean => {
+          return (
+            rows[template.rowIndex].key !== key &&
+            toShape(template.text) !== toShape(candidate.text)
+          )
+        }
+        const isReadOtherwise = (template: RowTemplate, readParams: Record<string, UrlValue>) => {
+          return candidate.names.map(toBareName).some((name) => {
+            const value = params?.[name]
 
-        if (isOtherRow && found.template.text !== candidate.text) {
+            return value !== undefined && !isSameRead(template, name, readParams[name], value)
+          })
+        }
+        const isOtherFeed =
+          found !== undefined &&
+          found.template !== candidate &&
+          (found.template.rowIndex === candidate.rowIndex
+            ? isReadOtherwise(found.template, found.params)
+            : isOtherKey(found.template))
+
+        if (isOtherFeed) {
           return {}
         }
 

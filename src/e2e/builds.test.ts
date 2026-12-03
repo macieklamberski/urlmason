@@ -76,6 +76,12 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
 
         const rebuiltMatch = urlCase.table.readUrl(built)
 
+        // A row of the same key that reads the build first reads it in its own values: README
+        // "A row of the same key that reads the built URL first".
+        if (rebuiltMatch?.row.id !== match.row.id && rebuiltMatch?.key === match.key) {
+          return
+        }
+
         const rebuiltValues = rebuiltMatch && normalizeValues(rebuiltMatch.values, encoding)
 
         expect(rebuiltValues).toEqual(normalizeValues(match.values, encoding))
