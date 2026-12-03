@@ -82,7 +82,6 @@ import {
   isCasedSource,
   slashesRegex,
   toCaseFreeLiteralSource,
-  toEscapedLiteralSource,
   toLengthGuard,
   toLiteralSource,
   toRunSource,
@@ -170,12 +169,10 @@ export type ParsedTemplate = {
   passedName?: string
 }
 
-// The patterns of a query value or a flag's name, read decoded and as written.
+// The pattern of a query value or a flag's name, read decoded.
 type QueryRegexOptions = {
   text: string
   capture: Capture
-  writtenCapture: Capture
-  mapLiteral: MapText
 }
 
 // The fragment pattern of a URL read decoded or as written.
@@ -193,11 +190,8 @@ type CompiledNameFlag = {
   // The name as the template writes it, its escapes kept, so a fixed escape never reads as a
   // placeholder.
   rawText: string
-  // The names of URL pairs it takes, decoded, and as written for a URL read in its own spelling,
-  // with fixed text in its own case and in any case.
+  // The names of URL pairs it takes, decoded.
   regex: ReadRegex
-  rawRegex: RegExp
-  caseFreeRawRegex: RegExp
 }
 
 export type FlagValueCheck = (
@@ -219,13 +213,8 @@ type CompiledParam = TemplateParam & {
   pair: QueryPair
   // The pair a strict build writes for a fixed value.
   strictPair: QueryPair
-  // The values the template takes, decoded, and the ones of a URL in its own spelling, with fixed
-  // text in its own case and in any case.
+  // The values the template takes, decoded.
   regex: ReadRegex
-  rawRegex: RegExp
-  caseFreeRawRegex: RegExp
-  // The value as written with each fixed character also taken as its escape, for a loose read.
-  toEscapedRawRegex: (isCaseFree: boolean) => RegExp
 }
 
 // A capture's pattern wrapped in its group, with the unit a check pattern reads it by.
@@ -233,10 +222,20 @@ type WrapCapture = (name: string, source: string, patternUnit?: string) => strin
 
 type CaptureIn = (part: TemplatePart) => WrapCapture
 
-// The values of a URL, and whether copies of a name matched only in another case, which the case
-// mark made possible.
+// The decoded matches a read took its values from, which a raw read slices the URL at: the host
+// and path, each own parameter's value by name, each flag's name and the fragment.
+export type ReadMatches = {
+  hostPath?: RegExpExecArray
+  params?: Record<string, RegExpExecArray>
+  flags?: Array<RegExpExecArray>
+  fragment?: RegExpExecArray
+}
+
+// The values of a URL, the matches they were read from, and whether copies of a name matched only
+// in another case, which the case mark made possible.
 export type TemplateRead = {
   values: Record<string, UrlValue>
+  matches: ReadMatches
   isCaseBlind: boolean
 }
 
@@ -249,15 +248,10 @@ export type CompiledTemplate = {
   params: Array<CompiledParam>
   nameFlags: Array<CompiledNameFlag>
   // The path matched on the decoded path without its trailing slash, with the open tail behind it
-  // read as `tail`, and the path as the template writes it, for a URL read in its own spelling.
+  // read as `tail`.
   readPathSource: string
   // The decoded read's twin that keeps the case of the split patterns, where the template has one.
   caseKeptPathSource?: string
-  casedPathSource: string
-  rawPathSource: string
-  // The path as written with each fixed character but a slash also taken as its escape, for a
-  // loose read, with a run of slashes for each slash under the slash run mark.
-  toEscapedPathSource: (isRun: boolean, isCaseFree: boolean) => string
   // Every placeholder is captured as `p{index}`, so a match is read back to its values.
   captureIn: CaptureIn
   getCaptured: (group: string) => Captured
@@ -276,16 +270,8 @@ export type CompiledTemplate = {
     rawValues?: UrlRawValues,
   ) => string | undefined
   // The values of a fragment the template takes, given without its `#`, beside the values read
-  // elsewhere in the URL: decoded, and as a match of the fragment as written for a URL read in its
-  // own spelling.
+  // elsewhere in the URL.
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
-  // The fragment as written, for a URL read in its own spelling, with fixed text in its own case
-  // and in any case.
-  rawFragmentRegex?: RegExp
-  caseFreeRawFragmentRegex?: RegExp
-  // The fragment as written with each fixed character but a slash also taken as its escape, for
-  // a loose read.
-  toEscapedFragmentRegex: (isCaseFree: boolean) => RegExp | undefined
   // The match of the first flag that takes a pair with no value under the name: its pattern takes
   // the name, no other part of the template names it, and the checks pass the values it holds.
   readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
@@ -297,8 +283,9 @@ export type CompiledTemplate = {
   orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
   // A value as a pretty build writes it in a part of the URL other than the host.
   encodeValue: (value: string, part: TextPart) => string
-  // Fixed text of a query value and of a name as a pretty build writes it, and a pair as its text
-  // writes it.
+  // Fixed text of a query value as the template writes it decoded, of a value and a name as a
+  // pretty build writes it, and a pair as its text writes it.
+  encodeQueryText: MapText
   encodeFixedQueryText: MapText
   encodeFixedQueryName: MapText
   toWrittenPair: (text: string) => QueryPair
@@ -327,7 +314,7 @@ type RegexSourceOptions = {
 type CompileOptions = {
   parsed: ParsedTemplate
   splitPatterns?: Record<string, string>
-  writtenSplitPatterns?: Record<string, string>
+  casedSplitPatterns?: Record<string, string>
   // The marks a table reads a query under, where a `;` or a leading `amp;` written in a name or a
   // value would split its pair, and the names whose copies read in any letter case.
   lenient?: Pick<UrlLenient, 'semicolonSeparator' | 'ampersandEntity' | 'valueCase'>
@@ -370,8 +357,6 @@ const shortRunMultiSegmentCapture = '[^/]+(?:/+[^/]+)*?'
 // Two values side by side make a pattern retry every split of the text they share, so a part of a
 // URL holding two or more is read only up to this length. No real path segment comes near it.
 export const sharedPartMaxLength = 1000
-// A URL read as written spells a character of its decoded text in up to nine, as `%E2%80%A8`.
-const writtenPartMaxLength = sharedPartMaxLength * 9
 
 // The parts of a template a value stops at: each host label, path segment, query value, flag name
 // and fragment segment.
@@ -427,7 +412,6 @@ const pathCapture: Capture = {
   unit: '[^/]',
   segmentMaxLength: sharedPartMaxLength,
 }
-const writtenPathCapture: Capture = { ...pathCapture, segmentMaxLength: writtenPartMaxLength }
 // A query value can hold a line break, which `.` leaves out.
 const queryCapture: Capture = { source: '[^]+', unit: '[^]' }
 
@@ -462,7 +446,7 @@ const toJobs = (scheme: string, host: string): TemplateJobs => {
   return { schemeName: toName(scheme), parentName: toName(labels.at(-1)) }
 }
 
-const isEmptyList = (placeholder: string): boolean => {
+export const isEmptyList = (placeholder: string): boolean => {
   return emptyListNames.includes(placeholder)
 }
 
@@ -938,7 +922,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
 export const compileTemplate = ({
   parsed,
   splitPatterns = {},
-  writtenSplitPatterns = splitPatterns,
+  casedSplitPatterns = splitPatterns,
   lenient = {},
   isFlagValueChecked = () => true,
   isSlashRun = false,
@@ -967,7 +951,7 @@ export const compileTemplate = ({
   })
   const isCaseKept =
     casedSplitNames.length > 0 &&
-    casedSplitNames.every((name) => writtenSplitPatterns[name] !== undefined)
+    casedSplitNames.every((name) => casedSplitPatterns[name] !== undefined)
   // Two copies of a name hold one value: the same text, in any case where the value case mark
   // covers it.
   const isSameCopy = (name: string, copy: UrlValue, other: UrlValue, read: CopyRead): boolean => {
@@ -996,9 +980,6 @@ export const compileTemplate = ({
   }
   // Decoded query text as a pattern's literal, and a value and fixed text as a build writes them.
   const encodeQueryText: MapText = (text) => toQueryText(escapeValue(unmarkBraces(text), 'query'))
-  const encodeQueryName: MapText = (text) => {
-    return toQueryText(escapeValue(unmarkBraces(text), 'queryName'))
-  }
   const spellQueryValue = (value: string, part: QueryPart, encoding?: UrlEncoding): string => {
     return toQueryText(spellValue(value, part, encoding))
   }
@@ -1030,24 +1011,6 @@ export const compileTemplate = ({
 
     return toWrittenPair(`${name}=${spellUrlText(pair.rawValue, 'query', encoding)}`)
   }
-  // A text as written, with its fixed text taken as `toFixedSource` writes its pattern.
-  const toRawQuerySource = (
-    { text, writtenCapture, mapLiteral }: QueryRegexOptions,
-    toFixedSource?: MapText,
-  ): string => {
-    const rawSource = toRegexSource({
-      text,
-      wrapCapture: captureIn('query'),
-      capture: writtenCapture,
-      mapLiteral,
-      toFixedSource,
-      patterns: writtenSplitPatterns,
-    })
-    const isShared = countValues(text.split(placeholderRegex)) > 1
-    const rawGuard = isShared ? toLengthGuard(writtenPartMaxLength) : ''
-
-    return `^${rawGuard}${rawSource}$`
-  }
   const toQueryRegexes = (options: QueryRegexOptions): Pick<CompiledParam, 'regex'> => {
     const { text, capture } = options
     const isShared = countValues(text.split(placeholderRegex)) > 1
@@ -1064,51 +1027,19 @@ export const compileTemplate = ({
 
       return `^${guard}${source}$`
     }
-    const caseBlindRegex = new RegExp(toSource(splitPatterns), 'i')
+    const caseBlindRegex = new RegExp(toSource(splitPatterns), 'di')
     const caseKeptRegex =
       isCaseKept && isShared
-        ? new RegExp(toSource(writtenSplitPatterns, toCaseFreeLiteralSource))
+        ? new RegExp(toSource(casedSplitPatterns, toCaseFreeLiteralSource), 'd')
         : undefined
 
     return { regex: toReadRegex(caseBlindRegex, caseKeptRegex) }
   }
   const params = parsed.params.map((param): CompiledParam => {
-    const options: QueryRegexOptions = {
-      text: param.value,
-      capture: queryCapture,
-      writtenCapture: queryCapture,
-      mapLiteral: encodeQueryText,
-    }
-    const writtenOptions: QueryRegexOptions = {
-      ...options,
-      text: param.rawValue,
-      mapLiteral: encodeFixedQueryText,
-    }
-    const regexes = {
-      ...toQueryRegexes(options),
-      rawRegex: new RegExp(toRawQuerySource(writtenOptions), 'd'),
-      caseFreeRawRegex: new RegExp(toRawQuerySource(writtenOptions, toCaseFreeLiteralSource), 'd'),
-    }
     const writtenName = encodeFixedQueryName(param.rawName)
     const toOwnPair = (name: string, text: string): QueryPair => {
       return toPair(param.isFlag ? name : `${name}=${param.isFilled ? '' : text}`)
     }
-    // A loose read takes fixed text of the value written with escapes, built the first time one
-    // runs.
-    const escapedRawRegexes: Record<string, RegExp> = {}
-    const toEscapedRawRegex: CompiledParam['toEscapedRawRegex'] = (isCaseFree) => {
-      const key = `${isCaseFree}`
-
-      if (!escapedRawRegexes[key]) {
-        const toFixedSource: MapText = (fixed) => toEscapedLiteralSource(fixed, isCaseFree, true)
-        const source = toRawQuerySource(options, toFixedSource)
-
-        setKey(escapedRawRegexes, key, new RegExp(source, 'd'))
-      }
-
-      return escapedRawRegexes[key]
-    }
-
     return {
       ...param,
       writtenName,
@@ -1117,38 +1048,15 @@ export const compileTemplate = ({
         spellQueryText(param.rawName, 'queryName', 'strict'),
         spellQueryText(param.rawValue, 'query', 'strict'),
       ),
-      ...regexes,
-      toEscapedRawRegex,
+      ...toQueryRegexes({ text: param.value, capture: queryCapture }),
     }
   })
   // A flag's name is read as a path segment is: a value stops at a slash.
   const nameFlags = parsed.nameFlags.map((text, index): CompiledNameFlag => {
-    const rawText = parsed.writtenNameFlags[index]
-    const options: QueryRegexOptions = {
-      text,
-      capture: pathCapture,
-      writtenCapture: writtenPathCapture,
-      mapLiteral: encodeQueryName,
-    }
-    // A name reads in the spelling a build writes and in the template's own, as a parameter's.
-    const toFixedSource = (toSource: MapText): MapText => {
-      return (fixed) => `(?:${toSource(encodeFixedQueryName(fixed))}|${toSource(fixed)})`
-    }
-    const writtenOptions: QueryRegexOptions = {
-      ...options,
-      text: rawText,
-      mapLiteral: (fixed) => fixed,
-    }
-
     return {
       text,
-      rawText,
-      ...toQueryRegexes(options),
-      rawRegex: new RegExp(toRawQuerySource(writtenOptions, toFixedSource(toLiteralSource)), 'd'),
-      caseFreeRawRegex: new RegExp(
-        toRawQuerySource(writtenOptions, toFixedSource(toCaseFreeLiteralSource)),
-        'd',
-      ),
+      rawText: parsed.writtenNameFlags[index],
+      ...toQueryRegexes({ text, capture: pathCapture }),
     }
   })
   const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
@@ -1252,7 +1160,6 @@ export const compileTemplate = ({
     names.filter(isMultiSegment).length + reservedNames.length > 1 ||
     hasValueBehindReserved(path, reservedNames)
   const pathGuard = isSharedPath ? toLengthGuard(sharedPartMaxLength) : ''
-  const rawPathGuard = isSharedPath ? toLengthGuard(writtenPartMaxLength) : ''
   const toPathSource = (patterns: Record<string, string>, toFixedSource?: MapText): string => {
     return toRegexSource({
       text: path.replace(trailingSlashRegex, ''),
@@ -1268,36 +1175,6 @@ export const compileTemplate = ({
   }
   const pathSource = toPathSource(splitPatterns)
   const isOpenEnded = isOpen || restName !== undefined
-  const encodePathLiteral: MapText = (literal) => encodeLiteral(literal, 'path')
-  // A template with no path is a site, which a URL names with or without the slash of its root.
-  const toRawPathSource = (isRun: boolean, toFixedSource?: MapText): string => {
-    if (!path) {
-      return '/?'
-    }
-
-    const source = toRegexSource({
-      text: path,
-      wrapCapture: captureIn('path'),
-      capture: writtenPathCapture,
-      captures: toPathCaptures(isRun),
-      mapLiteral: encodePathLiteral,
-      toFixedSource,
-      patterns: writtenSplitPatterns,
-      shortNames: reservedNames,
-      isSlashRun: isRun,
-    })
-    const endingGuard = isOpenEnded
-      ? ''
-      : toEndingGuard(path, encodePathLiteral, isRun, toFixedSource)
-
-    return `${endingGuard}${rawPathGuard}${source}`
-  }
-  const rawPathSource = toRawPathSource(false)
-  const toEscapedPathSource: CompiledTemplate['toEscapedPathSource'] = (isRun, isCaseFree) => {
-    return toRawPathSource(isRun && isSlashRun, (text) => {
-      return toEscapedLiteralSource(text, isCaseFree, false)
-    })
-  }
   const toReadEndingGuard = (toFixedSource?: MapText): string => {
     if (isOpenEnded) {
       return ''
@@ -1327,13 +1204,10 @@ export const compileTemplate = ({
   const readPathSource = toReadPathSource(pathSource)
   const caseKeptPathSource = isCaseKept
     ? toReadPathSource(
-        toPathSource(writtenSplitPatterns, toCaseFreeLiteralSource),
+        toPathSource(casedSplitPatterns, toCaseFreeLiteralSource),
         toCaseFreeLiteralSource,
       )
     : undefined
-  // The path with no check pattern, so a value of any case passes and only fixed text keeps its
-  // case, for the fixed case check of a URL no raw read takes.
-  const casedPathSource = toReadPathSource(toPathSource({}))
 
   const { fragment, fragmentReservedNames } = parsed
   const fragmentCaptures = Object.fromEntries(
@@ -1384,41 +1258,11 @@ export const compileTemplate = ({
     ? toFragmentRegex({
         ...fragmentOptions,
         toFixedSource: toCaseFreeLiteralSource,
-        patterns: writtenSplitPatterns,
+        patterns: casedSplitPatterns,
         flags: 'd',
       })
     : undefined
   const fragmentReadRegex = fragmentRegex && toReadRegex(fragmentRegex, caseKeptFragmentRegex)
-  const rawFragmentOptions: FragmentRegexOptions = {
-    capture: writtenPathCapture,
-    mapLiteral: (literal) => encodeLiteral(literal, 'fragment'),
-    patterns: writtenSplitPatterns,
-    maxLength: writtenPartMaxLength,
-    flags: 'd',
-  }
-  const rawFragmentRegex = toFragmentRegex(rawFragmentOptions)
-  const caseFreeRawFragmentRegex = toFragmentRegex({
-    ...rawFragmentOptions,
-    toFixedSource: toCaseFreeLiteralSource,
-  })
-  // A fragment value stops at a slash as a path segment does, so `%2F` is no fixed slash.
-  const escapedFragmentRegexes: Record<string, RegExp | undefined> = {}
-  const toEscapedFragmentRegex: CompiledTemplate['toEscapedFragmentRegex'] = (isCaseFree) => {
-    const key = `${isCaseFree}`
-
-    if (!escapedFragmentRegexes[key]) {
-      setKey(
-        escapedFragmentRegexes,
-        key,
-        toFragmentRegex({
-          ...rawFragmentOptions,
-          toFixedSource: (text) => toEscapedLiteralSource(text, isCaseFree, false),
-        }),
-      )
-    }
-
-    return escapedFragmentRegexes[key]
-  }
 
   const readFragment: CompiledTemplate['readFragment'] = (hash, known) => {
     const match = fragmentReadRegex?.exec(decodePath(hash))
@@ -1464,7 +1308,7 @@ export const compileTemplate = ({
       setKey(values, name, value)
     }
 
-    return { values, isCaseBlind: copyRead.isCaseBlind }
+    return { values, matches: { fragment: match }, isCaseBlind: copyRead.isCaseBlind }
   }
 
   // The pairs no other part of the template takes, a name given twice as a list of its values.
@@ -1545,6 +1389,7 @@ export const compileTemplate = ({
 
   const read: CompiledTemplate['read'] = (groups, getSearchParams) => {
     const values: Record<string, UrlValue> = {}
+    const matches: Required<Pick<ReadMatches, 'params' | 'flags'>> = { params: {}, flags: [] }
     const copyRead: CopyRead = { isCaseBlind: false }
 
     if (!takenNames.every((name) => hasOneValue(getSearchParams(), name, copyRead))) {
@@ -1577,6 +1422,8 @@ export const compileTemplate = ({
       if (!queryMatch || !readGroups(values, copyRead, queryMatch.groups)) {
         return
       }
+
+      setKey(matches.params, name, queryMatch)
     }
 
     const flagNames = [...getSearchParams()].map(([name, value]) => (value ? undefined : name))
@@ -1589,6 +1436,8 @@ export const compileTemplate = ({
       if (!flagMatch || !readGroups(values, copyRead, flagMatch.groups)) {
         return
       }
+
+      matches.flags.push(flagMatch)
     }
 
     // A flag given twice has one value, as a name is, so a copy under another value reads nothing.
@@ -1625,7 +1474,7 @@ export const compileTemplate = ({
       }
     }
 
-    return { values, isCaseBlind: copyRead.isCaseBlind }
+    return { values, matches, isCaseBlind: copyRead.isCaseBlind }
   }
 
   // An empty value is no value: a host label or path segment left empty builds a broken URL, as
@@ -1853,22 +1702,17 @@ export const compileTemplate = ({
     nameFlags,
     readPathSource,
     caseKeptPathSource,
-    casedPathSource,
-    rawPathSource,
-    toEscapedPathSource,
     captureIn,
     getCaptured,
     read,
     getValues,
     fill,
     readFragment,
-    rawFragmentRegex,
-    caseFreeRawFragmentRegex,
-    toEscapedFragmentRegex,
     readFlagName,
     claimFlags,
     orderPairs,
     encodeValue,
+    encodeQueryText,
     encodeFixedQueryText,
     encodeFixedQueryName,
     toWrittenPair,

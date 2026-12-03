@@ -1,6 +1,6 @@
 import { decodePercent, getSequenceLength, toPercentEscape } from 'trousse'
 import type { UrlEncoding } from '../types.js'
-import type { MapText } from './texts.js'
+import { type MapText, toAsciiLowerCaseText } from './texts.js'
 
 const tripletRegex = /^%[0-9a-f]{2}$/i
 // An escape, kept by `split`.
@@ -10,6 +10,12 @@ const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
 const percentEscapeRegex = /%[0-9a-f]{2}/gi
 // A character of RFC 3986's unreserved set.
 const unreservedRegex = /^[\w\-.~]$/
+// A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
+// `%`, which split or end the path or open an escape.
+const pathTextRegex = /^[!-~]$(?<![/?#%])/
+// An escape, or any other character.
+const textUnitRegex = /%[0-9a-f]{2}|./gisu
+const slashRunRegex = /\/{2,}/g
 // An ASCII character outside RFC 3986's unreserved set.
 const otherAsciiRegex = /^[^\w\-.~\P{ASCII}]$/u
 // A lone surrogate has no UTF-8 form and stays as given. A control character is no URL character,
@@ -316,82 +322,71 @@ export const spellReserved = (
   )
 }
 
-// A match of a regex on a text with its unreserved escapes decoded, which RFC 3986 makes the same
-// as their characters, given as a match on the text as written, so a check pattern that splits a
-// segment reads `1%32` as `12` and the value keeps its spelling. Without `isFixedEscaped`, an
-// escape outside every group is fixed text written with an escape, which matches only loosely.
-export const execUnescaped = (
-  regex: Pick<RegExp, 'exec'>,
-  text: string,
-  isFixedEscaped: boolean,
-): RegExpExecArray | undefined => {
-  // The index in the text of each character of the decoded text, and of the end.
-  const starts: Array<number> = []
-  const escapes: Array<number> = []
-  let decoded = ''
-  let written = 0
-
-  for (const [index, piece] of text.split(singleEscapeRegex).entries()) {
-    const character = toEscapedCharacter(piece)
-
-    if (index % 2 === 1 && unreservedRegex.test(character)) {
-      escapes.push(decoded.length)
-      starts.push(written)
-      decoded += character
-      written += piece.length
-      continue
-    }
-
-    for (const offset of piece.split('').keys()) {
-      starts.push(written + offset)
-    }
-
-    decoded += piece
-    written += piece.length
-  }
-
-  starts.push(written)
-
-  const match = escapes.length > 0 ? regex.exec(decoded) : null
-
-  const whole = match?.indices?.[0]
-
-  if (!match?.indices || !whole) {
-    return
-  }
-
-  const ranges = Object.entries(match.indices.groups ?? {})
-  const isEscapeInGroup = (index: number): boolean => {
-    return ranges.some(([, range]) => range !== undefined && index >= range[0] && index < range[1])
-  }
-
-  if (!isFixedEscaped && !escapes.every(isEscapeInGroup)) {
-    return
-  }
-
-  const toWritten = (range: [number, number]): [number, number] => {
-    return [starts[range[0]], starts[range[1]]]
-  }
-  // A group the match skipped is left out, as it reads undefined either way.
-  const writtenRanges = ranges.flatMap(([group, range]) => {
-    return range === undefined ? [] : [[group, toWritten(range)] as const]
-  })
-  const [start, end] = toWritten(whole)
-  const result = [text.slice(start, end)] as RegExpExecArray
-  const indices = [[start, end]] as RegExpIndicesArray
-
-  indices.groups = Object.fromEntries(writtenRanges)
-  result.index = start
-  result.input = text
-  result.indices = indices
-  result.groups = Object.fromEntries(
-    writtenRanges.map(([group, range]) => [group, text.slice(...range)]),
-  )
-
-  return result
-}
-
 // Text with the hex of its escapes in uppercase, as a template writes them.
 export const toUpperCaseEscapes = (text: string): string => {
   return text.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
+}
+
+// How a read takes fixed text: in any letter case, each character as its escape too, and a run of
+// slashes for each slash.
+export type FixedSpelling = {
+  isCaseFree: boolean
+  isLoose: boolean
+  isRun: boolean
+  // Whether a slash can be written as its escape, as in a query, where it splits nothing.
+  isSlashEscapable: boolean
+}
+
+// Whether text spells fixed text a template writes, an escape in either case of hex. A loose read
+// takes a character as its escape and the other way round, but a slash that splits a path, and the
+// template's escape of a character a path holds no other way, only as written, while a stray `%`
+// reads as the `%25` the template writes for it.
+export const isSpelledAs = (text: string, fixed: string, spelling: FixedSpelling): boolean => {
+  const { isCaseFree, isLoose, isRun, isSlashEscapable } = spelling
+  const toUnits = (value: string): Array<string> => {
+    const units = (isRun ? value.replace(slashRunRegex, '/') : value).match(textUnitRegex) ?? []
+
+    return units.map((unit) => (unit.length === 3 ? unit.toUpperCase() : unit))
+  }
+  const isSameCharacter = (left: string, right: string): boolean => {
+    return (
+      left === right || (isCaseFree && toAsciiLowerCaseText(left) === toAsciiLowerCaseText(right))
+    )
+  }
+  const isUnitSpelled = (unit: string, expected: string): boolean => {
+    if (unit === expected) {
+      return true
+    }
+
+    if (expected.length === 3) {
+      if (!isLoose) {
+        return false
+      }
+
+      if (expected === '%25') {
+        return unit === '%'
+      }
+
+      const character = toEscapedCharacter(expected)
+
+      return !isSlashEscapable && pathTextRegex.test(character) && isSameCharacter(unit, character)
+    }
+
+    if (unit.length !== 3) {
+      return isSameCharacter(unit, expected)
+    }
+
+    if (!isLoose || (expected === '/' && !isSlashEscapable)) {
+      return false
+    }
+
+    return isSameCharacter(toEscapedCharacter(unit), expected)
+  }
+  const units = toUnits(text)
+  const expectedUnits = toUnits(fixed)
+
+  return (
+    units.length === expectedUnits.length &&
+    expectedUnits.every((expected, index) => isUnitSpelled(units[index], expected))
+  )
 }

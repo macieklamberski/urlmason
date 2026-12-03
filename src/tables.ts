@@ -41,9 +41,11 @@ import {
   encodeLiteral,
   encodeReservedSlot,
   type FlagValueCheck,
+  isEmptyList,
   type ListSplit,
   type ParsedTemplate,
   parseTemplate,
+  type ReadMatches,
   type ReadRegex,
   sharedPartMaxLength,
   type TemplateJobs,
@@ -74,7 +76,8 @@ import type {
 } from './types.js'
 import {
   encodeParserText,
-  execUnescaped,
+  type FixedSpelling,
+  isSpelledAs,
   isUtf8Text,
   singleEscapeRegex,
   toDecodedText,
@@ -82,7 +85,13 @@ import {
   toSpacedText,
   toUpperCaseEscapes,
 } from './utils/escapes.js'
-import { hasDotSegment, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import {
+  hasDotSegment,
+  toSegments,
+  toWrittenLength,
+  toWrittenOffset,
+  trailingSlashRegex,
+} from './utils/paths.js'
 import {
   basePlaceholder,
   isMultiSegment,
@@ -157,14 +166,15 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
       isSlashLoose: boolean,
       origin?: ReadOrigin,
     ) => TemplateRead | undefined
-    // The values of a URL as it spells them, read only from a URL written as the template is, or in
-    // a spelling a mark covers, then written in the template's spelling. A respelled read also takes
-    // the other trailing slash and a run of slashes where the marks cover them, and a case-free one
-    // fixed text in any case. A loose read takes the URL as the decoded read took it: each escape in
-    // its pretty spelling and a pair given twice with one value.
+    // The values of a URL as it spells them, sliced at the offsets of the decoded read's matches,
+    // read only from a URL written as the template is, or in a spelling a mark covers, then written
+    // in the template's spelling. A respelled read also takes the other trailing slash and a run of
+    // slashes where the marks cover them, and a case-free one fixed text in any case. A loose read
+    // takes the URL as the decoded read took it: each escape in its pretty spelling and a pair
+    // given twice with one value.
     readRawParams: (
       tableUrl: TableUrl,
-      isWwwOptional: boolean,
+      matches: ReadMatches,
       params: Record<string, UrlValue>,
       lowercaseNames: Array<string>,
       isRespelled: boolean,
@@ -172,9 +182,9 @@ type RowTemplate = Pick<ParsedTemplate, 'names' | 'optionalNames' | 'restName' |
       isLoose: boolean,
       isTailTaken?: boolean,
     ) => RawRead | undefined
-    // Whether the decoded path matches with its fixed text in the template's case, for a URL no raw
-    // read takes, as one behind an open tail.
-    isCaseKept: (tableUrl: TableUrl, isWwwOptional: boolean) => boolean
+    // Whether the decoded path holds its fixed text in the template's case, for a URL no raw read
+    // takes, as one behind an open tail.
+    isCaseKept: (matches: ReadMatches) => boolean
     // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
     // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
     hasNonUtf8Value: (rawRead: RawRead) => boolean
@@ -360,10 +370,28 @@ type RowTemplateOptions = {
   originNames?: OriginNames
 }
 
-// The patterns of a part read in its own spelling, with fixed text in its own case and in any case.
-type RawRegexes = {
-  rawRegex: RegExp
-  caseFreeRawRegex: RegExp
+// A part of a URL as written: its text, and the text and range of each value in it by group.
+type WrittenMatch = {
+  input: string
+  groups: Record<string, string>
+  ranges: Record<string, [number, number]>
+}
+
+// A part of a URL as written, read at the offsets of a decoded match of it: the text, where the
+// part starts and ends in it, and where an offset in the decoded text sits in it.
+type WrittenPart = {
+  match: RegExpExecArray
+  part: TemplatePart
+  text: string
+  start: number
+  end: number
+  toOffset: (offset: number) => number | undefined
+  // The template's text of the part split at its placeholders, its fixed text as written, or none
+  // where the read compares the fixed text otherwise.
+  pieces?: Array<string>
+  spelling: FixedSpelling
+  // The values that take the text up to the end of the part, as a slash behind them.
+  endNames?: Array<string>
 }
 
 // A host and path pattern: a fixed host with an optional `www` in front, or any host for a URL
@@ -862,10 +890,10 @@ const compileRowTemplate = ({
   validateOpenTail(key, parsed)
   validateCaseMark(key, parsed, lenient)
 
-  // Two values in one part of the URL: one whose check is a pattern is read by that pattern. A URL
-  // read as written is matched case-sensitively, so a pattern of any case stays out of it.
+  // Two values in one part of the URL: one whose check is a pattern is read by that pattern. The
+  // twin of a decoded read is matched case-sensitively, so a pattern of any case stays out of it.
   const splitPatterns: Record<string, string> = {}
-  const writtenSplitPatterns: Record<string, string> = {}
+  const casedSplitPatterns: Record<string, string> = {}
 
   for (const part of toValueParts(parsed)) {
     const partNames = toPlaceholderNames(part)
@@ -878,7 +906,7 @@ const compileRowTemplate = ({
       }
 
       if (check instanceof RegExp && !check.flags) {
-        setKey(writtenSplitPatterns, name, toEntrySource(check))
+        setKey(casedSplitPatterns, name, toEntrySource(check))
       }
     }
   }
@@ -900,7 +928,7 @@ const compileRowTemplate = ({
   }
   const compileOptions = {
     splitPatterns,
-    writtenSplitPatterns,
+    casedSplitPatterns,
     lenient,
     isFlagValueChecked,
     isSlashRun,
@@ -965,7 +993,7 @@ const compileRowTemplate = ({
       wrapCapture: compiled.captureIn('host'),
       capture: { source: tenantSource, unit: '[^./]' },
       captures: hostCaptures,
-      patterns: flags.includes('i') ? splitPatterns : writtenSplitPatterns,
+      patterns: flags.includes('i') ? splitPatterns : casedSplitPatterns,
     })
     // A host label holding two values or more limits the host as a path segment does.
     const hasSharedLabel = host.split('.').some((label) => {
@@ -978,9 +1006,9 @@ const compileRowTemplate = ({
     // place, so a lookahead the path starts with runs once.
     return new RegExp(`^${prefixSource}${hostSource}(?![^/])(?<=^[^/]*)${pathPattern}$`, flags)
   }
-  const { readPathSource, rawPathSource } = compiled
-  // A reserved value is read from where its match sits in the URL.
-  const readFlags = reservedNames.length > 0 ? 'di' : 'i'
+  const { readPathSource } = compiled
+  // A raw value and a reserved one are read from where the match of the value sits in the URL.
+  const readFlags = 'di'
   const readOptions = { pathPattern: readPathSource, flags: readFlags }
   const asGivenRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false })
   const optionalWwwRegex = toHostPathRegex({ ...readOptions, isWwwOptional: true })
@@ -1001,61 +1029,6 @@ const compileRowTemplate = ({
     false,
     true,
   )
-  // Matched on the path as given, with the indices a value case mark lowercases.
-  const rawOptions = { pathPattern: rawPathSource, flags: 'd' }
-  const casedOptions = { pathPattern: compiled.casedPathSource, flags: '' }
-  const casedAsGivenRegex = toHostPathRegex({ ...casedOptions, isWwwOptional: false })
-  const casedOptionalWwwRegex = toHostPathRegex({ ...casedOptions, isWwwOptional: true })
-  const rawAsGivenRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: false })
-  const rawOptionalWwwRegex = toHostPathRegex({ ...rawOptions, isWwwOptional: true })
-  // A read of raw values takes the segments of an open tail too, which no main URL holds.
-  const openTailSource = isOpen ? '(?:/[^]*)?' : ''
-  const tailRegexes: Record<string, RegExp> = {}
-  const toTailRegex = (isWwwOptional: boolean): RegExp => {
-    const key = `${isWwwOptional}`
-
-    if (!tailRegexes[key]) {
-      setKey(
-        tailRegexes,
-        key,
-        toHostPathRegex({
-          ...rawOptions,
-          pathPattern: `${rawPathSource}${openTailSource}`,
-          isWwwOptional,
-        }),
-      )
-    }
-
-    return tailRegexes[key]
-  }
-  // A loose read takes fixed text of the path written with escapes, built the first time one runs.
-  const escapedRegexes: Record<string, ReadRegex> = {}
-  const toEscapedRegex = (
-    isWwwOptional: boolean,
-    isRun: boolean,
-    isCaseFree: boolean,
-    isTailTaken: boolean,
-  ): ReadRegex => {
-    const key = `${isWwwOptional}${isRun}${isCaseFree}${isTailTaken}`
-
-    if (!escapedRegexes[key]) {
-      const tailSource = isTailTaken ? openTailSource : ''
-      const toRegex = (flags: string): RegExp => {
-        return toHostPathRegex({
-          pathPattern: `${compiled.toEscapedPathSource(isRun, isCaseFree)}${tailSource}`,
-          flags,
-          isWwwOptional,
-        })
-      }
-      // Fixed text in any case is spelled so in the pattern, and the `i` flag is left for a host
-      // pattern, so the twin without it keeps the case of a check pattern.
-      const twin = isCaseFree && caseKeptPathSource !== undefined ? toRegex('d') : undefined
-
-      setKey(escapedRegexes, key, toReadRegex(toRegex(isCaseFree ? 'di' : 'd'), twin))
-    }
-
-    return escapedRegexes[key]
-  }
   // A path that ends open takes any slash behind it, and an empty path is the root a URL always
   // has.
   // A value that reads as written and ends the path takes a slash behind it as its own, as an
@@ -1235,15 +1208,17 @@ const compileRowTemplate = ({
     tableUrl: TableUrl,
     params: Record<string, UrlValue>,
   ): Record<string, UrlValue> => {
+    const ranges = match.indices?.groups ?? {}
     // The row took the URL, so its match holds both values.
-    const findRange = (name: string): [number, number] => {
-      const ranges = Object.entries(match.indices?.groups ?? {})
-      const found = ranges.find(([group, range]) => range && getCaptured(group).name === name)
-
-      return found?.[1] ?? [0, 0]
+    const findGroup = (name: string): string | undefined => {
+      return Object.keys(ranges).find((group) => {
+        return ranges[group] && getCaptured(group).name === name
+      })
     }
-    const listRange = findRange(split.list)
-    const reservedRange = findRange(split.reserved)
+    const listGroup = findGroup(split.list) ?? ''
+    const reservedGroup = findGroup(split.reserved) ?? ''
+    const listRange = ranges[listGroup] ?? [0, 0]
+    const reservedRange = ranges[reservedGroup] ?? [0, 0]
     const segments = match.input.slice(listRange[0], reservedRange[1]).split('/')
     const writtenPath = tableUrl.path
     const hostLength = tableUrl.hostname.length
@@ -1289,6 +1264,12 @@ const compileRowTemplate = ({
       const candidate = { ...params, [split.list]: list, [split.reserved]: reserved }
 
       if (toRefusal(candidate) === undefined) {
+        // The match holds the split the checks chose, which the raw read slices the URL at.
+        const listEnd = listRange[0] + listSegments.join('/').length
+
+        setKey(ranges, listGroup, [listRange[0], listEnd])
+        setKey(ranges, reservedGroup, [listEnd + 1, reservedRange[1]])
+
         return candidate
       }
     }
@@ -1319,6 +1300,7 @@ const compileRowTemplate = ({
 
     const params = read.values
     let { isCaseBlind } = read
+    let fragment: RegExpExecArray | undefined
 
     // A template that writes a fragment takes only a URL with one it reads.
     if (parsed.fragment !== undefined) {
@@ -1329,6 +1311,7 @@ const compileRowTemplate = ({
       }
 
       Object.assign(params, { ...fragmentRead.values, ...params })
+      fragment = fragmentRead.matches.fragment
 
       if (fragmentRead.isCaseBlind) {
         isCaseBlind = true
@@ -1369,6 +1352,7 @@ const compileRowTemplate = ({
 
     return {
       values: listSplit ? readListSplit(listSplit, match, tableUrl, params) : params,
+      matches: { ...read.matches, hostPath: match, fragment },
       isCaseBlind,
     }
   }
@@ -1425,11 +1409,11 @@ const compileRowTemplate = ({
 
   // The text a match ran on and its values, in lowercase where the read holds them in lowercase,
   // and with `%7C` as `|` where the pipe escape mark covers them.
-  const respellValues = (match: RegExpExecArray, lowercaseNames: Array<string>) => {
+  const respellValues = (match: WrittenMatch, lowercaseNames: Array<string>) => {
     const groups = { ...match.groups }
     let text = match.input
     // From the last value back, since a value written shorter moves every range behind it.
-    const ranges = Object.entries(match.indices?.groups ?? {}).sort(([, left], [, right]) => {
+    const ranges = Object.entries(match.ranges).sort(([, left], [, right]) => {
       return right[0] - left[0]
     })
 
@@ -1465,9 +1449,147 @@ const compileRowTemplate = ({
     return hasSlash ? `${bare}/` : bare
   }
 
+  // A text split at its placeholders, its fixed text as `mapLiteral` writes it.
+  const toPieces = (text: string, mapLiteral: MapText): Array<string> => {
+    return text.split(placeholderRegex).map((piece, index) => {
+      return index % 2 === 1 ? piece : mapLiteral(piece)
+    })
+  }
+  // A template with no path is a site, which a URL names with the slash of its root.
+  const pathPieces = toPieces(path || '/', (literal) => encodeLiteral(literal, 'path'))
+  const readPathPieces = toPieces(readPath, decodePath)
+  const fragmentPieces = toPieces(parsed.fragment ?? '', (literal) => {
+    return encodeLiteral(literal, 'fragment')
+  })
+  // A query value as the template writes it, and as a loose read takes it.
+  const queryPieces = Object.fromEntries(
+    ownParams.map((param) => [
+      param.name,
+      {
+        written: toPieces(param.rawValue, compiled.encodeFixedQueryText),
+        loose: toPieces(param.value, compiled.encodeQueryText),
+      },
+    ]),
+  )
+  // A value that ends the path takes a slash behind it as its own.
+  const pathEndNames = [pathEndName, restName].filter(isPresent)
+
+  // The values of a part as written, each the text its decoded match's offsets map to, where the
+  // fixed text around them is spelled as the read takes it. An empty list the URL leaves out
+  // writes nothing, and one it gives starts with a slash.
+  const readWrittenPart = ({
+    match,
+    part,
+    text,
+    start,
+    end,
+    toOffset,
+    pieces,
+    spelling,
+    endNames = [],
+  }: WrittenPart): WrittenMatch | undefined => {
+    const written: WrittenMatch = { input: text, groups: {}, ranges: {} }
+    const ranges = Object.entries(match.indices?.groups ?? {})
+      .filter(([group, range]) => {
+        const captured = getCaptured(group)
+
+        return range !== undefined && captured.part === part && captured.name !== openTailName
+      })
+      .sort(([, left], [, right]) => left[0] - right[0])
+    const rest = [...(pieces ?? [])]
+    let fixed = rest.shift() ?? ''
+    let cursor = start
+
+    for (const [group, [decodedStart, decodedEnd]] of ranges) {
+      const { name } = getCaptured(group)
+      let placeholder = rest.shift()
+
+      while (placeholder !== undefined && toBareName(placeholder) !== name) {
+        if (!isEmptyList(placeholder)) {
+          return
+        }
+
+        fixed += rest.shift() ?? ''
+        placeholder = rest.shift()
+      }
+
+      const isList = placeholder !== undefined && isMultiSegment(placeholder)
+      const from = toOffset(decodedStart)
+      const to = endNames.includes(name) ? end : toOffset(decodedEnd)
+
+      if (from === undefined || to === undefined) {
+        return
+      }
+
+      const value = text.slice(from, to)
+      const isFixedSpelled =
+        pieces === undefined ||
+        isSpelledAs(text.slice(cursor, from), `${fixed}${isList ? '/' : ''}`, spelling)
+      // A run of slashes in a list is read only where each slash of the template takes a run.
+      const isRunTaken = !isList || spelling.isRun || !value.includes('//')
+
+      if (!isFixedSpelled || !isRunTaken) {
+        return
+      }
+
+      setKey(written.groups, group, value)
+      setKey(written.ranges, group, [from, to])
+      cursor = to
+      fixed = rest.shift() ?? ''
+    }
+
+    for (const [index, piece] of rest.entries()) {
+      if (index % 2 === 0 && !isEmptyList(piece)) {
+        return
+      }
+
+      if (index % 2 === 1) {
+        fixed += piece
+      }
+    }
+
+    if (pieces !== undefined && !isSpelledAs(text.slice(cursor, end), fixed, spelling)) {
+      return
+    }
+
+    return written
+  }
+
+  // The range of the open tail of a decoded match of the host and path.
+  const findTailRange = (match: RegExpExecArray): [number, number] | undefined => {
+    return Object.entries(match.indices?.groups ?? {}).find(([group, range]) => {
+      return range !== undefined && getCaptured(group).name === openTailName
+    })?.[1]
+  }
+
+  const isCaseKept: RowTemplate['isCaseKept'] = ({ hostPath }) => {
+    if (!hostPath) {
+      return true
+    }
+
+    const text = hostPath.input
+    const tailRange = findTailRange(hostPath)
+    // The decoded path leaves out a trailing slash, and the rest of a run in front of it.
+    const end = isOpen
+      ? (tailRange?.[0] ?? text.length + 1) - 1
+      : text.replace(trailingSlashesRegex, '').length
+    const pathMatch = readWrittenPart({
+      match: hostPath,
+      part: 'path',
+      text,
+      start: text.indexOf('/') === -1 ? text.length : text.indexOf('/'),
+      end,
+      toOffset: (offset) => offset,
+      pieces: readPathPieces,
+      spelling: { isCaseFree: false, isLoose: false, isRun: isSlashRun, isSlashEscapable: false },
+    })
+
+    return pathMatch !== undefined
+  }
+
   const readRawParams: RowTemplate['readRawParams'] = (
     tableUrl,
-    isWwwOptional,
+    matches,
     params,
     lowercaseNames,
     isRespelled,
@@ -1487,28 +1609,77 @@ const compileRowTemplate = ({
           return toPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
         })
       : givenPairs
-    // Fixed text in any case is spelled so in the pattern, so a check pattern keeps its case.
-    const toRawRegex = (regexes: RawRegexes): RegExp => {
-      return isCaseFree ? regexes.caseFreeRawRegex : regexes.rawRegex
+    const spelling: FixedSpelling = {
+      isCaseFree,
+      isLoose,
+      isRun: isRespelled && isSlashRun,
+      isSlashEscapable: false,
     }
-    const asWrittenRegex = isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex
-    const spelledRegex = isTailTaken ? toTailRegex(isWwwOptional) : asWrittenRegex
-    const regex = isLoose
-      ? toEscapedRegex(isWwwOptional, isRespelled, isCaseFree, isTailTaken)
-      : spelledRegex
-    const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
-    // A value a check pattern reads in a segment it shares is matched with its unreserved escapes
-    // as their characters, as the decoded read matched it.
-    const execRaw = (rawRegex: ReadRegex, text: string): RegExpExecArray | undefined => {
-      return rawRegex.exec(text) ?? execUnescaped(rawRegex, text, isLoose)
+    const queryPart = (text: string): Omit<WrittenPart, 'match' | 'pieces'> => {
+      return {
+        part: 'query',
+        text,
+        start: 0,
+        end: text.length,
+        toOffset: (offset) => toWrittenLength(text, offset, decodeFormPart),
+        spelling: { ...spelling, isRun: false, isSlashEscapable: true },
+      }
     }
-    const match = execRaw(regex, `${url.hostname}${pathname}`)
-    const rawParams: RawParams = {}
+    const { hostname, path: writtenPath } = tableUrl
+    const hostMatch = matches.hostPath
 
-    if (!match) {
+    if (!hostMatch) {
       return
     }
 
+    const pathname = isRespelled ? respellSlash(writtenPath) : writtenPath
+    const hostPathText = `${hostname}${pathname}`
+    const toPathOffset = (offset: number): number | undefined => {
+      const written = toWrittenOffset(writtenPath, offset - hostname.length)
+
+      return written === undefined ? undefined : hostname.length + written
+    }
+    const tailRange = findTailRange(hostMatch)
+    // An open template's path ends where its decoded match ends, in front of the tail.
+    const pathEnd = isOpen
+      ? toPathOffset((tailRange?.[0] ?? hostMatch.input.length + 1) - 1)
+      : hostPathText.length
+
+    if (pathEnd === undefined || (pathEnd < hostPathText.length && !isTailTaken)) {
+      return
+    }
+
+    const hostPart = readWrittenPart({
+      match: hostMatch,
+      part: 'host',
+      text: hostPathText,
+      start: 0,
+      end: hostname.length,
+      toOffset: (offset) => offset,
+      spelling,
+    })
+    const pathPart = readWrittenPart({
+      match: hostMatch,
+      part: 'path',
+      text: hostPathText,
+      start: hostname.length,
+      end: pathEnd,
+      toOffset: toPathOffset,
+      pieces: pathPieces,
+      spelling,
+      endNames: pathEndNames,
+    })
+    const rawParams: RawParams = {}
+
+    if (!hostPart || !pathPart) {
+      return
+    }
+
+    const match: WrittenMatch = {
+      input: hostPathText,
+      groups: { ...hostPart.groups, ...pathPart.groups },
+      ranges: { ...hostPart.ranges, ...pathPart.ranges },
+    }
     const respelledHostPath = respellValues(match, lowercaseNames)
 
     if (!readRawGroups(rawParams, respelledHostPath.groups)) {
@@ -1589,8 +1760,16 @@ const compileRowTemplate = ({
         continue
       }
 
-      const valueRegex = isLoose ? param.toEscapedRawRegex(isCaseFree) : toRawRegex(param)
-      const queryMatch = rawValue === undefined ? undefined : execRaw(valueRegex, rawValue)
+      const decodedMatch = matches.params?.[param.name]
+      const pieces = queryPieces[param.name]
+      const queryMatch =
+        rawValue === undefined || !decodedMatch
+          ? undefined
+          : readWrittenPart({
+              ...queryPart(rawValue),
+              match: decodedMatch,
+              pieces: isLoose ? pieces.loose : pieces.written,
+            })
 
       if (!queryMatch) {
         return
@@ -1614,7 +1793,12 @@ const compileRowTemplate = ({
 
     for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
       const index = flagIndexes[flagIndex]
-      const flagMatch = index === -1 ? undefined : execRaw(toRawRegex(flag), pairs[index].rawName)
+      const decodedMatch = matches.flags?.[flagIndex]
+      // The name is compared whole below, so its fixed text needs no comparison of its own.
+      const flagMatch =
+        index === -1 || !decodedMatch
+          ? undefined
+          : readWrittenPart({ ...queryPart(pairs[index].rawName), match: decodedMatch })
 
       // A flag written with an equals sign and no value, as `?article12=`, is read loosely.
       if (!flagMatch || (pairs[index].rawValue !== undefined && !isLoose)) {
@@ -1706,13 +1890,21 @@ const compileRowTemplate = ({
     }
 
     let hash: string | undefined
-    const { rawFragmentRegex, caseFreeRawFragmentRegex } = compiled
 
-    if (rawFragmentRegex && caseFreeRawFragmentRegex) {
-      const fragmentRegex = isLoose
-        ? compiled.toEscapedFragmentRegex(isCaseFree)
-        : toRawRegex({ rawRegex: rawFragmentRegex, caseFreeRawRegex: caseFreeRawFragmentRegex })
-      const fragmentMatch = fragmentRegex && execRaw(fragmentRegex, url.hash.slice(1))
+    if (parsed.fragment !== undefined) {
+      const written = tableUrl.url.hash.slice(1)
+      const fragmentMatch =
+        matches.fragment &&
+        readWrittenPart({
+          match: matches.fragment,
+          part: 'fragment',
+          text: written,
+          start: 0,
+          end: written.length,
+          toOffset: (offset) => toWrittenOffset(written, offset),
+          pieces: fragmentPieces,
+          spelling: { ...spelling, isRun: false },
+        })
 
       if (!fragmentMatch) {
         return
@@ -1738,7 +1930,7 @@ const compileRowTemplate = ({
     return {
       params: rawParams,
       values: params,
-      pathname: respelledHostPath.text.slice(url.hostname.length),
+      pathname: respelledHostPath.text.slice(hostname.length),
       pairs: respelledPairs,
       hash,
       isRespelled,
@@ -2086,9 +2278,7 @@ const compileRowTemplate = ({
     isNamedHost: jobs.hostName !== undefined || !host.includes('{'),
     readParams,
     readRawParams,
-    isCaseKept: (tableUrl, isWwwOptional) => {
-      return (isWwwOptional ? casedOptionalWwwRegex : casedAsGivenRegex).test(tableUrl.hostPath)
-    },
+    isCaseKept,
     hasNonUtf8Value,
     isSlashFree,
     isSlashRun,
@@ -2478,7 +2668,7 @@ const createTable = <const Row extends UrlRow>({
   const isCaseDrifted = (
     template: RowTemplate,
     tableUrl: TableUrl,
-    isWwwOptional: boolean,
+    matches: ReadMatches,
     params: Record<string, UrlValue>,
     lowercaseNames: Array<string>,
   ): boolean => {
@@ -2486,7 +2676,7 @@ const createTable = <const Row extends UrlRow>({
     const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
       const read = template.readRawParams(
         tableUrl,
-        isWwwOptional,
+        matches,
         params,
         lowercaseNames,
         isRespelled,
@@ -2506,13 +2696,15 @@ const createTable = <const Row extends UrlRow>({
     }
 
     // A URL behind an open tail reads no raw values, so its fixed text is checked on its path.
-    return !template.isCaseKept(tableUrl, isWwwOptional)
+    return !template.isCaseKept(matches)
   }
 
   // A template that takes a URL, without values where it refuses the URL.
   type TakenTemplate = {
     template: RowTemplate
     params?: Record<string, UrlValue>
+    // The decoded matches the values were read from.
+    matches?: ReadMatches
     // The values the value case mark lowercased, which the URL spells otherwise.
     lowercaseNames: Array<string>
     tableUrl: TableUrl
@@ -2590,7 +2782,7 @@ const createTable = <const Row extends UrlRow>({
           !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
         )
       })
-      const isCaseDrift = isCaseDrifted(template, tableUrl, isWwwOptional, params, lowercaseNames)
+      const isCaseDrift = isCaseDrifted(template, tableUrl, read.matches, params, lowercaseNames)
 
       if (isCaseDrift && !hasTextCaseMark) {
         continue
@@ -2609,6 +2801,7 @@ const createTable = <const Row extends UrlRow>({
         const taken: TakenTemplate = {
           template,
           params,
+          matches: read.matches,
           lowercaseNames,
           tableUrl,
           isWwwOptional,
@@ -2650,7 +2843,7 @@ const createTable = <const Row extends UrlRow>({
   // A URL read in its own spelling. With `isTailTaken` the read also takes a URL behind an open
   // tail, for its raw values alone, since such a URL has no main URL.
   const readRawParams = (
-    { template, params, lowercaseNames, tableUrl, isWwwOptional }: FoundTemplate,
+    { template, matches, params, lowercaseNames, tableUrl }: FoundTemplate,
     isTailTaken = false,
   ): RawRead | undefined => {
     // An entity left after `&amp;` is read as `&`, as in `&amp;amp;`, or a pair that starts with
@@ -2666,7 +2859,7 @@ const createTable = <const Row extends UrlRow>({
     const readAs = (isRespelled: boolean, isCaseFree: boolean, isLoose: boolean) => {
       return template.readRawParams(
         tableUrl,
-        isWwwOptional,
+        matches,
         params,
         lowercaseNames,
         isRespelled,
@@ -2746,7 +2939,7 @@ const createTable = <const Row extends UrlRow>({
 
     const found = readTableTemplate(readableUrl, origin)
 
-    if (!found?.params) {
+    if (!found?.params || !found.matches) {
       return
     }
 
@@ -2755,7 +2948,7 @@ const createTable = <const Row extends UrlRow>({
     const isWwwDropped = tableUrl !== givenUrl
     const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isWwwDropped
 
-    return { ...found, params: found.params, isMarkNeeded }
+    return { ...found, params: found.params, matches: found.matches, isMarkNeeded }
   }
 
   // The template's URL built from the sample values, the first of each kind its checks pass, with

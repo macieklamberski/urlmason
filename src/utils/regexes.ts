@@ -1,5 +1,5 @@
-import { escapeRegex, toPercentEscape } from 'trousse'
-import { mapEscapes, singleEscapeRegex, toEscapedCharacter } from './escapes.js'
+import { escapeRegex } from 'trousse'
+import { mapEscapes } from './escapes.js'
 import type { MapText } from './texts.js'
 
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
@@ -10,12 +10,6 @@ export const slashesRegex = /\/+/
 const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
 // A letter, or an escape left that may spell one.
 const casedSourceRegex = /\p{L}|\\/u
-// A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
-// `%`, which split or end the path or open an escape.
-const pathTextRegex = /^[!-~]$(?<![/?#%])/
-
-// A `%` that opens no escape, as a template's stray `%` reads in a URL.
-const strayPercentSource = '(?:%25|%(?![0-9A-Fa-f]{2}))'
 
 // The alternatives of a pattern outside any group or class, as `^\d+$` and `^x$` of `^\d+$|^x$`.
 export const splitAlternatives = (source: string): Array<string> => {
@@ -111,58 +105,6 @@ export const toCaseFreeLiteralSource = (text: string): string => {
 // escape such as `\d` takes no letter, and one such as `\x41` may.
 export const isCasedSource = (source: string): boolean => {
   return casedSourceRegex.test(source.replace(caseFreeEscapeRegex, ''))
-}
-
-// A character's escape in either case of hex, as `%3[aA]` for `:`.
-const toEscapeSource = (character: string): string => {
-  const hex = toPercentEscape(character).slice(1)
-
-  return `%${toHexDigitSource(hex[0])}${toHexDigitSource(hex[1])}`
-}
-
-// Fixed text as a pattern that also takes each character as its escape, a slash only with
-// `isSlashEscapable`, since a path reads `%2F` as no separator. A case free one takes a letter and
-// its escape in either case too, as `T`, `%54` and `%74` for `t`, without the `i` flag.
-export const toEscapedLiteralSource = (
-  text: string,
-  isCaseFree: boolean,
-  isSlashEscapable: boolean,
-): string => {
-  const toCharacterSource = isCaseFree ? toCaseFreeCharacterSource : escapeRegex
-
-  return text
-    .split(singleEscapeRegex)
-    .map((piece, index) => {
-      // A `%25` the template writes for its own stray `%` takes that `%` too. A path reads an
-      // escape and its character the same, as `%2B` and `+`, but for what splits or ends it.
-      if (index % 2 === 1) {
-        const character = toEscapedCharacter(piece)
-
-        if (piece === '%25') {
-          return strayPercentSource
-        }
-
-        return isSlashEscapable || !pathTextRegex.test(character)
-          ? toLiteralSource(piece)
-          : `(?:${toLiteralSource(piece)}|${toCharacterSource(character)})`
-      }
-
-      return [...piece]
-        .map((character) => {
-          if (character === '/' && !isSlashEscapable) {
-            return character
-          }
-
-          const cases = isCaseFree
-            ? [...new Set([character.toLowerCase(), character.toUpperCase()])]
-            : [character]
-          const escapes = cases.map(toEscapeSource)
-
-          return `(?:${[toCharacterSource(character), ...escapes].join('|')})`
-        })
-        .join('')
-    })
-    .join('')
 }
 
 // Fixed text as a pattern, with each run of slashes taking one or more under the slash run mark.

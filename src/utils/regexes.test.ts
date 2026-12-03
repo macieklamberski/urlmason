@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
 import {
   groupReferenceRegex,
   splitAlternatives,
-  toEscapedLiteralSource,
   toLengthGuard,
   toLiteralSource,
   toRunSource,
@@ -213,29 +212,6 @@ describe('toLiteralSource', () => {
     const value = ''
 
     expect(toLiteralSource(value)).toBe(value)
-  })
-})
-
-describe('toEscapedLiteralSource', () => {
-  it('should take an escaped slash only as its escape', () => {
-    const value = 'a%2Fb'
-    const expected = '(?:a|%61)%2[Ff](?:b|%62)'
-
-    expect(toEscapedLiteralSource(value, false, false)).toBe(expected)
-  })
-
-  it('should take an escaped plus only as its escape where a slash is escapable', () => {
-    const value = 'c%2B'
-    const expected = '(?:c|%63)%2[Bb]'
-
-    expect(toEscapedLiteralSource(value, false, true)).toBe(expected)
-  })
-
-  it('should take the escape of a letter in either case when case free', () => {
-    const value = 't'
-    const expected = '(?:[tT]|%74|%54)'
-
-    expect(toEscapedLiteralSource(value, true, false)).toBe(expected)
   })
 })
 

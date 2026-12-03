@@ -1,5 +1,6 @@
 import { decodePath, isString } from 'trousse'
 import { toDecodedUnit } from './escapes.js'
+import type { MapText } from './texts.js'
 
 export const trailingSlashRegex = /\/$/
 // A `.` or `..` segment is resolved away by a parser, so a URL holding one names another path.
@@ -17,7 +18,11 @@ export const toSegments = (value: string | Array<string> | undefined): Array<str
 
 // The length as written of the first characters of a decoded segment, or undefined where they
 // end inside a character as written, as between the two escapes of `é`.
-const toWrittenLength = (segment: string, length: number): number | undefined => {
+export const toWrittenLength = (
+  segment: string,
+  length: number,
+  decode: MapText = decodePath,
+): number | undefined => {
   if (!segment.includes('%')) {
     return length
   }
@@ -28,7 +33,7 @@ const toWrittenLength = (segment: string, length: number): number | undefined =>
   while (decoded < length && written < segment.length) {
     const unit = toDecodedUnit(segment, written)
 
-    decoded += decodePath(unit).length
+    decoded += decode(unit).length
     written += unit.length
   }
 

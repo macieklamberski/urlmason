@@ -8272,6 +8272,73 @@ describe('defineTable', () => {
   })
 
   describe('with several values in one segment', () => {
+    it('should split raw values where an escaped fixed text splits the values', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}' }])
+      const value = 'https://example.com/art-deco%2D12'
+      const expected: UrlRawValues = {
+        slug: 'art-deco',
+        id: '12',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+
+    it('should not mark a URL as exact where the values split at escaped fixed text', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/{slug}-{id}' }])
+      const value = 'https://example.com/art-deco%2D12'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should split raw query values where a case-free check splits the values', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post?v={slug}-{id}' }], {
+        checks: { slug: caseFreeSlugRegex },
+      })
+      const value = 'https://example.com/post?v=art-deco-a-12'
+      const expected: UrlRawValues = {
+        slug: 'art-deco',
+        id: 'a-12',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+
+    it('should split raw fragment values where a case-free check splits the values', () => {
+      const table = defineTable([{ key: 'post', main: 'https://example.com/post#{slug}-{id}' }], {
+        checks: { slug: caseFreeSlugRegex },
+      })
+      const value = 'https://example.com/post#art-deco-a-12'
+      const expected: UrlRawValues = {
+        slug: 'art-deco',
+        id: 'a-12',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+
+    it('should write the main URL of an alias where a case-free check splits the values', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'post',
+            main: 'https://example.com/{slug}/{id}',
+            aliases: ['https://example.com/p/{slug}-{id}'],
+          },
+        ],
+        {
+          checks: { slug: caseFreeSlugRegex },
+        },
+      )
+      const value = 'https://example.com/p/art-deco-a-12'
+      const expected = 'https://example.com/art-deco/a-12'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should give the first value all the fixed text it can hold', () => {
       const value = 'https://example.com/pages/art-deco-alice-2.xml'
       const expected: ReadValues<typeof sharedPages> = {
@@ -8715,6 +8782,24 @@ describe('defineTable', () => {
       const value = `https://${'a-'.repeat(490)}x.example.com/feedx`
 
       expect(timeRun(() => labeledHosts.readUrl(value))).toBeLessThan(1000)
+    })
+
+    it('should split raw values where a case-free check splits the values', () => {
+      const table = defineTable([
+        {
+          key: 'feed',
+          main: 'https://{sub}-{id}.example.com/feed',
+          checks: { sub: caseFreeSlugRegex, id: hostLabelRegex },
+        },
+      ])
+      const value = 'https://my-blog-a-12.example.com/feed'
+      const expected: UrlRawValues = {
+        sub: 'my-blog',
+        id: 'a-12',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
     })
   })
 
@@ -11574,6 +11659,17 @@ describe('defineTable', () => {
       const match = images.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should read raw values where the check of the value behind the list splits them', () => {
+      const value = 'https://cdn.example.com/w=100/h=50/fit/https://example.org/a/b.jpg'
+      const expected: UrlRawValues = {
+        options: ['w=100', 'h=50', 'fit'],
+        source: 'https://example.org/a/b.jpg',
+      }
+      const rawValues = images.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
     })
 
     it('should read the fewest list segments of two splits that pass, with no check of the list', () => {
