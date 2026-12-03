@@ -109,6 +109,8 @@ const lineChecks = defineTable([{ key: 'item', main: 'https://example.com/item?i
 })
 
 const sourceRegex = /^https?:\/\/\S+$/
+const versionRegex = /^[\d.]+$/
+const unspacedRegex = /^\S+$/
 const optionsRegex = /^[a-z]+=\w+(?:\/[a-z]+=\w+)*$/
 
 const subdomainRegex = /^example\.(?:de|fr)$/
@@ -197,6 +199,30 @@ describe('defineTable', () => {
       const expected = 'https://example.com/r/a%7Cb/feed'
 
       expect(reserved.buildUrl('path', value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should build a pretty value as its raw value writes it', () => {
+      const value = { value: 'a+b' }
+      const rawValues = { value: 'a%2Bb' }
+      const expected = 'https://example.com/r/a%2Bb/feed'
+
+      expect(reserved.buildUrl('path', value, { rawValues })).toBe(expected)
+    })
+
+    it('should build a strict value as RFC 6570 does whatever its raw value writes', () => {
+      const value = { value: 'a+b' }
+      const rawValues = { value: 'a%2Bb' }
+      const expected = 'https://example.com/r/a+b/feed'
+
+      expect(reserved.buildUrl('path', value, { rawValues, encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should build the value itself where its raw value decodes to another', () => {
+      const value = { value: 'feeds' }
+      const rawValues = { value: 'news' }
+      const expected = 'https://example.com/r/feeds/feed'
+
+      expect(reserved.buildUrl('path', value, { rawValues })).toBe(expected)
     })
   })
 
@@ -4846,6 +4872,14 @@ describe('defineTable', () => {
 
       expect(unkeptPassedQueries.getMainUrl(value)).toBe(expected)
     })
+
+    it('should write a passed name that opens with amp; as given without the entity mark', () => {
+      const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
+      const value = { query: { 'amp;lang': 'en' } }
+      const expected = 'https://example.com/search?amp;lang=en'
+
+      expect(table.buildUrl('search', value)).toBe(expected)
+    })
   })
 
   describe('with a value in the name of a flag', () => {
@@ -5335,6 +5369,79 @@ describe('defineTable', () => {
 
       expect(uncheckedNameFlags.buildUrl('article', value, strict)).toBeUndefined()
     })
+
+    it('should read a flag value the value case mark lowercases as its raw value', () => {
+      const table = defineTable(
+        [{ key: 'article', main: 'https://example.com/page?article{id}' }],
+        {
+          lenient: { valueCase: ['id'] },
+        },
+      )
+      const value = 'https://example.com/page?articleAB'
+      const expected = { id: 'ab' }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+
+    it('should take the pair whose every value a function check passes', () => {
+      const isDigits = (value: string) => digitsRegex.test(value)
+      const table = defineTable(
+        [{ key: 'item', main: 'https://example.com/page?item{id}.{part}' }],
+        { checks: { id: isDigits, part: isDigits } },
+      )
+      const value = 'https://example.com/page?item1.x&item1.2'
+      const expected: ReadValues<typeof table> = { id: '1', part: '2' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep the pair of a second flag out of the passed query', () => {
+      const table = defineTable([
+        { key: 'post', main: 'https://example.com/forum?t{topic}&p{post}{&query*}' },
+      ])
+      const value = 'https://example.com/forum?t1&p2&sort=new'
+      const expected: ReadValues<typeof table> = {
+        topic: '1',
+        post: '2',
+        query: { sort: 'new' },
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a flag of one value behind a pair with a value', () => {
+      const table = defineTable([
+        { key: 'page', main: 'https://example.com/index.php?{title}&action={action}' },
+      ])
+      const value = 'https://example.com/index.php?action=edit&Main_Page'
+      const expected: ReadValues<typeof table> = { title: 'Main_Page', action: 'edit' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a copy of a flag that another flag takes with the same value', () => {
+      const table = defineTable([
+        { key: 'post', main: 'https://example.com/forum.php?t{topic}&t{post}.rss' },
+      ])
+      const value = 'https://example.com/forum.php?t12&t34.rss&t34.rss'
+      const expected: ReadValues<typeof table> = { topic: '12', post: '34' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should refuse a flag name of four values that lacks its ending within a second', () => {
+      const table = defineTable([
+        { key: 'post', main: 'https://example.com/archive?date{year}-{month}-{day}-{slug}.html' },
+      ])
+      const value = `https://example.com/archive?date${'-'.repeat(900)}.htm`
+
+      expect(timeRun(() => table.readUrl(value))).toBeLessThan(1000)
+    })
   })
 
   describe('with the trailing slash mark', () => {
@@ -5629,6 +5736,23 @@ describe('defineTable', () => {
       expect(throwing).toThrow(
         'The board row writes ; in its query, which semicolonSeparator reads as a separator',
       )
+    })
+
+    it('should escape a semicolon of a path value the main URL writes in its query', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'search',
+            main: 'https://example.com/search?q={query}',
+            aliases: ['https://example.com/search/{query}'],
+          },
+        ],
+        { lenient: { semicolonSeparator: true } },
+      )
+      const value = 'https://example.com/search/a;b'
+      const expected = 'https://example.com/search?q=a%3Bb'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 
@@ -6210,6 +6334,53 @@ describe('defineTable', () => {
       const value = `https://example.com/a${'/'.repeat(200000)}b?format=feed&type=rss`
 
       expect(timeRun(() => pages.readUrl(value, anyHostOptions))).toBeLessThan(1000)
+    })
+
+    it('should read a lone slash between two reserved values as one slash', () => {
+      const table = defineTable(
+        [{ key: 'diff', main: 'https://example.com/compare/{+from}/{+to}' }],
+        {
+          lenient: { slashRun: true },
+        },
+      )
+      const value = 'https://example.com/compare/main/next'
+      const expected: ReadValues<typeof table> = { from: 'main', to: 'next' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep the runs of slashes on both sides of a reserved value in the value', () => {
+      const table = defineTable([{ key: 'go', main: 'https://example.com/go/{+url}/feed/' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/go//docs//feed//'
+      const expected: ReadValues<typeof table> = { url: '/docs/' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a reserved value behind fixed text that ends in no slash', () => {
+      const table = defineTable([{ key: 'out', main: 'https://example.com/out-{+url}' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/out-https://example.org/a'
+      const expected: ReadValues<typeof table> = { url: 'https://example.org/a' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a run of slashes behind a path that ends in a slash after a reserved value', () => {
+      const table = defineTable([{ key: 'go', main: 'https://example.com/go/{+url}/feed/' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com/go/docs/feed///'
+      const expected: ReadValues<typeof table> = { url: 'docs' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
     })
 
     describe('with the trailing slash mark too', () => {
@@ -7598,6 +7769,38 @@ describe('defineTable', () => {
 
       expect(timeRun(() => sharedPages.readUrl(value))).toBeLessThan(1000)
     })
+
+    it('should give the middle value all the fixed text it can hold', () => {
+      const table = defineTable([
+        { key: 'file', main: 'https://example.com/files/{name}-{version}.{ext}' },
+      ])
+      const value = 'https://example.com/files/my-app-1.2.tar.gz'
+      const expected: ReadValues<typeof table> = { name: 'my-app', version: '1.2.tar', ext: 'gz' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should give a value the fixed text a check keeps out of the value in front', () => {
+      const table = defineTable(
+        [{ key: 'release', main: 'https://example.com/releases/{version}-{name}.{ext}' }],
+        { checks: { version: versionRegex } },
+      )
+      const value = 'https://example.com/releases/1.2-my-app.tar.gz'
+      const expected: ReadValues<typeof table> = { version: '1.2', name: 'my-app.tar', ext: 'gz' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a segment of values over 1,000 characters behind a value', () => {
+      const table = defineTable([
+        { key: 'post', main: 'https://example.com/{user}/{year}-{slug}.xml' },
+      ])
+      const value = `https://example.com/alice/${'a'.repeat(995)}-b.xml`
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
   })
 
   describe('with a list that ends inside its last segment', () => {
@@ -7620,6 +7823,17 @@ describe('defineTable', () => {
       const value = 'https://example.com/files/docs/.atom'
 
       expect(atomFiles.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a value in front of the list past 1,000 characters', () => {
+      const table = defineTable([
+        { key: 'files', main: 'https://example.com/{owner}{/path*}.atom' },
+      ])
+      const value = `https://example.com/${'a'.repeat(1001)}/docs.atom`
+      const expected: ReadValues<typeof table> = { owner: 'a'.repeat(1001), path: ['docs'] }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
     })
   })
 
@@ -7959,6 +8173,13 @@ describe('defineTable', () => {
 
       expect(match?.values).toEqual(expected)
     })
+
+    it('should return undefined for www as a host label behind another value', () => {
+      const table = defineTable([{ key: 'blog', main: 'https://{lang}.{blog}.example.com/feed' }])
+      const value = 'https://en.www.example.com/feed'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
   })
 
   describe('with placeholders whose job comes from their place', () => {
@@ -8157,6 +8378,13 @@ describe('defineTable', () => {
 
       expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
+
+    it('should build no URL for a host value a parser reads as another host', () => {
+      const table = defineTable([{ key: 'site', main: 'https://{host}/feed' }])
+      const value = { host: 'ex%41mple.com' }
+
+      expect(table.buildUrl('site', value)).toBeUndefined()
+    })
   })
 
   describe('with values read past line breaks and loose checks', () => {
@@ -8274,6 +8502,17 @@ describe('defineTable', () => {
       const expected = 'https://feeds.example.com/alice'
 
       expect(unkeptFeeds.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read a URL without an optional name whose check refuses no value', () => {
+      const table = defineTable([{ key: 'search', main: 'https://example.com/search{?q,page}' }], {
+        checks: { page: (value) => digitsRegex.test(value) },
+      })
+      const value = 'https://example.com/search?q=news'
+      const expected: ReadValues<typeof table> = { q: 'news' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
     })
   })
 
@@ -9717,6 +9956,50 @@ describe('defineTable', () => {
         'The check of id is a pattern with a backreference or a named group, which points at another group once joined with other patterns',
       )
     })
+
+    it('should read a segment of values whose pattern takes a slash at the slashes of the URL', () => {
+      const table = defineTable(
+        [{ key: 'files', main: 'https://example.com/{user}/{slug}-{id}/files{/path*}' }],
+        { checks: { slug: unspacedRegex } },
+      )
+      const value = 'https://example.com/alice/notes-2/files/drafts-3/files/a.md'
+      const expected: ReadValues<typeof table> = {
+        user: 'alice',
+        slug: 'notes',
+        id: '2',
+        path: ['drafts-3', 'files', 'a.md'],
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a segment of values whose fixed text a reserved value is named after', () => {
+      const table = defineTable(
+        [{ key: 'range', main: 'https://example.com/{from}to{until}/redirect/{+to}' }],
+        { checks: { from: unspacedRegex } },
+      )
+      const value = 'https://example.com/2020to2021/redirect/2022to2023/redirect/x'
+      const expected: ReadValues<typeof table> = {
+        from: '2020',
+        until: '2021',
+        to: '2022to2023/redirect/x',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a reserved value whose pattern takes a slash beside another value', () => {
+      const table = defineTable([{ key: 'go', main: 'https://example.com/go/{id}-{+url}' }], {
+        checks: { url: sourceRegex },
+      })
+      const value = 'https://example.com/go/1-https://example.org/a'
+      const expected: ReadValues<typeof table> = { id: '1', url: 'https://example.org/a' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
   })
 
   describe('with a URL read twice', () => {
@@ -10430,6 +10713,23 @@ describe('defineTable', () => {
 
       expect(timeRun(readFiftyTimes)).toBeLessThan(1000)
     })
+
+    it('should read the raw values at the split the values take', () => {
+      const value = 'https://cdn.example.com/w=1/https://example.org/https://example.net/a'
+      const expected = {
+        options: ['w=1'],
+        source: 'https://example.org/https://example.net/a',
+      }
+      const rawValues = images.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+
+    it('should return undefined for a path over 1,000 characters', () => {
+      const value = `https://cdn.example.com/w=1/https://example.org/${'a'.repeat(1000)}`
+
+      expect(images.readUrl(value)).toBeUndefined()
+    })
   })
 
   describe('with an alias whose main URL names a parameter the alias does not', () => {
@@ -10905,6 +11205,29 @@ describe('defineTable', () => {
 
       expect(timeRun(() => apps.readUrl(value))).toBeLessThan(1000)
     })
+
+    it('should read a reserved value past 1,000 characters behind fixed text of its name', () => {
+      const table = defineTable([{ key: 'share', main: 'https://example.com/share#to{+to}' }])
+      const value = `https://example.com/share#to${'a'.repeat(1100)}`
+      const expected: ReadValues<typeof table> = { to: 'a'.repeat(1100) }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read an escaped slash of a loosely read reserved value as its raw value', () => {
+      const table = defineTable([
+        { key: 'doc', main: 'https://example.com/app#!/{+folder}/{+file}' },
+      ])
+      const value = 'https://example.com/app#%21/docs%2Fguides/intro.md'
+      const expected = {
+        folder: 'docs%2Fguides',
+        file: 'intro.md',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
   })
 
   describe('with an open tail', () => {
@@ -11189,6 +11512,20 @@ describe('defineTable', () => {
       const value = `https://example.com/acme/app${'/'.repeat(200000)}`
 
       expect(timeRun(() => openPages.readUrl(value))).toBeLessThan(1000)
+    })
+
+    it('should read the raw values of a segment of values in front of the tail', () => {
+      const table = defineTable([
+        { key: 'feed', main: 'https://example.com/{lang}-{region}/feed{/tail*}' },
+      ])
+      const value = 'https://example.com/fran%C3%A7ais-ca/feed/x'
+      const expected = {
+        lang: 'fran%C3%A7ais',
+        region: 'ca',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
     })
   })
 
