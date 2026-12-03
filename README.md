@@ -297,6 +297,8 @@ A list that only says yes or no to a value belongs here, in the table. A list th
 
 A row can add its own `checks` beside the table's, and a function there also gets the row's other values, as `(date, { host }) => …`. A value the URL or the build leaves out, such as an optional query name, is missing there. A row check or a value case mark that names a value none of the templates writes throws when the table is defined, while the table's checks may name more, so one set of checks can serve several tables. A pattern throws unless it's anchored at both ends with no `g` or `y` flag, and so does one with a backreference or a named group, since it is joined with the table's other patterns.
 
+A pattern also decides where values that share a part of the URL split, as `{name}-{id}`, and keeps its letter case there. With `name` checked by `/^[a-z-]+$/` and `id` by `/^[A-Z0-9-]+$/`, `/my-post-AB-12` reads `my-post` and `AB-12`, under `textCase` too. A pattern with the `i` flag splits in either case. A template that splits by such a pattern spelling a letter and by one without the flag splits every part in either case.
+
 </details>
 
 ### Hosts

@@ -44,12 +44,14 @@ import {
   type ListSplit,
   type ParsedTemplate,
   parseTemplate,
+  type ReadRegex,
   sharedPartMaxLength,
   type TemplateJobs,
   type TemplatePart,
   type TemplateRead,
   type TextPart,
   toAsciiHost,
+  toReadRegex,
   toRegexSource,
   toValueParts,
 } from './templates.js'
@@ -356,6 +358,12 @@ type RowTemplateOptions = {
   rowChecks: Record<string, RowCheckFunction>
   lenient: UrlLenient | undefined
   originNames?: OriginNames
+}
+
+// The patterns of a part read in its own spelling, with fixed text in its own case and in any case.
+type RawRegexes = {
+  rawRegex: RegExp
+  caseFreeRawRegex: RegExp
 }
 
 // A host and path pattern: a fixed host with an optional `www` in front, or any host for a URL
@@ -963,7 +971,23 @@ const compileRowTemplate = ({
   const readOptions = { pathPattern: readPathSource, flags: readFlags }
   const asGivenRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false })
   const optionalWwwRegex = toHostPathRegex({ ...readOptions, isWwwOptional: true })
-  const builtRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true })
+  const { caseKeptPathSource } = compiled
+  const toReadPathRegex = (regex: RegExp, isWwwOptional: boolean, isAnyHost = false): ReadRegex => {
+    if (caseKeptPathSource === undefined) {
+      return regex
+    }
+
+    const caseKeptOptions = { pathPattern: caseKeptPathSource, flags: readFlags.replace('i', '') }
+
+    return toReadRegex(regex, toHostPathRegex({ ...caseKeptOptions, isWwwOptional, isAnyHost }))
+  }
+  const asGivenReadRegex = toReadPathRegex(asGivenRegex, false)
+  const optionalWwwReadRegex = toReadPathRegex(optionalWwwRegex, true)
+  const builtRegex = toReadPathRegex(
+    toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true }),
+    false,
+    true,
+  )
   // Matched on the path as given, with the indices a value case mark lowercases.
   const rawOptions = { pathPattern: rawPathSource, flags: 'd' }
   const casedOptions = { pathPattern: compiled.casedPathSource, flags: '' }
@@ -992,27 +1016,29 @@ const compileRowTemplate = ({
     return tailRegexes[key]
   }
   // A loose read takes fixed text of the path written with escapes, built the first time one runs.
-  const escapedRegexes: Record<string, RegExp> = {}
+  const escapedRegexes: Record<string, ReadRegex> = {}
   const toEscapedRegex = (
     isWwwOptional: boolean,
     isRun: boolean,
     isCaseFree: boolean,
     isTailTaken: boolean,
-  ): RegExp => {
+  ): ReadRegex => {
     const key = `${isWwwOptional}${isRun}${isCaseFree}${isTailTaken}`
 
     if (!escapedRegexes[key]) {
       const tailSource = isTailTaken ? openTailSource : ''
-
-      setKey(
-        escapedRegexes,
-        key,
-        toHostPathRegex({
+      const toRegex = (flags: string): RegExp => {
+        return toHostPathRegex({
           pathPattern: `${compiled.toEscapedPathSource(isRun, isCaseFree)}${tailSource}`,
-          flags: isCaseFree ? 'di' : 'd',
+          flags,
           isWwwOptional,
-        }),
-      )
+        })
+      }
+      // Fixed text in any case is spelled so in the pattern, and the `i` flag is left for a host
+      // pattern, so the twin without it keeps the case of a check pattern.
+      const twin = isCaseFree && caseKeptPathSource !== undefined ? toRegex('d') : undefined
+
+      setKey(escapedRegexes, key, toReadRegex(toRegex(isCaseFree ? 'di' : 'd'), twin))
     }
 
     return escapedRegexes[key]
@@ -1261,7 +1287,7 @@ const compileRowTemplate = ({
   // no host check, as a build trusts the host it is given.
   const readMatch = (
     tableUrl: TableUrl,
-    regex: RegExp,
+    regex: ReadRegex,
     isHostChecked: boolean,
     base?: UrlValues,
   ): TemplateRead | undefined => {
@@ -1362,7 +1388,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const regex = isWwwOptional ? optionalWwwRegex : asGivenRegex
+    const regex = isWwwOptional ? optionalWwwReadRegex : asGivenReadRegex
 
     return readMatch(tableUrl, regex, true, toOriginValues(origin))
   }
@@ -1448,8 +1474,9 @@ const compileRowTemplate = ({
           return toPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
         })
       : givenPairs
-    const toRawRegex = (rawRegex: RegExp): RegExp => {
-      return isCaseFree ? new RegExp(rawRegex.source, `${rawRegex.flags}i`) : rawRegex
+    // Fixed text in any case is spelled so in the pattern, so a check pattern keeps its case.
+    const toRawRegex = (regexes: RawRegexes): RegExp => {
+      return isCaseFree ? regexes.caseFreeRawRegex : regexes.rawRegex
     }
     const asWrittenRegex = isWwwOptional ? rawOptionalWwwRegex : rawAsGivenRegex
     const spelledRegex = isTailTaken ? toTailRegex(isWwwOptional) : asWrittenRegex
@@ -1459,7 +1486,7 @@ const compileRowTemplate = ({
     const pathname = isRespelled ? respellSlash(url.pathname) : url.pathname
     // A value a check pattern reads in a segment it shares is matched with its unreserved escapes
     // as their characters, as the decoded read matched it.
-    const execRaw = (rawRegex: RegExp, text: string): RegExpExecArray | undefined => {
+    const execRaw = (rawRegex: ReadRegex, text: string): RegExpExecArray | undefined => {
       return rawRegex.exec(text) ?? execUnescaped(rawRegex, text, isLoose)
     }
     const match = execRaw(regex, `${url.hostname}${pathname}`)
@@ -1549,7 +1576,7 @@ const compileRowTemplate = ({
         continue
       }
 
-      const valueRegex = isLoose ? param.toEscapedRawRegex(isCaseFree) : toRawRegex(param.rawRegex)
+      const valueRegex = isLoose ? param.toEscapedRawRegex(isCaseFree) : toRawRegex(param)
       const queryMatch = rawValue === undefined ? undefined : execRaw(valueRegex, rawValue)
 
       if (!queryMatch) {
@@ -1574,8 +1601,7 @@ const compileRowTemplate = ({
 
     for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
       const index = flagIndexes[flagIndex]
-      const flagMatch =
-        index === -1 ? undefined : execRaw(toRawRegex(flag.rawRegex), pairs[index].rawName)
+      const flagMatch = index === -1 ? undefined : execRaw(toRawRegex(flag), pairs[index].rawName)
 
       // A flag written with an equals sign and no value, as `?article12=`, is read loosely.
       if (!flagMatch || (pairs[index].rawValue !== undefined && !isLoose)) {
@@ -1667,12 +1693,12 @@ const compileRowTemplate = ({
     }
 
     let hash: string | undefined
-    const { rawFragmentRegex } = compiled
+    const { rawFragmentRegex, caseFreeRawFragmentRegex } = compiled
 
-    if (rawFragmentRegex) {
+    if (rawFragmentRegex && caseFreeRawFragmentRegex) {
       const fragmentRegex = isLoose
         ? compiled.toEscapedFragmentRegex(isCaseFree)
-        : toRawRegex(rawFragmentRegex)
+        : toRawRegex({ rawRegex: rawFragmentRegex, caseFreeRawRegex: caseFreeRawFragmentRegex })
       const fragmentMatch = fragmentRegex && execRaw(fragmentRegex, url.hash.slice(1))
 
       if (!fragmentMatch) {

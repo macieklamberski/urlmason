@@ -321,7 +321,7 @@ export const spellReserved = (
 // segment reads `1%32` as `12` and the value keeps its spelling. Without `isFixedEscaped`, an
 // escape outside every group is fixed text written with an escape, which matches only loosely.
 export const execUnescaped = (
-  regex: RegExp,
+  regex: Pick<RegExp, 'exec'>,
   text: string,
   isFixedEscaped: boolean,
 ): RegExpExecArray | undefined => {
