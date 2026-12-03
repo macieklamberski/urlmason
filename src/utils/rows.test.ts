@@ -28,4 +28,17 @@ describe('copyRow', () => {
 
     expect(value.lenient?.slashRun).toBe(true)
   })
+
+  it('should keep the lenient marks of the row given when a mark of the copy changes', () => {
+    const value: UrlRow = {
+      key: 'feed',
+      main: 'https://example.com/{id}',
+      lenient: { slashRun: true },
+    }
+    const lenient = copyRow(value).lenient ?? {}
+
+    lenient.slashRun = false
+
+    expect(value.lenient?.slashRun).toBe(true)
+  })
 })
