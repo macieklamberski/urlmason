@@ -5,7 +5,9 @@ import {
   encodeStrictValue,
   escapeValue,
   execUnescaped,
+  isQueryPart,
   isUtf8Text,
+  spellReserved,
   spellWrittenValue,
   toDecodedText,
   toDecodedUnit,
@@ -14,6 +16,8 @@ import {
 } from './escapes.js'
 
 const slugIdRegex = /^(?<slug>[^/]+?)-(?<id>\d+)$/d
+const slugIdWithoutIndicesRegex = /^(?<slug>[^/]+?)-(?<id>\d+)$/
+const pageSlugRegex = /^(?:(?<page>\d+)-)?(?<slug>.+)$/d
 
 describe('toDecodedText', () => {
   it('should decode the escapes of a character', () => {
@@ -271,6 +275,12 @@ describe('encodeDecoded', () => {
     expect(encodeDecoded(value, encodeURIComponent)).toBe(value)
   })
 
+  it('should keep an escaped slash the encoder writes raw', () => {
+    const value = 'a%2Fb'
+
+    expect(encodeDecoded(value, encodeURI)).toBe(value)
+  })
+
   it('should keep an escaped reserved character in uppercase hex', () => {
     const value = 'c%2b%2b'
     const expected = 'c%2B%2B'
@@ -405,6 +415,36 @@ describe('execUnescaped', () => {
     expect(idRange).toEqual([5, 9])
   })
 
+  it('should match a slug that reads as hex beside an escape', () => {
+    const value = 'f35-1%32'
+    const expected = {
+      slug: 'f35',
+      id: '1%32',
+    }
+    const match = execUnescaped(slugIdRegex, value, false)
+
+    expect(match?.groups).toEqual(expected)
+  })
+
+  it('should match an escape that opens a group', () => {
+    const value = 'post-%312'
+    const expected = {
+      slug: 'post',
+      id: '%312',
+    }
+    const match = execUnescaped(slugIdRegex, value, false)
+
+    expect(match?.groups).toEqual(expected)
+  })
+
+  it('should leave out a group the match skips', () => {
+    const value = 'p%6Fst'
+    const expected = { slug: 'p%6Fst' }
+    const match = execUnescaped(pageSlugRegex, value, false)
+
+    expect(match?.groups).toEqual(expected)
+  })
+
   it('should keep the escape of a reserved character', () => {
     const value = 'post-1%2F'
 
@@ -428,6 +468,18 @@ describe('execUnescaped', () => {
     const value = 'post-x'
 
     expect(execUnescaped(slugIdRegex, value, false)).toBeUndefined()
+  })
+
+  it('should return undefined for a text without escapes the pattern matches', () => {
+    const value = 'post-12'
+
+    expect(execUnescaped(slugIdRegex, value, false)).toBeUndefined()
+  })
+
+  it('should return undefined for a pattern without indices', () => {
+    const value = 'post-1%32'
+
+    expect(execUnescaped(slugIdWithoutIndicesRegex, value, false)).toBeUndefined()
   })
 })
 
@@ -491,6 +543,23 @@ describe('encodeParserText', () => {
   })
 })
 
+describe('isQueryPart', () => {
+  it('should take a query name as a query part', () => {
+    const value = 'queryName'
+
+    expect(isQueryPart(value)).toBe(true)
+  })
+})
+
+describe('spellReserved', () => {
+  it('should escape a percent sign followed by one hex digit', () => {
+    const value = 'save-20%extra'
+    const expected = 'save-20%25extra'
+
+    expect(spellReserved(value, 'path')).toBe(expected)
+  })
+})
+
 describe('toUpperCaseEscapes', () => {
   it('should write the hex of each escape in uppercase', () => {
     const value = 'a%2fb%c3%a9'
@@ -520,6 +589,13 @@ describe('spellWrittenValue', () => {
     const expected = 'c%2B%2B'
 
     expect(spellWrittenValue(value, 'path', 'pretty', 'C++')).toBe(expected)
+  })
+
+  it('should keep a raw plus of a path spelling by default', () => {
+    const value = 'Hyde+Park'
+    const expected = 'Hyde+Park'
+
+    expect(spellWrittenValue(value, 'path', undefined, 'Hyde+Park')).toBe(expected)
   })
 
   it('should escape a plus in a query', () => {

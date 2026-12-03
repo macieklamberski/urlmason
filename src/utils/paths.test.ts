@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { dotSegmentRegex, toSegments, toWrittenOffset } from './paths.js'
+import { dotSegmentRegex, hasDotSegment, toSegments, toWrittenOffset } from './paths.js'
 
 describe('dotSegmentRegex', () => {
   it('should match a dot segment', () => {
@@ -42,6 +42,14 @@ describe('dotSegmentRegex', () => {
     const value = ''
 
     expect(dotSegmentRegex.test(value)).toBe(false)
+  })
+})
+
+describe('hasDotSegment', () => {
+  it('should find a double-dot segment between other segments', () => {
+    const value = '/blog/../feed'
+
+    expect(hasDotSegment(value)).toBe(true)
   })
 })
 
