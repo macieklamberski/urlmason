@@ -740,14 +740,14 @@ const toPatternSource = (pattern: RegExp): string => {
 }
 
 // A host or domain entry as a regex source: a string as a literal, a pattern without its anchors,
-// and a tested entry as any domain.
+// and a tested entry as any host, as it may take `localhost`, an IP address or `[::1]`.
 const toEntrySource = (entry: HostEntry): string => {
   if (isString(entry)) {
     return escapeRegex(entry)
   }
 
   if (isFunction(entry) || isTestedEntry(entry)) {
-    return anyDomainSource
+    return anyHostSource
   }
 
   return toPatternSource(entry)
