@@ -1,4 +1,4 @@
-import { decodePath, endsWithAnyOf, isAnyOf, omit } from 'trousse'
+import { decodePath, isAnyOf, omit } from 'trousse'
 import type { ParsedTemplate } from '../templates.js'
 import { parseTemplate } from '../templates.js'
 import type { UrlKeyMatch, UrlLenient, UrlMatch, UrlReadOptions, UrlRow } from '../types.js'
@@ -72,7 +72,23 @@ export const createReads = <Row extends UrlRow>(
       return true
     }
 
-    return endsWithAnyOf(hostname, context.hostSuffixes)
+    // A parsed host is lowercase and every suffix was lowercased when the table was defined.
+    return context.hostSuffixes.some((suffix) => hostname.endsWith(suffix))
+  }
+  // A rewrite only drops a `www` label in front, so a host no row takes, with or without one, is
+  // none of the rows, and its URL is never rewritten.
+  const canTakeRewrittenHost = (hostname: string): boolean => {
+    let host = hostname
+
+    while (!canTakeHost(host)) {
+      if (!host.startsWith('www.')) {
+        return false
+      }
+
+      host = host.slice('www.'.length)
+    }
+
+    return true
   }
   const rewriteContext: RewriteContext = { ...context, canTakeHost }
   const gateContext = createGateContext(context)
@@ -267,7 +283,7 @@ export const createReads = <Row extends UrlRow>(
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const givenUrl = readTableUrl(url)
 
-    if (!givenUrl) {
+    if (!givenUrl || !canTakeRewrittenHost(givenUrl.hostname)) {
       return
     }
 
