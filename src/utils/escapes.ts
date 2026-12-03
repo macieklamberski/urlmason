@@ -82,7 +82,7 @@ export const toLowerCaseValue = (value: string): string => {
     return unreservedRegex.test(character) ? character.toLowerCase() : triplet
   }
 
-  return mapEscapes(value, (text) => text.toLowerCase(), toLowerCaseEscape)
+  return mapEscapes(value, toAsciiLowerCaseText, toLowerCaseEscape)
 }
 
 // The text at an index of a segment that decodes on its own: a character, or the escapes of one.
