@@ -8588,6 +8588,30 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should refuse an ASCII letter for a fixed letter past ASCII where a check pattern without the i flag splits a query value', () => {
+      const table = defineTable(
+        [{ key: 'listing', main: 'https://example.com/ara?q=ılan-{name}-{id}' }],
+        { checks: { name: hyphenatedLettersRegex, id: upperCodeRegex } },
+      )
+      const value = 'https://example.com/ara?q=Ilan-ev-AB-12'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read every letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value', () => {
+      const table = defineTable(
+        [{ key: 'unit', main: 'https://example.com/units?q=µ{name}-{id}' }],
+        {
+          checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+        },
+      )
+      const value = 'https://example.com/units?q=%CE%BCmeter-AB-12'
+      const expected: ReadValues<typeof table> = { name: 'meter', id: 'AB-12' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should split a fragment segment where a check pattern without the i flag keeps its case', () => {
       const table = defineTable([{ key: 'post', main: 'https://example.com/post#{name}-{id}' }], {
         checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },

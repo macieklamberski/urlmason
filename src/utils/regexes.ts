@@ -80,16 +80,49 @@ export const toLiteralSource = (text: string): string => {
   return mapEscapes(text, escapeRegex, toTripletSource)
 }
 
-// A character as a pattern that takes it in every case the `i` flag folds it to. One whose other
-// case is two characters, as `ß`, and one past the code units the flag folds, stays as written.
-const toCaseFreeCharacterSource = (character: string): string => {
-  const cases = [...new Set([character, character.toLowerCase(), character.toUpperCase()])]
+// A character as the `i` flag without `u` compares it: in uppercase, unless that is two characters,
+// as for `ß`, or turns a character past ASCII into an ASCII one, as `ſ` into `S`.
+const toFoldedCharacter = (character: string): string => {
+  const upper = character.toUpperCase()
+  const isAsciiMade = character.charCodeAt(0) > 127 && upper.charCodeAt(0) <= 127
 
-  if (cases.length === 1 || cases.some((spelling) => spelling.length > 1)) {
+  return upper.length !== 1 || isAsciiMade ? character : upper
+}
+
+// The characters of the first plane by what the `i` flag folds them to, as `µ`, `μ` and `Μ` for
+// `Μ`, built on first use.
+let foldedCharacters: Map<string, Array<string>> | undefined
+
+const getFoldedCharacters = (): Map<string, Array<string>> => {
+  if (!foldedCharacters) {
+    foldedCharacters = new Map()
+
+    for (let code = 0; code <= 0xffff; code++) {
+      const character = String.fromCharCode(code)
+      const folded = toFoldedCharacter(character)
+
+      const characters = foldedCharacters.get(folded) ?? []
+
+      characters.push(character)
+      foldedCharacters.set(folded, characters)
+    }
+  }
+
+  return foldedCharacters
+}
+
+// A character as a pattern that takes every character the `i` flag folds alike, the character
+// itself first. One the flag folds with no other, as `ß`, stays as written.
+const toCaseFreeCharacterSource = (character: string): string => {
+  const others = (getFoldedCharacters().get(toFoldedCharacter(character)) ?? []).filter((other) => {
+    return other !== character
+  })
+
+  if (others.length === 0) {
     return escapeRegex(character)
   }
 
-  return `[${cases.join('')}]`
+  return `[${character}${others.join('')}]`
 }
 
 // Fixed text as a pattern that takes it in any letter case without the `i` flag, as `[pP]` for `p`.
