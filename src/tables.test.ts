@@ -1510,6 +1510,12 @@ describe('defineTable', () => {
       expect(players.readUrl(value)).toBeUndefined()
     })
 
+    it('should return undefined for a www host no row takes with or without www', () => {
+      const value = 'https://www.example.org/team?id=1'
+
+      expect(teams.readUrl(value)).toBeUndefined()
+    })
+
     it('should read a query value with the spaces around it', () => {
       const value = 'https://feeds.example.com/tags.rss?tag=%20news%20'
       const expected: UrlValues = {
@@ -6470,6 +6476,16 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
+    it('should mark a URL whose reserved value holds &amp; as exact', () => {
+      const table = defineTable([{ key: 'link', main: 'https://example.com/go/{+target}' }], {
+        lenient: { ampersandEntity: true },
+      })
+      const value = 'https://example.com/go/page?x=1&amp;y=2'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
     it('should return no main URL for an alias whose first pair starts with amp;', () => {
       const value = 'https://example.com/old.rss?amp;x=2&a=1'
 
@@ -10610,6 +10626,27 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
+    it('should read www in front of a host whose row writes www', () => {
+      const value = 'https://www.www.news.example.com/feed'
+      const expected = 'news'
+      const match = marked.readUrl(value)
+
+      expect(match?.key).toBe(expected)
+    })
+
+    it('should return undefined for a host that holds a row host behind a label other than www', () => {
+      const table = defineTable(
+        [
+          { key: 'user', main: 'https://{user}.example.com/feed' },
+          { key: 'blog', main: 'https://blog.example.com/feed' },
+        ],
+        { lenient: { hostWww: true } },
+      )
+      const value = 'https://abc.blog.example.com/feed'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should write the main URL on the host the row writes', () => {
       const value = 'https://www.blog.example.com/feed'
       const expected = 'https://blog.example.com/feed'
@@ -11147,6 +11184,48 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should pass a value the check refuses to an alias of the same row that leaves out a value no check refuses', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'video',
+            main: 'https://example.com/embed/{videoId}{?start}',
+            aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
+      )
+      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s?start=10'
+      const expected: ReadValues<typeof table> = {
+        scheme: 'https',
+        host: 'example.com',
+        videoId: 'dQw4w9WgXcQ',
+        settings: 't=6s',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for two values the checks refuse beside an alias of the same row that names one', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'video',
+            main: 'https://example.com/embed/{videoId}{?start}',
+            aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
+          },
+        ],
+        {
+          hosts: { exact: ['example.com'] },
+          checks: { videoId: videoIdRegex, start: digitsRegex },
+        },
+      )
+      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s?start=ten'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a value the check refuses beside a template of the same row that does not name it', () => {
