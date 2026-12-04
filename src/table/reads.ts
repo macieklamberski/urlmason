@@ -283,7 +283,9 @@ export const createReads = <Row extends UrlRow>(
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const givenUrl = readTableUrl(url)
 
-    if (!givenUrl || !canTakeRewrittenHost(givenUrl.hostname)) {
+    // A stand-in read, the only one with an origin, is on a host every row takes, so it skips the
+    // host gate.
+    if (!givenUrl || (!origin && !canTakeRewrittenHost(givenUrl.hostname))) {
       return
     }
 
