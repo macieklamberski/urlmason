@@ -1,9 +1,11 @@
 import { escapeRegex } from 'trousse'
 import { mapEscapes } from './escapes.js'
-import type { MapText } from './texts.js'
+import { type MapText, toFoldedCharacter } from './texts.js'
 
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
+// The end anchor, a `$` behind an even run of backslashes, as in `^\d+$` and `^a\\$`, not `^a\$`.
+export const endAnchorRegex = /(?<=(?<!\\)(?:\\\\)*)\$$/
 const hexLetterRegex = /[a-f]/i
 export const slashesRegex = /\/+/
 // An escape that takes the same text under either case flag, as `\d`, `\W` and `\.`.
@@ -78,15 +80,6 @@ const toTripletSource = (triplet: string): string => {
 // Fixed text as a pattern that takes each of its escapes in either case of hex.
 export const toLiteralSource = (text: string): string => {
   return mapEscapes(text, escapeRegex, toTripletSource)
-}
-
-// A character as the `i` flag without `u` compares it: in uppercase, unless that is two characters,
-// as for `ß`, or turns a character past ASCII into an ASCII one, as `ſ` into `S`.
-const toFoldedCharacter = (character: string): string => {
-  const upper = character.toUpperCase()
-  const isAsciiMade = character.charCodeAt(0) > 127 && upper.charCodeAt(0) <= 127
-
-  return upper.length !== 1 || isAsciiMade ? character : upper
 }
 
 // The characters of the first plane that the `i` flag folds to another one, by what it folds them

@@ -1,6 +1,6 @@
 import { decodePercent, getSequenceLength, toPercentEscape } from 'trousse'
 import type { UrlEncoding } from '../types.js'
-import { type MapText, toAsciiLowerCaseText } from './texts.js'
+import { type MapText, toAsciiLowerCaseText, toFoldedCharacter } from './texts.js'
 
 const tripletRegex = /^%[0-9a-f]{2}$/i
 // An escape, kept by `split`.
@@ -8,6 +8,8 @@ export const singleEscapeRegex = /(%[0-9a-f]{2})/i
 // A run of escapes, as `%E0%A4%85`, kept by `split`.
 const escapeRunRegex = /((?:%[0-9a-f]{2})+)/i
 const percentEscapeRegex = /%[0-9a-f]{2}/gi
+// The escapes of a character of two or three bytes, as `%C3%A9`.
+const characterEscapesRegex = /%[cd][0-9a-f]%[89ab][0-9a-f]|%e[0-9a-f](?:%[89ab][0-9a-f]){2}/gi
 // A character of RFC 3986's unreserved set.
 const unreservedRegex = /^[\w\-.~]$/
 // A character a path holds raw with the meaning of its escape: printable, and no `/`, `?`, `#` or
@@ -328,6 +330,17 @@ export const spellReserved = (
   )
 }
 
+// Text with each escaped character past ASCII written as the `i` flag folds it, as `%C3%89` for
+// `%C3%A9`, so two texts compare as a regex with the flag compares their decoded letters.
+export const toFoldedEscapes = (text: string): string => {
+  return text.replace(characterEscapesRegex, (escapes) => {
+    const character = toDecodedText(escapes)
+    const folded = toFoldedCharacter(character)
+
+    return folded === character ? escapes : encodeURIComponent(folded)
+  })
+}
+
 // Text with the hex of its escapes in uppercase, as a template writes them.
 export const toUpperCaseEscapes = (text: string): string => {
   return text.replace(percentEscapeRegex, (triplet) => triplet.toUpperCase())
@@ -337,6 +350,8 @@ export const toUpperCaseEscapes = (text: string): string => {
 // slashes for each slash.
 export type FixedSpelling = {
   isCaseFree: boolean
+  // Whether an escaped letter past ASCII is taken in another case too, as the `i` flag takes it.
+  isFlagFolded?: boolean
   isLoose: boolean
   isRun: boolean
   // Whether a slash can be written as its escape, as in a query, where it splits nothing.
@@ -348,9 +363,10 @@ export type FixedSpelling = {
 // template's escape of a character a path holds no other way, only as written, while a stray `%`
 // reads as the `%25` the template writes for it.
 export const isSpelledAs = (text: string, fixed: string, spelling: FixedSpelling): boolean => {
-  const { isCaseFree, isLoose, isRun, isSlashEscapable } = spelling
+  const { isCaseFree, isFlagFolded, isLoose, isRun, isSlashEscapable } = spelling
   const toUnits = (value: string): Array<string> => {
-    const units = (isRun ? value.replace(slashRunRegex, '/') : value).match(textUnitRegex) ?? []
+    const folded = isFlagFolded ? toFoldedEscapes(value) : value
+    const units = (isRun ? folded.replace(slashRunRegex, '/') : folded).match(textUnitRegex) ?? []
 
     return units.map((unit) => (unit.length === 3 ? unit.toUpperCase() : unit))
   }

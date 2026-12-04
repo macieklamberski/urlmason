@@ -15,7 +15,7 @@ import {
   toPlaceholderNames,
 } from './utils/placeholders.js'
 import { isEntityText } from './utils/queries.js'
-import { groupReferenceRegex } from './utils/regexes.js'
+import { endAnchorRegex, groupReferenceRegex } from './utils/regexes.js'
 
 type ValidateTemplateMatch = (
   template: string,
@@ -376,7 +376,7 @@ export const validateCheckRegexFlags = (name: string, check: RegExp): void => {
 
 // A pattern without both anchors takes a value that only holds a match.
 export const validateCheckRegexAnchors = (name: string, check: RegExp): void => {
-  if (!check.source.startsWith('^') || !check.source.endsWith('$')) {
+  if (!check.source.startsWith('^') || !endAnchorRegex.test(check.source)) {
     throw new Error(t(locales.errors.unanchoredCheckRegex, { name }))
   }
 }
@@ -505,6 +505,10 @@ export const validateCaseMark = (
   parsed: ParsedTemplate,
   lenient: UrlLenient | undefined,
 ): void => {
+  if (!lenient?.valueCase?.length) {
+    return
+  }
+
   const hasTwoMultiSegment = parsed.names.filter(isMultiSegment).length > 1
   const sharedPieces = hasTwoMultiSegment ? [parsed.text] : toValueParts(parsed)
   const name = sharedPieces

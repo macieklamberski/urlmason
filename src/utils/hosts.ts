@@ -8,13 +8,19 @@ import {
   parseUrl,
 } from 'trousse'
 import type { UrlHostCheck, UrlTableOptions } from '../types.js'
-import { groupReferenceRegex, splitAlternatives } from './regexes.js'
+import { endAnchorRegex, groupReferenceRegex, splitAlternatives } from './regexes.js'
 import { type TableUrl, toTableUrl } from './urls.js'
 
 export type HostEntry = string | RegExp | UrlHostCheck
 
+type ListedHostAnswer = {
+  askedHost: string
+  isWwwDropped: boolean
+  isListed: boolean
+}
+
 export const nonAsciiLabelRegex = /\P{ASCII}/u
-const anchorsRegex = /^\^|\$$/g
+const startAnchorRegex = /^\^/
 // Escapes that match the same text under either case flag, as `\d`, `\W` and `\.`.
 const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
 // A capital, or an escape left that spells a letter, as `\x41`.
@@ -53,7 +59,7 @@ export const isTestedEntry = (entry: HostEntry): boolean => {
 // `^\d+$|^x$` reads as `\d+|x` inside the group.
 const toPatternSource = (pattern: RegExp): string => {
   const alternatives = splitAlternatives(pattern.source).map((alternative) => {
-    return alternative.replace(anchorsRegex, '')
+    return alternative.replace(startAnchorRegex, '').replace(endAnchorRegex, '')
   })
 
   return `(?:${alternatives.join('|')})`
@@ -145,14 +151,12 @@ export const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): Tab
   return toTableUrl(url)
 }
 
-// Whether a host, with or without `www`, is an exact host, one label under a tenant domain, or a
-// subdomain entry or any host under one. `www` is a tenant's label only where it can be a tenant,
-// and `www` in front of a tenant is the tenant `www` mark's, which reads the URL without it first.
-export const isListedHost = (
-  host: string,
-  options: UrlTableOptions,
-  isWwwDropped = hasHostWwwMark(options),
-): boolean => {
+// The answer depends only on the host, the `www` mark and the hosts and `isWwwTenant` of the
+// options, which a table copies when it is defined and never writes. Every template of a table asks
+// about the same host in turn, so each table keeps its last answer, keyed on its options object.
+const lastListedHosts = new WeakMap<UrlTableOptions, ListedHostAnswer>()
+
+const readListedHost = (host: string, options: UrlTableOptions, isWwwDropped: boolean): boolean => {
   const bareHost = dropWww(host)
   const isWwwLabel = host !== bareHost
   const isTenantHost =
@@ -164,4 +168,25 @@ export const isListedHost = (
     isTenantHost ||
     getListedDomain(host, options.hosts?.subdomain) !== undefined
   )
+}
+
+// Whether a host, with or without `www`, is an exact host, one label under a tenant domain, or a
+// subdomain entry or any host under one. `www` is a tenant's label only where it can be a tenant,
+// and `www` in front of a tenant is the tenant `www` mark's, which reads the URL without it first.
+export const isListedHost = (
+  host: string,
+  options: UrlTableOptions,
+  isWwwDropped = hasHostWwwMark(options),
+): boolean => {
+  const last = lastListedHosts.get(options)
+
+  if (last?.askedHost === host && last.isWwwDropped === isWwwDropped) {
+    return last.isListed
+  }
+
+  const isListed = readListedHost(host, options, isWwwDropped)
+
+  lastListedHosts.set(options, { askedHost: host, isWwwDropped, isListed })
+
+  return isListed
 }

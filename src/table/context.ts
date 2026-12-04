@@ -71,7 +71,8 @@ export type RowTemplate = Pick<
     // in the template's spelling. A respelled read also takes the other trailing slash and a run of
     // slashes where the marks cover them, and a case-free one fixed text in any case. A loose read
     // takes the URL as the decoded read took it: each escape in its pretty spelling and a pair
-    // given twice with one value.
+    // given twice with one value. A flag-folded read takes an escaped letter past ASCII in another
+    // case too, as a decoded read with the `i` flag does.
     readRawParams: (
       tableUrl: TableUrl,
       matches: ReadMatches,
@@ -81,6 +82,7 @@ export type RowTemplate = Pick<
       isCaseFree: boolean,
       isLoose: boolean,
       isTailTaken?: boolean,
+      isFlagFolded?: boolean,
     ) => RawRead | undefined
     // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
     // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
@@ -165,6 +167,9 @@ export type RawRead = {
   pairs: Array<QueryPair>
   // The fragment of a template that writes one, with its `#`.
   hash?: string
+  // The query and the fragment as written behind the value that ends the template, which holds
+  // them.
+  rest?: string
   // Whether the URL has the other trailing slash or fixed text in another case, which a main URL
   // writes as the template does.
   isRespelled: boolean

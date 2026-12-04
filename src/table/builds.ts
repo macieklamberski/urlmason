@@ -3,7 +3,7 @@ import locales from '../locales.json' with { type: 'json' }
 import type { UrlBuildOptions, UrlHiddenRow, UrlRow, UrlValue, UrlValues } from '../types.js'
 import { isMultiSegment, toBareName } from '../utils/placeholders.js'
 import { copyRow } from '../utils/rows.js'
-import { readTableUrl, type SiteOrigin, toShape } from '../utils/urls.js'
+import { readTableUrl, type SiteOrigin } from '../utils/urls.js'
 import type { RowTemplate, TableContext } from './context.js'
 
 // A URL one template's check refuses and another template reads, by a template of each.
@@ -84,10 +84,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
             ? undefined
             : context.readTemplate(build.url)
         const isOtherKey = (template: RowTemplate): boolean => {
-          return (
-            context.rows[template.rowIndex].key !== key &&
-            toShape(template.text) !== toShape(candidate.text)
-          )
+          return context.rows[template.rowIndex].key !== key && template.shape !== candidate.shape
         }
         const isReadOtherwise = (template: RowTemplate, readParams: Record<string, UrlValue>) => {
           return candidate.names.map(toBareName).some((name) => {

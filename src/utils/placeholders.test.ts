@@ -29,6 +29,46 @@ describe('toPlaceholderNames', () => {
 
     expect(toPlaceholderNames(value)).toEqual([])
   })
+
+  it('should return the name of a placeholder next to a closing brace', () => {
+    const value = '/feed/{id}}'
+    const expected = ['id']
+
+    expect(toPlaceholderNames(value)).toEqual(expected)
+  })
+
+  it('should return the name of a list next to a closing brace', () => {
+    const value = '/feed{/tags*}}'
+    const expected = ['tags*']
+
+    expect(toPlaceholderNames(value)).toEqual(expected)
+  })
+
+  it('should return the inner name of a nested brace', () => {
+    const value = '/feed/{{id}}'
+    const expected = ['id']
+
+    expect(toPlaceholderNames(value)).toEqual(expected)
+  })
+
+  it('should return the names of adjacent placeholders', () => {
+    const value = '/feed{/tags*}{id}'
+    const expected = ['tags*', 'id']
+
+    expect(toPlaceholderNames(value)).toEqual(expected)
+  })
+
+  it('should return nothing for an escaped brace', () => {
+    const value = '/feed?q=%7Bid%7D'
+
+    expect(toPlaceholderNames(value)).toEqual([])
+  })
+
+  it('should return nothing for a brace around text that is no name', () => {
+    const value = '/feed/{a-b}'
+
+    expect(toPlaceholderNames(value)).toEqual([])
+  })
 })
 
 describe('isMultiSegment', () => {

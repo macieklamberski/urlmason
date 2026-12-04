@@ -2,7 +2,6 @@ import { decodePath, decodePercent, isHttpUrl, parseUrl, setKey } from 'trousse'
 import type { TemplateJobs } from '../templates.js'
 import { encodeParserText } from './escapes.js'
 import { toWrittenOffset, trailingSlashRegex } from './paths.js'
-import { placeholderRegex } from './placeholders.js'
 import { cutHref, parseQuery, toUrlQuery, type UrlQuery } from './queries.js'
 
 // A URL as the templates read it: the host joined to the decoded path without its trailing slash,
@@ -54,11 +53,6 @@ const maxBasePathSegments = 8
 // A placeholder in a template's shape: its name left out, its reach over several segments kept.
 export const toShapePlaceholder = (_: string, name: string): string => {
   return name.endsWith('*') ? '{*}' : '{}'
-}
-
-// A template with its placeholders unnamed, so two that differ only in names have one shape.
-export const toShape = (text: string): string => {
-  return text.replace(placeholderRegex, toShapePlaceholder)
 }
 
 export const toTableUrl = (url: URL): TableUrl => {
