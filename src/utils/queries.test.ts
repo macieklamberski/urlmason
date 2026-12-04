@@ -277,9 +277,17 @@ describe('readAmpersandEntities', () => {
     expect(writeQuery(pairs)).toBe(expected)
   })
 
-  it('should drop one amp; from a pair that starts with two', () => {
+  it('should drop every amp; from a pair that starts with two', () => {
     const value = parseQuery('?a=1&amp;amp;b=2')
-    const expected = '?a=1&amp;b=2'
+    const expected = '?a=1&b=2'
+    const pairs = readAmpersandEntities(value)
+
+    expect(writeQuery(pairs)).toBe(expected)
+  })
+
+  it('should drop every amp; from a pair that starts with three', () => {
+    const value = parseQuery('?a=1&amp;amp;amp;b=2')
+    const expected = '?a=1&b=2'
     const pairs = readAmpersandEntities(value)
 
     expect(writeQuery(pairs)).toBe(expected)

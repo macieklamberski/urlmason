@@ -218,8 +218,8 @@ export const createReads = <Row extends UrlRow>(
     { template, matches, params, lowercaseNames, tableUrl }: FoundTemplate,
     isTailTaken = false,
   ): RawRead | undefined => {
-    // An entity left after `&amp;` is read as `&`, as in `&amp;amp;`, or a pair that starts with
-    // `amp;`, is written back as `&amp;`, which the mark reads as another query.
+    // A first pair that starts with `amp;` keeps it, since no pair sits in front of it, and is
+    // written back behind `&` as `&amp;`, which the mark reads as another query.
     const hasEntityLeft =
       hasAmpersandMark &&
       readQuery(tableUrl).pairs.some((pair) => pair.text.startsWith(entityPrefix))

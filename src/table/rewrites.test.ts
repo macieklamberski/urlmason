@@ -91,6 +91,15 @@ describe('ampersandEntity', () => {
     expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
   })
 
+  it('should read a run of `amp;` after `&` as one `&`', () => {
+    const value = toUrl('https://example.com/feed?id=1&amp;amp;page=2')
+    const expected = ['id=1', 'page=2']
+
+    const rewritten = ampersandEntity.run(value, context)
+
+    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+  })
+
   it('should return the URL given for a query without `&amp;`', () => {
     const value = toUrl('https://example.com/feed?id=1&page=2')
 
