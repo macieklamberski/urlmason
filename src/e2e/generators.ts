@@ -45,7 +45,7 @@ import type {
   UrlCase,
 } from './types.js'
 
-type Respelling = (url: string, entityRun: number) => string
+type Respelling = (url: string, entityRun: string) => string
 
 // Characters a value may hold: unreserved, reserved, `+`, space, `%` and text outside ASCII.
 const valueCharacters = [...'aZ09-._~', ...'+ %', ...'/?#&=|:@!', ...'é日😀']
@@ -428,9 +428,14 @@ const mapPath = (url: string, map: (path: string) => string): string => {
   })
 }
 
-// The count of `amp;` after `&` in the ampersand entity respelling: a URL HTML-escaped more than
-// once spells `&` as `&amp;amp;` and so on.
-export const entityRun = fc.integer({ min: 1, max: 3 })
+// What follows `&` in the ampersand entity respelling: a URL HTML-escaped more than once spells
+// `&` as `&amp;amp;`, `&amp;#038;` and so on.
+export const entityRun = fc
+  .array(fc.constantFrom('amp;', '#038;', '#38;', '#x26;', '#X0026;', '%23038;', '%2338;'), {
+    minLength: 1,
+    maxLength: 3,
+  })
+  .map((entities) => entities.join(''))
 
 // Respellings a table may read as the same URL, each under a mark or in plain URL syntax.
 export const respellings: Record<string, Respelling> = {
@@ -439,7 +444,7 @@ export const respellings: Record<string, Respelling> = {
   },
   semicolonSeparator: (url) => url.replace(queryRegex, (query) => query.replaceAll('&', ';')),
   ampersandEntity: (url, run) => {
-    return url.replace(queryRegex, (query) => query.replaceAll('&', `&${'amp;'.repeat(run)}`))
+    return url.replace(queryRegex, (query) => query.replaceAll('&', `&${run}`))
   },
   slashRun: (url) => mapPath(url, (path) => path.replaceAll('/', '//')),
   textCase: (url) => {

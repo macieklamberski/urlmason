@@ -542,7 +542,7 @@ export const createRawReads = (context: RawContext): RawReads => {
     let hash: string | undefined
 
     if (parsed.fragment !== undefined) {
-      const written = tableUrl.url.hash.slice(1)
+      const written = readQuery(tableUrl).hash.slice(1)
       const fragmentMatch =
         matches.fragment &&
         readWrittenPart({

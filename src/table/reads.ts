@@ -6,7 +6,7 @@ import { lowercaseMarked } from '../utils/checks.js'
 import { hasHostWwwMark } from '../utils/hosts.js'
 import { toSegments } from '../utils/paths.js'
 import { basePlaceholder, openTailName, placeholderRegex } from '../utils/placeholders.js'
-import { entityPrefix } from '../utils/queries.js'
+import { isEntityText } from '../utils/queries.js'
 import { copyRow } from '../utils/rows.js'
 import {
   readQuery,
@@ -234,11 +234,10 @@ export const createReads = <Row extends UrlRow>(
     { template, matches, params, lowercaseNames, tableUrl }: FoundTemplate,
     isTailTaken = false,
   ): RawRead | undefined => {
-    // A first pair that starts with `amp;` keeps it, since no pair sits in front of it, and is
-    // written back behind `&` as `&amp;`, which the mark reads as another query.
+    // A first pair that starts with `amp;` or `%23038;` keeps it, since no pair sits in front of
+    // it, and is written back behind `&` as `&amp;`, which the mark reads as another query.
     const hasEntityLeft =
-      hasAmpersandMark &&
-      readQuery(tableUrl).pairs.some((pair) => pair.text.startsWith(entityPrefix))
+      hasAmpersandMark && readQuery(tableUrl).pairs.some((pair) => isEntityText(pair.text))
 
     if (hasEntityLeft) {
       return

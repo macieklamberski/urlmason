@@ -6470,6 +6470,104 @@ describe('defineTable', () => {
       expect(ampersandPairs.getMainUrl(value)).toBeUndefined()
     })
 
+    it('should read &#038; between query pairs as &', () => {
+      const value = 'https://example.com/feed?a=1&#038;b=2'
+      const expected: ReadValues<typeof ampersandPairs> = {
+        a: '1',
+        b: '2',
+      }
+      const match = ampersandPairs.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read &#038; between query pairs as lenient', () => {
+      const value = 'https://example.com/feed?a=1&#038;b=2'
+      const match = ampersandPairs.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should write &#038; between query pairs as &', () => {
+      const value = 'https://example.com/feed?a=1&#038;b=2'
+      const expected = 'https://example.com/feed?a=1&b=2'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write &#38; between query pairs as &', () => {
+      const value = 'https://example.com/feed?a=1&#38;b=2'
+      const expected = 'https://example.com/feed?a=1&b=2'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write &#x26; between query pairs as &', () => {
+      const value = 'https://example.com/feed?a=1&#x26;b=2'
+      const expected = 'https://example.com/feed?a=1&b=2'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write &%23038; between query pairs as &', () => {
+      const value = 'https://example.com/feed?a=1&%23038;b=2'
+      const expected = 'https://example.com/feed?a=1&b=2'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write &amp;#038; between query pairs as &', () => {
+      const value = 'https://example.com/feed?a=1&amp;#038;b=2'
+      const expected = 'https://example.com/feed?a=1&b=2'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read the value behind the last &#038;', () => {
+      const value = 'https://example.com/feed?a=ohNqsS0sh6w&#038;b=RDohNqsS0sh6w'
+      const expected: ReadValues<typeof ampersandPairs> = {
+        a: 'ohNqsS0sh6w',
+        b: 'RDohNqsS0sh6w',
+      }
+      const match = ampersandPairs.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read the fragment of a row behind &#038;', () => {
+      const table = defineTable([{ key: 'app', main: 'https://example.com/app?a={a}#!/feed' }], {
+        lenient: { ampersandEntity: true },
+      })
+      const value = 'https://example.com/app?a=1&#038;b=2#!/feed'
+      const expected = 'https://example.com/app?a=1&b=2#!/feed'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep &#123; as an empty pair and a fragment', () => {
+      const value = 'https://example.com/feed?a=1&#123;'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(value)
+    })
+
+    it('should keep &%2339; as written', () => {
+      const value = 'https://example.com/feed?a=year&%2339;s'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(value)
+    })
+
+    it('should return no main URL for a first pair that starts with %23038;', () => {
+      const value = 'https://example.com/feed?%23038;b=2&a=1'
+
+      expect(ampersandPairs.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for &#038; on a row without the mark', () => {
+      const value = 'https://example.com/Feed.ashx?M=LD&#038;ID=7&#038;GUID=a1b2'
+
+      expect(unmarkedAmpersands.readUrl(value)).toBeUndefined()
+    })
+
     it('should not mark a doubled &amp; as exact', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;b=2'
       const match = ampersandPairs.readUrl(value)

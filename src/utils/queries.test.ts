@@ -3,6 +3,7 @@ import {
   appendValue,
   cutHref,
   type HrefParts,
+  isEntityText,
   isNamed,
   parseQuery,
   type QueryPair,
@@ -252,53 +253,188 @@ describe('writeBase', () => {
   })
 })
 
-describe('readAmpersandEntities', () => {
-  it('should read a pair behind &amp; without its amp;', () => {
-    const value = parseQuery('?a=1&amp;b=2')
-    const expected = '?a=1&b=2'
-    const pairs = readAmpersandEntities(value)
-
-    expect(writeQuery(pairs)).toBe(expected)
+describe('isEntityText', () => {
+  it('should return true for text that opens with amp;', () => {
+    expect(isEntityText('amp;b=2')).toBe(true)
   })
 
-  it('should read the name of a pair behind &amp; without its amp;', () => {
-    const value = parseQuery('?a=1&amp;b=2')
-    const expected: Array<string> = ['a', 'b']
-    const names = readAmpersandEntities(value).map((pair) => pair.name)
+  it('should return true for text that opens with %23038;', () => {
+    expect(isEntityText('%23038;b=2')).toBe(true)
+  })
 
-    expect(names).toEqual(expected)
+  it('should return false for text that opens with %2339;', () => {
+    expect(isEntityText('%2339;s')).toBe(false)
+  })
+
+  it('should return false for text that holds amp; behind other letters', () => {
+    expect(isEntityText('stamp;x=1')).toBe(false)
+  })
+})
+
+describe('readAmpersandEntities', () => {
+  it('should read &amp; between pairs as &', () => {
+    const value = '?a=1&amp;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
   })
 
   it('should keep amp; that opens the first pair', () => {
-    const value = parseQuery('?amp;a=1&b=2')
-    const expected = '?amp;a=1&b=2'
-    const pairs = readAmpersandEntities(value)
+    const value = '?amp;a=1&b=2'
 
-    expect(writeQuery(pairs)).toBe(expected)
+    expect(readAmpersandEntities(value)).toBe(value)
   })
 
-  it('should drop every amp; from a pair that starts with two', () => {
-    const value = parseQuery('?a=1&amp;amp;b=2')
+  it('should read a run of two amp; as one &', () => {
+    const value = '?a=1&amp;amp;b=2'
     const expected = '?a=1&b=2'
-    const pairs = readAmpersandEntities(value)
 
-    expect(writeQuery(pairs)).toBe(expected)
+    expect(readAmpersandEntities(value)).toBe(expected)
   })
 
-  it('should drop every amp; from a pair that starts with three', () => {
-    const value = parseQuery('?a=1&amp;amp;amp;b=2')
+  it('should read a run of three amp; as one &', () => {
+    const value = '?a=1&amp;amp;amp;b=2'
     const expected = '?a=1&b=2'
-    const pairs = readAmpersandEntities(value)
 
-    expect(writeQuery(pairs)).toBe(expected)
+    expect(readAmpersandEntities(value)).toBe(expected)
   })
 
   it('should keep a question mark that opens the first pair', () => {
-    const value = parseQuery('??a=1&amp;b=2')
+    const value = '??a=1&amp;b=2'
     const expected = '??a=1&b=2'
-    const pairs = readAmpersandEntities(value)
 
-    expect(writeQuery(pairs)).toBe(expected)
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &#038; as & before the fragment is cut', () => {
+    const value = '?theme=dark&#038;v=2'
+    const expected = '?theme=dark&v=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &#38; as &', () => {
+    const value = '?audio&#38;info&#38;embeddable'
+    const expected = '?audio&info&embeddable'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &#0038; with any zeros as &', () => {
+    const value = '?a=1&#0038;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &#x26; as &', () => {
+    const value = '?a=1&#x26;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &#X026; with an uppercase X and a zero as &', () => {
+    const value = '?a=1&#X026;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &%23038; with its # percent-encoded as &', () => {
+    const value = '?s=usareninf&%23038;h=300'
+    const expected = '?s=usareninf&h=300'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &%2338; with its # percent-encoded as &', () => {
+    const value = '?a=1&%2338;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &amp;#038; as one &', () => {
+    const value = '?a=1&amp;#038;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &amp;amp;#038; as one &', () => {
+    const value = '?a=1&amp;amp;#038;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should read &#038;amp; as one &', () => {
+    const value = '?a=1&#038;amp;b=2'
+    const expected = '?a=1&b=2'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should keep the fragment behind the last &#038;', () => {
+    const value = '?v=ohNqsS0sh6w&#038;list=RDohNqsS0sh6w#t=1'
+    const expected = '?v=ohNqsS0sh6w&list=RDohNqsS0sh6w#t=1'
+
+    expect(readAmpersandEntities(value)).toBe(expected)
+  })
+
+  it('should keep &#123; as an empty pair and a fragment', () => {
+    const value = '?a=1&#123;'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep &#39; as written', () => {
+    const value = '?a=1&#39;b=2'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep &#246; as written', () => {
+    const value = '?a=1&#246;b=2'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep &%2339; as written', () => {
+    const value = '?tag=new+year&%2339;s'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep &%23039; as written', () => {
+    const value = '?a=1&%23039;b=2'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep a named reference other than amp as written', () => {
+    const value = '?topic=1&pretty;b=2'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep &AMP; in uppercase as written', () => {
+    const value = '?a=1&AMP;b=2'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep &amp; in the fragment as written', () => {
+    const value = '?a=1#b=2&amp;c=3'
+
+    expect(readAmpersandEntities(value)).toBe(value)
+  })
+
+  it('should keep &#038; in the fragment as written', () => {
+    const value = '#a=1&#038;b=2'
+
+    expect(readAmpersandEntities(value)).toBe(value)
   })
 })
 

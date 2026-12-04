@@ -68,7 +68,7 @@ import {
 } from './utils/placeholders.js'
 import {
   appendValue,
-  entityPrefix,
+  isEntityText,
   isNamed,
   isNameOf,
   parseQuery,
@@ -997,10 +997,10 @@ export const compileTemplate = ({
   }
   const encodeFixedQueryText: MapText = (text) => spellQueryText(text, 'query')
   const encodeFixedQueryName: MapText = (text) => spellQueryText(text, 'queryName')
-  // A pair that opens with `amp;` reads as one behind `&amp;` under the entity mark.
+  // A pair that opens with `amp;` or `%23038;` reads as one behind `&amp;` under the entity mark.
   const toWrittenPair = (text: string): QueryPair => {
-    if (lenient.ampersandEntity === true && text.startsWith(entityPrefix)) {
-      return toPair(`amp%3B${text.slice(entityPrefix.length)}`)
+    if (lenient.ampersandEntity === true && isEntityText(text)) {
+      return toPair(text.replace(';', '%3B'))
     }
 
     return toPair(text)

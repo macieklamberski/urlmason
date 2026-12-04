@@ -14,7 +14,7 @@ import {
   toBareName,
   toPlaceholderNames,
 } from './utils/placeholders.js'
-import { entityPrefix } from './utils/queries.js'
+import { isEntityText } from './utils/queries.js'
 import { groupReferenceRegex } from './utils/regexes.js'
 
 type ValidateTemplateMatch = (
@@ -451,7 +451,7 @@ export const validateEntityNames = (
   }
 
   const names = [...parsed.params.map((param) => param.name), ...parsed.nameFlags]
-  const name = names.find((name) => name.startsWith(entityPrefix))
+  const name = names.find(isEntityText)
 
   if (name !== undefined) {
     throw new Error(t(locales.errors.ampersandEntityName, { key, name }))

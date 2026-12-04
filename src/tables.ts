@@ -669,7 +669,7 @@ const compileRowTemplate = ({
 
     // A template that writes a fragment takes only a URL with one it reads.
     if (parsed.fragment !== undefined) {
-      const fragmentRead = compiled.readFragment(url.hash.slice(1), params)
+      const fragmentRead = compiled.readFragment(readQuery(tableUrl).hash.slice(1), params)
 
       if (!fragmentRead) {
         return

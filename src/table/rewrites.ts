@@ -2,7 +2,8 @@ import { parseUrl } from 'trousse'
 import type { UrlRow } from '../types.js'
 import { dropTenantWww, isListedIn } from '../utils/hosts.js'
 import {
-  isEntityPair,
+  cutHref,
+  parseQuery,
   readAmpersandEntities,
   readSemicolons,
   toUrlQuery,
@@ -82,29 +83,41 @@ export const hostWww: Step<TableUrl, RewriteContext> = {
   },
 }
 
-// Under the ampersand mark the server sees the query with `&`, so the pairs are the ones of the
-// query with `&amp;` read as `&`.
+// Under the ampersand mark the server sees the query with `&`, so the pairs and the fragment are
+// the ones of the query with `&amp;`, `&#038;` and their kin read as `&`.
 export const ampersandEntity: Step<TableUrl, RewriteContext> = {
   mark: 'ampersandEntity',
   run: (tableUrl, context) => {
-    if (!takesHostPath(tableUrl, context) || !readQuery(tableUrl).pairs.some(isEntityPair)) {
+    if (!takesHostPath(tableUrl, context)) {
       return tableUrl
     }
 
-    const { pairs, hash } = readQuery(tableUrl)
+    const { search, hash } = cutHref(tableUrl.url)
+    const written = `${search}${hash}`
+    const read = readAmpersandEntities(written)
 
-    return { ...tableUrl, query: toUrlQuery(readAmpersandEntities(pairs), hash) }
+    if (read === written) {
+      return tableUrl
+    }
+
+    const [query] = read.split('#', 1)
+
+    return { ...tableUrl, query: toUrlQuery(parseQuery(query), read.slice(query.length)) }
   },
 }
 
 export const semicolonSeparator: Step<TableUrl, RewriteContext> = {
   mark: 'semicolonSeparator',
   run: (tableUrl, context) => {
-    if (!tableUrl.url.search.includes(';') || !takesHostPath(tableUrl, context)) {
+    if (!takesHostPath(tableUrl, context)) {
       return tableUrl
     }
 
     const { pairs, hash } = readQuery(tableUrl)
+
+    if (!pairs.some((pair) => pair.text.includes(';'))) {
+      return tableUrl
+    }
 
     return { ...tableUrl, query: toUrlQuery(readSemicolons(pairs), hash) }
   },
