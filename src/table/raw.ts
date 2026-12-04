@@ -2,7 +2,6 @@ import { decodeFormPart, isPresent, setKey } from 'trousse'
 import {
   type CompiledTemplate,
   encodeLiteral,
-  isEmptyList,
   type ParsedTemplate,
   type TemplatePart,
 } from '../templates.js'
@@ -165,8 +164,7 @@ export const createRawReads = (context: RawContext): RawReads => {
   const pathEndNames = [pathEndName, restName].filter(isPresent)
 
   // The values of a part as written, each the text its decoded match's offsets map to, where the
-  // fixed text around them is spelled as the read takes it. An empty list the URL leaves out
-  // writes nothing, and one it gives starts with a slash.
+  // fixed text around them is spelled as the read takes it. A list starts with a slash.
   const readWrittenPart = ({
     match,
     part,
@@ -192,21 +190,14 @@ export const createRawReads = (context: RawContext): RawReads => {
 
     for (const [group, [decodedStart, decodedEnd]] of ranges) {
       const { name } = getCaptured(group)
-      let placeholder = rest.shift()
-
-      while (placeholder !== undefined && toBareName(placeholder) !== name) {
-        if (!isEmptyList(placeholder)) {
-          return
-        }
-
-        fixed += rest.shift() ?? ''
-        placeholder = rest.shift()
-      }
-
+      // The pieces hold no list that may be empty, as the base and the open tail are read apart,
+      // so each placeholder in turn is the value of the next range.
+      const placeholder = rest.shift()
       const isList = placeholder !== undefined && isMultiSegment(placeholder)
       const from = toOffset(decodedStart)
       const to = endNames.includes(name) ? end : toOffset(decodedEnd)
 
+      // Each offset is one the decoded match found, so it maps. The check narrows the type.
       if (from === undefined || to === undefined) {
         return
       }
@@ -226,16 +217,6 @@ export const createRawReads = (context: RawContext): RawReads => {
       setKey(written.ranges, group, [from, to])
       cursor = to
       fixed = rest.shift() ?? ''
-    }
-
-    for (const [index, piece] of rest.entries()) {
-      if (index % 2 === 0 && !isEmptyList(piece)) {
-        return
-      }
-
-      if (index % 2 === 1) {
-        fixed += piece
-      }
     }
 
     if (pieces !== undefined && !isSpelledAs(text.slice(cursor, end), fixed, spelling)) {
@@ -293,6 +274,7 @@ export const createRawReads = (context: RawContext): RawReads => {
     const { hostname, path: writtenPath } = tableUrl
     const hostMatch = matches.hostPath
 
+    // A read always matches its host and path. The check narrows the type.
     if (!hostMatch) {
       return
     }
@@ -431,6 +413,7 @@ export const createRawReads = (context: RawContext): RawReads => {
 
       const decodedMatch = matches.params?.[param.name]
       const pieces = queryPieces[param.name]
+      // The decoded read took this pair, so it has a value and a match. The check narrows the type.
       const queryMatch =
         rawValue === undefined || !decodedMatch
           ? undefined
@@ -463,7 +446,8 @@ export const createRawReads = (context: RawContext): RawReads => {
     for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
       const index = flagIndexes[flagIndex]
       const decodedMatch = matches.flags?.[flagIndex]
-      // The name is compared whole below, so its fixed text needs no comparison of its own.
+      // The name is compared whole below, so its fixed text needs no comparison of its own. The
+      // decoded read claimed a pair and a match for each flag, so the check narrows the type.
       const flagMatch =
         index === -1 || !decodedMatch
           ? undefined
