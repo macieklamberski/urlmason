@@ -303,7 +303,7 @@ A pattern also decides where values that share a part of the URL split, as `{nam
 
 ### Hosts
 
-`hosts.exact` lists the hosts a host of one placeholder stands for. `hosts.tenant` lists the domains that tenants live under, which the last label of a host of several stands for. `hosts.subdomain` lists domains that a host of one placeholder stands for together with every host under them, so `example.com` covers `player.eu.example.com` too. An entry is a string, a pattern anchored at both ends, or a function that takes a host.
+`hosts.exact` lists the hosts a host of one placeholder stands for. `hosts.tenant` lists the domains that tenants live under, which the last label of a host of several stands for. `hosts.subdomain` lists domains that a host of one placeholder stands for together with every host under them, so `example.com` covers `player.eu.example.com` too. An entry is a string, a pattern, which takes the whole host with or without its anchors, or a function that takes a host.
 
 <details>
 <summary><code>www</code> and hosts outside ASCII</summary>
