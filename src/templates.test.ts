@@ -34,6 +34,7 @@ type BuildCase = {
 const exampleHostRegex = /^example\.com$/
 const wordRegex = /^[\w-]+$/
 const slashedWordRegex = /^[a-z/]+$/
+const newsPathRegex = /^news\/.+$/
 
 const timeRun = (run: () => unknown): number => {
   const startedAt = performance.now()
@@ -794,6 +795,73 @@ describe('defineTable', () => {
 
       expect(table.buildUrl('search', value)).toBe(expected)
     })
+
+    it('should build nothing for a host value that holds an at sign', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://{site}.example.com/feed' }])
+      const value = { site: 'news@café' }
+
+      expect(table.buildUrl('feed', value)).toBeUndefined()
+    })
+
+    it('should build no row of the key for a reserved value that moves the path into a query', () => {
+      const table = defineTable([
+        {
+          key: 'feed',
+          main: 'https://example.com/{+section}/{+page}',
+          checks: { page: wordRegex },
+        },
+        { key: 'feed', main: 'https://example.org/feed' },
+      ])
+      const value = {
+        section: 'news/local?sort=new',
+        page: 'top',
+      }
+
+      expect(table.buildUrl('feed', value)).toBeUndefined()
+    })
+
+    it('should build no row of the key for a reserved value that holds a dot segment', () => {
+      const table = defineTable([
+        { key: 'feed', main: 'https://example.com/go/{+path}', checks: { path: newsPathRegex } },
+        { key: 'feed', main: 'https://example.org/feed' },
+      ])
+      const value = { path: 'news/../local' }
+
+      expect(table.buildUrl('feed', value)).toBeUndefined()
+    })
+
+    it('should build no row of the key for a scheme value that holds a URL', () => {
+      const table = defineTable([
+        { key: 'feed', main: '{scheme}://example.com/{+path}', checks: { path: wordRegex } },
+        { key: 'feed', main: 'https://example.org/feed' },
+      ])
+      const value = {
+        scheme: 'https://example.com/news?',
+        path: 'feed',
+      }
+
+      expect(table.buildUrl('feed', value)).toBeUndefined()
+    })
+
+    it('should build no row of the key for a passed name the template takes', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'feed',
+            main: 'https://example.com/feed?id={id}{&query*}',
+            checks: { id: (_id, values) => values.query !== undefined },
+          },
+          { key: 'feed', main: 'https://example.org/feed' },
+        ],
+        { lenient: { valueCase: ['id'] } },
+      )
+      const value = {
+        id: 'news',
+        query: { id: 'NEWS' },
+      }
+
+      expect(table.buildUrl('feed', value)).toBeUndefined()
+    })
   })
 
   describe('readUrl', () => {
@@ -1120,6 +1188,13 @@ describe('defineTable', () => {
       const limit = 1000
 
       expect(timeRun(() => fiveValueSegments.readUrl(value))).toBeLessThan(limit)
+    })
+
+    it('should read nothing from a run of slashes in a fragment', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://example.com/page#t/{time}' }])
+      const value = 'https://example.com/page#t//30'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     describe('typed values', () => {
