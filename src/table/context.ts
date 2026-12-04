@@ -113,6 +113,8 @@ export type RowTemplate = Pick<
     isHttpsWritten: boolean
     // The checks that refuse the values, the table's before the row's, or none where they pass.
     toRefusal: (params: Record<string, UrlValue>) => BuiltUrl['refusal']
+    // The names whose values a check refuses, the table's or the row's.
+    toRefusedNames: (params: Record<string, UrlValue>) => Array<string>
     // The path without its trailing slash and the own parameter names, with every value left out,
     // and whether the path has an open tail. Two templates of one shape differ only in their values
     // and host, as two rows for two values of `format`.

@@ -1,6 +1,6 @@
 import { isAnyOf, omit, parseUrl, startsWithAnyOf } from 'trousse'
 import type { UrlRow, UrlValue } from '../types.js'
-import { toPipeText } from '../utils/checks.js'
+import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
 import {
   cutHref,
@@ -59,8 +59,9 @@ export const createMains = <Row extends UrlRow>(
     const writtenRest = readWrittenRest(tableUrl)
     const { restName } = template
     const hasReserved = restName !== undefined
-    const isRestPiped = hasReserved && template.pipeNames.includes(restName)
-    const reservedRest = isRestPiped ? toPipeText(writtenRest) : writtenRest
+    const reservedRest = hasReserved
+      ? toPipedText(template.pipeNames, restName, writtenRest)
+      : writtenRest
     const pairs = hasReserved ? [] : rawRead.pairs.filter((pair) => pair.text)
     // A fragment no template of the row writes stays, a bare `#` included, but under
     // `isFragmentKept: false`.
@@ -101,12 +102,10 @@ export const createMains = <Row extends UrlRow>(
       const stayingPairs = main.orderPairs(mainPairs, rawRead.values)
       // A query that needs no change stays as written, an empty one, an empty pair and a bare `#`
       // included.
-      const rest =
-        writeQuery(stayingPairs) === writeQuery(pairs)
-          ? `${writeQuery(rawRead.pairs)}${rawRead.hash ?? otherHash}`
-          : `${writeQuery(stayingPairs)}${rawRead.hash ?? otherHash}`
+      const stayingQuery = writeQuery(stayingPairs)
+      const query = stayingQuery === writeQuery(pairs) ? writeQuery(rawRead.pairs) : stayingQuery
 
-      return `${origin ?? url.origin}${rawRead.pathname}${rest}`
+      return `${origin ?? url.origin}${rawRead.pathname}${query}${rawRead.hash ?? otherHash}`
     }
 
     // A value the alias reads under an optional name is written where the main URL writes it.

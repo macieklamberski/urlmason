@@ -24,6 +24,11 @@ export const toPipeText = (text: string): string => {
   return text.replace(escapedPipeRegex, '|')
 }
 
+// A reserved value as text, with `%7C` as `|` where the pipe escape mark covers its name.
+export const toPipedText = (pipeNames: Array<string>, name: string, text: string): string => {
+  return pipeNames.includes(name) ? toPipeText(text) : text
+}
+
 // A value with its ASCII letters in lowercase, as a rewrite lowercases a URL whose other letters
 // are percent escapes.
 const toAsciiLowerCase = (value: UrlValue): UrlValue => {
