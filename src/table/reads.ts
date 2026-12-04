@@ -234,8 +234,8 @@ export const createReads = <Row extends UrlRow>(
     { template, matches, params, lowercaseNames, tableUrl }: FoundTemplate,
     isTailTaken = false,
   ): RawRead | undefined => {
-    // An entity left after `&amp;` is read as `&`, as in `&amp;amp;`, or a pair that starts with
-    // `amp;`, is written back as `&amp;`, which the mark reads as another query.
+    // A first pair that starts with `amp;` keeps it, since no pair sits in front of it, and is
+    // written back behind `&` as `&amp;`, which the mark reads as another query.
     const hasEntityLeft =
       hasAmpersandMark &&
       readQuery(tableUrl).pairs.some((pair) => pair.text.startsWith(entityPrefix))
@@ -273,7 +273,7 @@ export const createReads = <Row extends UrlRow>(
   ): TakenTemplate | undefined => {
     // Without the `www` mark a host reads only as a row writes it.
     if (!hasHostWwwMark(context.options)) {
-      if (!context.asGivenRegex.test(tableUrl.hostPath)) {
+      if (!context.getAsGivenRegex().test(tableUrl.hostPath)) {
         return
       }
 
@@ -282,7 +282,7 @@ export const createReads = <Row extends UrlRow>(
 
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
-      context.options.isWwwTenant && context.asGivenRegex.test(tableUrl.hostPath)
+      context.options.isWwwTenant && context.getAsGivenRegex().test(tableUrl.hostPath)
         ? findTemplate(tableUrl, false, origin, isPassedOn)
         : undefined
 
@@ -290,7 +290,7 @@ export const createReads = <Row extends UrlRow>(
       return asGiven
     }
 
-    if (context.optionalWwwRegex.test(tableUrl.hostPath)) {
+    if (context.getOptionalWwwRegex().test(tableUrl.hostPath)) {
       return findTemplate(tableUrl, true, origin, isPassedOn)
     }
   }
@@ -299,7 +299,9 @@ export const createReads = <Row extends UrlRow>(
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const givenUrl = readTableUrl(url)
 
-    if (!givenUrl || !canTakeRewrittenHost(givenUrl.hostname)) {
+    // A stand-in read, the only one with an origin, is on a host every row takes, so it skips the
+    // host gate.
+    if (!givenUrl || (!origin && !canTakeRewrittenHost(givenUrl.hostname))) {
       return
     }
 

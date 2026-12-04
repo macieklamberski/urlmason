@@ -20,6 +20,7 @@ export const flags: Array<keyof Configuration> = [
   ...lenientMarks,
   'isFallThrough',
   'isQueryKept',
+  'isFragmentKept',
   'isWwwTenant',
 ]
 

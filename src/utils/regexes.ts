@@ -89,8 +89,8 @@ const toFoldedCharacter = (character: string): string => {
   return upper.length !== 1 || isAsciiMade ? character : upper
 }
 
-// The characters of the first plane by what the `i` flag folds them to, as `µ`, `μ` and `Μ` for
-// `Μ`, built on first use.
+// The characters of the first plane that the `i` flag folds to another one, by what it folds them
+// to, as `µ` and `μ` for `Μ`, built on first use. A character it folds to itself is left out.
 let foldedCharacters: Map<string, Array<string>> | undefined
 
 const getFoldedCharacters = (): Map<string, Array<string>> => {
@@ -101,10 +101,17 @@ const getFoldedCharacters = (): Map<string, Array<string>> => {
       const character = String.fromCharCode(code)
       const folded = toFoldedCharacter(character)
 
-      const characters = foldedCharacters.get(folded) ?? []
+      if (folded === character) {
+        continue
+      }
 
-      characters.push(character)
-      foldedCharacters.set(folded, characters)
+      const characters = foldedCharacters.get(folded)
+
+      if (characters) {
+        characters.push(character)
+      } else {
+        foldedCharacters.set(folded, [character])
+      }
     }
   }
 
@@ -114,9 +121,15 @@ const getFoldedCharacters = (): Map<string, Array<string>> => {
 // A character as a pattern that takes every character the `i` flag folds alike, the character
 // itself first. One the flag folds with no other, as `ß`, stays as written.
 const toCaseFreeCharacterSource = (character: string): string => {
-  const others = (getFoldedCharacters().get(toFoldedCharacter(character)) ?? []).filter((other) => {
-    return other !== character
-  })
+  const folded = toFoldedCharacter(character)
+  const group = [...(getFoldedCharacters().get(folded) ?? [])]
+
+  if (toFoldedCharacter(folded) === folded) {
+    group.push(folded)
+    group.sort((left, right) => left.charCodeAt(0) - right.charCodeAt(0))
+  }
+
+  const others = group.filter((other) => other !== character)
 
   if (others.length === 0) {
     return escapeRegex(character)

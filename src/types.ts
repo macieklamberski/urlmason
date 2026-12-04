@@ -104,6 +104,9 @@ export type UrlTableOptions = {
   // A row that writes `{?a,b}` keeps only those names, and one with a passed query every pair.
   // With `false`, a row without either keeps none.
   isQueryKept?: boolean | undefined
+  // Whether a rewrite to the main URL keeps a fragment no template of its row writes. A row that
+  // writes `{#section}` or a fixed `#!/` keeps writing it.
+  isFragmentKept?: boolean | undefined
   // The marks of every row.
   lenient?: UrlLenient | undefined
   // Whether a row that refuses a URL, by a check or by a parameter that tells rows apart, passes

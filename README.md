@@ -465,6 +465,8 @@ const table = defineTable(rows, {
   },
   // A rewrite keeps no query parameter the row does not name.
   isQueryKept: false,
+  // A rewrite keeps no fragment the row does not write.
+  isFragmentKept: false,
   // A row that refuses a URL passes it to the next row, read in the order written.
   isFallThrough: true,
 })
@@ -474,6 +476,8 @@ const table = defineTable(rows, {
 <summary><a id="query-parameters-and-fall-through"></a>Query parameters and fall-through</summary>
 
 `isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair.
+
+`isFragmentKept` is `true` when left out, so a rewrite keeps a fragment its row does not write. With `false`, `https://example.com/embed/a1b2c3#t=24` under `https://example.com/embed/{id}` gives `https://example.com/embed/a1b2c3`, while a row that writes `{#section}` or a fixed `#!/` keeps writing it. A URL whose fragment the main URL drops is still an exact match, as one whose query parameters it drops is.
 
 `isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A value of such a parameter that no row lists reads nothing, so beside `/feed?alt=rss` and `/{page}`, `/feed?alt=atom` is no page named `feed`. A table with `isFallThrough` reads its rows in the order written. Without it, a URL a check refuses goes on only to rows of the same shape and to the other templates of its row that name every value the check refused, which the check sees again. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
 
@@ -485,7 +489,7 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 - `textCase` reads the text of the templates outside placeholders, the path, query names, fixed values and the fragment, in any letter case as the template's, so `getMainUrl` respells `/Rss.aspx` as `/rss.aspx`, `format=RSS` as `format=rss` and `#!/Feed` as `#!/feed`. Without it, `/Rss.aspx` reads only where a template or an alias writes `/Rss.aspx`, since a server can treat path letters as case-sensitive, and `format=RSS` beside an alias of a row that writes `format=rss` reads nothing either. Its earlier name, `fixedCase`, still works.
 - `valueCase` lists the values read with the letters A to Z in either case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`, while a letter outside them keeps its case, as `cafÉ` for `/CAF%C3%89`, with an escaped letter or digit written as itself, as `abdc` for `AB%44C`. A value whose check refuses it in lowercase stays as written, as `en-US` under `/^[a-z]{2}-[A-Z]{2}$/`. A `{+x}` or `{#x}` value reads as written, so naming one throws.
 - `semicolonSeparator` reads `;` between query pairs as `&`.
-- `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it.
+- `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it, and so a URL escaped twice or more, as `&amp;amp;` and `&amp;amp;amp;`. Only lowercase `amp;` reads, and only behind another pair, so a first pair that opens with `amp;`, as `?amp;b=2`, keeps it and the URL gets no main URL.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, so a [strict main URL](#reserved-values-and-lists-in-front-of-them) that writes `|` as `%7C` reads back.
 - `hostWww` reads a host the row writes or `hosts` lists with or without `www` in front, apex or subdomain, so `www.blog.example.com` reads on `blog.example.com` and `example.com` on `www.example.com`. Without it, a host reads only as the row writes it, so leave it off for a platform whose `www` host is another site or none. A `www` host read only through it is read as the host without `www`, so a `{host}` value, its check and the main URL hold `example.com` for `www.example.com`. A host the row writes or `hosts` lists with `www`, or one under a `subdomain` entry, keeps it.
 - `tenantWww` reads `www` in front of a tenant label as that tenant, so `www.alice.example.com` reads as the tenant `alice` and the main URL drops `www`. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant.

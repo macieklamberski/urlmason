@@ -62,6 +62,9 @@ export const createMains = <Row extends UrlRow>(
     const isRestPiped = hasReserved && template.pipeNames.includes(restName)
     const reservedRest = isRestPiped ? toPipeText(writtenRest) : writtenRest
     const pairs = hasReserved ? [] : rawRead.pairs.filter((pair) => pair.text)
+    // A fragment no template of the row writes stays, a bare `#` included, but under
+    // `isFragmentKept: false`.
+    const otherHash = context.options.isFragmentKept === false ? '' : readQuery(tableUrl).hash
     // A parameter the main URL does not name stays, only when its `{?a,b}` names it where it has
     // one, and never under `isQueryKept: false`.
     const isKept = (pair: QueryPair): boolean => {
@@ -100,8 +103,8 @@ export const createMains = <Row extends UrlRow>(
       // included.
       const rest =
         writeQuery(stayingPairs) === writeQuery(pairs)
-          ? `${writeQuery(rawRead.pairs)}${rawRead.hash ?? readQuery(tableUrl).hash}`
-          : `${writeQuery(stayingPairs)}${rawRead.hash ?? readQuery(tableUrl).hash}`
+          ? `${writeQuery(rawRead.pairs)}${rawRead.hash ?? otherHash}`
+          : `${writeQuery(stayingPairs)}${rawRead.hash ?? otherHash}`
 
       return `${origin ?? url.origin}${rawRead.pathname}${rest}`
     }
@@ -174,9 +177,8 @@ export const createMains = <Row extends UrlRow>(
         : `${mainUrl}${reservedRest}`
     }
 
-    // A fragment the alias writes is its own, and no part of a main URL that writes none. A bare
-    // `#` stays.
-    const givenHash = template.hasFragment ? '' : readQuery(tableUrl).hash
+    // A fragment the alias writes is its own, and no part of a main URL that writes none.
+    const givenHash = template.hasFragment ? '' : otherHash
 
     // The fragment stays as given, as on a URL already on its main host.
     return `${mainUrl}${rawUrl.hash ?? givenHash}`

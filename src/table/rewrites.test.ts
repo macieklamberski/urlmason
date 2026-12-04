@@ -16,8 +16,8 @@ const createContext = (lenient: UrlLenient): RewriteContext => {
   return {
     options: { lenient, hosts: { tenant: ['example.org'] } },
     lenient,
-    asGivenRegex,
-    optionalWwwRegex,
+    getAsGivenRegex: () => asGivenRegex,
+    getOptionalWwwRegex: () => optionalWwwRegex,
     claimed: [{ takesHost: (host) => host === 'example.com', isNamedHost: true }],
     canTakeHost: (hostname) => hostname.endsWith('example.com'),
   }
@@ -84,6 +84,15 @@ describe('ampersandEntity', () => {
 
   it('should read `&amp;` between pairs as `&`', () => {
     const value = toUrl('https://example.com/feed?id=1&amp;page=2')
+    const expected = ['id=1', 'page=2']
+
+    const rewritten = ampersandEntity.run(value, context)
+
+    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+  })
+
+  it('should read a run of `amp;` after `&` as one `&`', () => {
+    const value = toUrl('https://example.com/feed?id=1&amp;amp;page=2')
     const expected = ['id=1', 'page=2']
 
     const rewritten = ampersandEntity.run(value, context)

@@ -6388,14 +6388,64 @@ describe('defineTable', () => {
       expect(ampersandItems.readUrl(value)).toBeUndefined()
     })
 
-    it('should return no main URL for a doubled &amp;', () => {
+    it('should read a doubly escaped &amp;amp; as &', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;b=2'
+      const expected: ReadValues<typeof ampersandPairs> = {
+        a: '1',
+        b: '2',
+      }
+      const match = ampersandPairs.readUrl(value)
 
-      expect(ampersandPairs.getMainUrl(value)).toBeUndefined()
+      expect(match?.values).toEqual(expected)
     })
 
-    it('should return no main URL for a doubled &amp; before another pair', () => {
+    it('should read a triply escaped &amp;amp;amp; as &', () => {
+      const value = 'https://example.com/feed?a=1&amp;amp;amp;b=2'
+      const expected: ReadValues<typeof ampersandPairs> = {
+        a: '1',
+        b: '2',
+      }
+      const match = ampersandPairs.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a doubly escaped &amp;amp; as lenient', () => {
+      const value = 'https://example.com/feed?a=1&amp;amp;b=2'
+      const match = ampersandPairs.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should write a doubly escaped &amp;amp; as &', () => {
+      const value = 'https://example.com/feed?a=1&amp;amp;b=2'
+      const expected = 'https://example.com/feed?a=1&b=2'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a triply escaped &amp;amp;amp; as &', () => {
+      const value = 'https://example.com/feed?a=1&amp;amp;amp;b=2'
+      const expected = 'https://example.com/feed?a=1&b=2'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a doubly escaped &amp;amp; before another pair as &', () => {
       const value = 'https://example.com/feed?zz=1&amp;amp;b=2&a=1'
+      const expected = 'https://example.com/feed?a=1&b=2&zz=1'
+
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return undefined for &amp;amp; on a row without the mark', () => {
+      const value = 'https://example.com/Feed.ashx?M=LD&amp;amp;ID=7&amp;amp;GUID=a1b2'
+
+      expect(unmarkedAmpersands.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return no main URL for a first pair that starts with a run of amp;', () => {
+      const value = 'https://example.com/feed?amp;amp;b=2&a=1'
 
       expect(ampersandPairs.getMainUrl(value)).toBeUndefined()
     })
@@ -7455,6 +7505,92 @@ describe('defineTable', () => {
       const value = 'https://example.com/feed?sort=a+b&&page=2'
 
       expect(table.getMainUrl(value)).toBe(value)
+    })
+  })
+
+  describe('with kept fragments', () => {
+    it('should drop a fragment no template writes from a main URL', () => {
+      const table = defineTable(
+        [{ key: 'video', main: 'https://example.com/embed/{id}{?start}' }],
+        { isFragmentKept: false },
+      )
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should drop a fragment no template writes on a rewrite from an alias', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'video',
+            main: 'https://example.com/embed/{id}',
+            aliases: ['https://example.com/watch/{id}'],
+          },
+        ],
+        { isFragmentKept: false },
+      )
+      const value = 'https://example.com/watch/a1b2c3#t=24'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should drop a bare hash from a main URL', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/embed/a1b2c3#'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a fragment no template writes by default', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }])
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should keep a fragment the row writes from a value', () => {
+      const table = defineTable(
+        [{ key: 'page', main: 'https://example.com/docs/{page}{#section}' }],
+        { isFragmentKept: false },
+      )
+      const value = 'https://example.com/docs/install#requirements'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should keep a fixed fragment the row writes', () => {
+      const table = defineTable([{ key: 'user', main: 'https://example.com/#!/{user}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/#!/alice'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should drop a fragment no template writes under strict encoding', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should read a URL whose fragment the main URL drops as an exact match', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
     })
   })
 

@@ -6,7 +6,7 @@ import { readQuery, type TableUrl } from '../utils/urls.js'
 import type { RowTemplate, TableContext } from './context.js'
 import type { Gate } from './steps.js'
 
-type SelectorTemplate = Pick<RowTemplate, 'fixedQuery' | 'asGivenRegex' | 'optionalWwwRegex'>
+type SelectorTemplate = Pick<RowTemplate, 'fixedQuery' | 'asGivenRegex' | 'getOptionalWwwRegex'>
 
 export type GateContext = Pick<TableContext<UrlRow>, 'lenient'> & {
   rows: Array<Pick<UrlRow, 'key'>>
@@ -89,7 +89,7 @@ const getPathSelectorNames = (
 ): Array<string> => {
   return context.fixedQueryTemplates
     .filter((candidate) => {
-      const regex = read.isWwwOptional ? candidate.optionalWwwRegex : candidate.asGivenRegex
+      const regex = read.isWwwOptional ? candidate.getOptionalWwwRegex() : candidate.asGivenRegex
 
       return regex.test(read.tableUrl.hostPath)
     })
