@@ -11013,6 +11013,22 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should return undefined for a value the check refuses beside a template of the same row that does not name it', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'events',
+            main: '{scheme}://{host}/events.atom',
+            aliases: ['{scheme}://{host}/events.atom?locale={locale}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, checks: { locale: regionLocaleRegex } },
+      )
+      const value = 'https://example.com/events.atom?locale=1'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should return undefined for a value the check refuses beside a later row of another key and shape', () => {
       const table = defineTable(
         [
