@@ -4207,6 +4207,30 @@ describe('defineTable', () => {
       lenient: { valueCase: ['base', 'user'] },
     })
 
+    const localeUsers = defineTable(
+      [{ key: 'user', main: 'https://example.com/{locale}/{user}' }],
+      { checks: { locale: regionLocaleRegex }, lenient: { valueCase: ['locale', 'user'] } },
+    )
+
+    const countryUsers = defineTable(
+      [
+        {
+          key: 'user',
+          main: 'https://example.com/{country}/{code}/{user}',
+          checks: { country: (_country, values) => values.code === 'GB' },
+        },
+      ],
+      { lenient: { valueCase: ['code', 'user'] } },
+    )
+
+    const regionUsers = defineTable(
+      [{ key: 'user', main: 'https://example.com/{locale}/{code}/{user}' }],
+      {
+        checks: { locale: regionLocaleRegex, code: uppercaseCodeRegex },
+        lenient: { valueCase: ['locale', 'code', 'user'] },
+      },
+    )
+
     const toKeyedTable = <Key extends string, Row>(
       table: UrlTable<Key, Row>,
       key: Key,
@@ -4591,6 +4615,65 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should lowercase a marked value where the check of another marked value refuses its lowercase', () => {
+      const value = 'https://example.com/en-US/Alice'
+      const expected: ReadValues<typeof localeUsers> = { locale: 'en-US', user: 'alice' }
+      const match = localeUsers.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a marked value lowercased beside one its check keeps as written as lenient', () => {
+      const value = 'https://example.com/en-US/Alice'
+      const expected: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
+        isExactMatch: false,
+        isLenientMatch: true,
+      }
+
+      expect(localeUsers.readUrl(value)).toMatchObject(expected)
+    })
+
+    it('should write the main URL with only the value a check refuses in lowercase as written', () => {
+      const value = 'https://example.com/en-US/Alice'
+      const expected = 'https://example.com/en-US/alice'
+
+      expect(localeUsers.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build only the value a check refuses in lowercase as written', () => {
+      const value = {
+        locale: 'en-US',
+        user: 'Alice',
+      }
+      const expected = 'https://example.com/en-US/alice'
+
+      expect(localeUsers.buildUrl('user', value)).toBe(expected)
+    })
+
+    it('should lowercase a marked value where a row check of another value refuses only another marked value in lowercase', () => {
+      const value = 'https://example.com/uk/GB/Alice'
+      const expected: ReadValues<typeof countryUsers> = {
+        country: 'uk',
+        code: 'GB',
+        user: 'alice',
+      }
+      const match = countryUsers.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep two marked values their checks refuse in lowercase as written beside one lowercased', () => {
+      const value = 'https://example.com/en-US/GB/Alice'
+      const expected: ReadValues<typeof regionUsers> = {
+        locale: 'en-US',
+        code: 'GB',
+        user: 'alice',
+      }
+      const match = regionUsers.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should run a check that reads the tail on the value in lowercase', () => {
       const value = 'https://example.com/Alice/feed'
       const expected: ReadValues<typeof tailChecked> = { user: 'alice' }
@@ -4794,7 +4877,7 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should keep every value as given where a check refuses one of them in lowercase', () => {
+    it('should keep only the value a check refuses in lowercase as given', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/{lang}/{topic}' }], {
         checks: { lang: uppercaseCodeRegex },
         lenient: { valueCase: ['lang', 'topic'] },
@@ -4803,7 +4886,7 @@ describe('defineTable', () => {
         lang: 'EN',
         topic: 'News',
       }
-      const expected = 'https://example.com/EN/News'
+      const expected = 'https://example.com/EN/news'
 
       expect(table.buildUrl('feed', value)).toBe(expected)
     })

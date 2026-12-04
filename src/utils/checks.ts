@@ -38,36 +38,62 @@ const toAsciiLowerCase = (value: UrlValue): UrlValue => {
   return Array.isArray(value) ? value.map(toAsciiLowerCaseText) : toAsciiLowerCaseText(value)
 }
 
-// The values with every one the value case mark covers in lowercase, as its main URL holds them.
-// Where a table check or any row check refuses that set, as `en-US` in lowercase, every value stays
-// as written.
+export type LowercaseRead = {
+  values: Record<string, UrlValue>
+  names: Array<string>
+}
+
+// The values with each one the value case mark covers in lowercase, as its main URL holds them,
+// and the names of those it lowercased. A value whose check refuses it in lowercase, as `en-US`,
+// stays as written while the others are lowercased. Where every value passes in lowercase alone
+// but the checks refuse them together, every value stays as written, as no one of them is the
+// value refused.
 export const lowercaseMarked = (
   params: Record<string, UrlValue>,
   caseNames: Array<string> | undefined,
   checks: Record<string, CheckFunction>,
   rowChecks: Record<string, RowCheckFunction>,
-): Record<string, UrlValue> => {
+): LowercaseRead => {
   const markedNames = (caseNames ?? []).filter((name) => params[name] !== undefined)
+  const toLowercaseValues = (names: Array<string>): Record<string, UrlValue> => {
+    const values = { ...params }
+
+    for (const name of names) {
+      setKey(values, name, toAsciiLowerCase(params[name]))
+    }
+
+    return values
+  }
+  // A row check of another value can read a marked one, as `topic` reading `group`.
+  const isTaken = (names: Array<string>, values: Record<string, UrlValue>): boolean => {
+    const checkParams = toCheckParams(values)
+
+    return (
+      names.every((name) => checks[name]?.(checkParams[name]) !== false) &&
+      Object.entries(checkParams).every(([checkName, text]) => {
+        return rowChecks[checkName]?.(text, checkParams) !== false
+      })
+    )
+  }
 
   if (markedNames.length === 0) {
-    return params
+    return { values: params, names: [] }
   }
 
-  const values = { ...params }
+  const values = toLowercaseValues(markedNames)
 
-  for (const name of markedNames) {
-    setKey(values, name, toAsciiLowerCase(params[name]))
+  if (isTaken(markedNames, values)) {
+    return { values, names: markedNames }
   }
 
-  const checkParams = toCheckParams(values)
-  // A row check of another value can read a marked one, as `topic` reading `group`.
-  const isRefused =
-    markedNames.some((name) => checks[name]?.(checkParams[name]) === false) ||
-    Object.entries(checkParams).some(([checkName, text]) => {
-      return rowChecks[checkName]?.(text, checkParams) === false
-    })
+  const names = markedNames.filter((name) => isTaken([name], toLowercaseValues([name])))
+  const namedValues = toLowercaseValues(names)
 
-  return isRefused ? params : values
+  if (names.length === 0 || !isTaken(names, namedValues)) {
+    return { values: params, names: [] }
+  }
+
+  return { values: namedValues, names }
 }
 
 // Every check as a function. A host is read with its port, which names no other host, so the check
