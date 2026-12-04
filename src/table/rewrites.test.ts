@@ -100,6 +100,39 @@ describe('ampersandEntity', () => {
     expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
   })
 
+  it('should read `&#038;` between pairs as `&`', () => {
+    const value = toUrl('https://example.com/feed?theme=dark&#038;v=2')
+    const expected = ['theme=dark', 'v=2']
+
+    const rewritten = ampersandEntity.run(value, context)
+
+    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+  })
+
+  it('should read the fragment behind the last `&#038;`', () => {
+    const value = toUrl('https://example.com/feed?a=1&#038;b=2#t=1')
+    const expected = '#t=1'
+
+    const rewritten = ampersandEntity.run(value, context)
+
+    expect(readQuery(rewritten).hash).toBe(expected)
+  })
+
+  it('should read `&%23038;` between pairs as `&`', () => {
+    const value = toUrl('https://example.com/feed?s=usareninf&%23038;h=300')
+    const expected = ['s=usareninf', 'h=300']
+
+    const rewritten = ampersandEntity.run(value, context)
+
+    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+  })
+
+  it('should return the URL given for `&#123;`', () => {
+    const value = toUrl('https://example.com/feed?a=1&#123;')
+
+    expect(ampersandEntity.run(value, context)).toBe(value)
+  })
+
   it('should return the URL given for a query without `&amp;`', () => {
     const value = toUrl('https://example.com/feed?id=1&page=2')
 

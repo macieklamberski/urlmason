@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
+import { readAmpersandEntities } from '../utils/queries.js'
 import { fixedHosts, lenientMarks, pipeEscapeRegex, queryMarks, runOptions } from './constants.js'
 import {
   configuration,
@@ -41,9 +42,10 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
         fc.pre(markedCase !== undefined)
 
         // A mark that reads text as other text changes a value holding it: README, "`pipeEscape`
-        // reads `%7C` and `%7c` as `|`" and "`semicolonSeparator` reads `;` … as `&`".
+        // reads `%7C` and `%7c` as `|`", "`semicolonSeparator` reads `;` … as `&`" and
+        // "`ampersandEntity` reads `&amp;` … as `&`".
         fc.pre(!(mark === 'semicolonSeparator' && urlCase.url.includes(';')))
-        fc.pre(!(mark === 'ampersandEntity' && urlCase.url.includes('&amp;')))
+        fc.pre(!(mark === 'ampersandEntity' && readAmpersandEntities(urlCase.url) !== urlCase.url))
         fc.pre(!(mark === 'pipeEscape' && pipeEscapeRegex.test(urlCase.url)))
 
         const markedMatch = markedCase.table.readUrl(urlCase.url)

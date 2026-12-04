@@ -26,12 +26,15 @@ export type UrlQuery = {
   hash: string
 }
 
-// `&amp;` between two pairs leaves the second one behind `&` with this in front.
-export const entityPrefix = 'amp;'
+// What follows `&` where HTML spells it as a character reference: `amp;`, `#38;` and `#x26;` with
+// any zeros, `#38;` with its `#` percent-encoded, and a run of them in any order, as a URL
+// HTML-escaped more than once spells `&` as `&amp;amp;` or `&amp;#038;`.
+const entityRunSource = '(?:amp;|#0*38;|#[xX]0*26;|%230*38;)+'
 
 const leadingQuestionMarkRegex = /^\?/
-// A URL HTML-escaped more than once spells `&` as `&amp;amp;` and so on.
-const entityRunRegex = /^(?:amp;)+/
+const entityRunRegex = new RegExp(`^${entityRunSource}`)
+// The first `#` no entity holds starts the fragment, which is matched whole and kept as written.
+const ampersandEntityRegex = new RegExp(`&${entityRunSource}|#.*`, 'gs')
 const pairSeparatorRegex = /=(.*)/s
 // A scheme and host with no path, where a parser reads the path `/` before a query.
 const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
@@ -62,9 +65,9 @@ export const toPair = (text: string): QueryPair => {
   return { text, rawName, rawValue, name: decodeFormPart(rawName) }
 }
 
-// A pair written behind `&amp;`: it sits behind another pair and starts with `amp;`.
-export const isEntityPair = (pair: QueryPair, index: number): boolean => {
-  return index > 0 && pair.text.startsWith(entityPrefix)
+// Whether the text opens with what `&` reads as `&` under the ampersand mark, as `amp;b=2`.
+export const isEntityText = (text: string): boolean => {
+  return entityRunRegex.test(text)
 }
 
 // The name of each pair with no value, which a flag can take, and undefined for a pair with one.
@@ -72,16 +75,10 @@ export const toFlagNames = (pairs: Array<QueryPair>): Array<string | undefined> 
   return pairs.map((pair) => (pair.rawValue ? undefined : pair.name))
 }
 
-// `&amp;` between two pairs read as `&`, as is `&amp;amp;` and every longer run: the pair behind it
-// loses its leading run of `amp;`.
-export const readAmpersandEntities = (pairs: Array<QueryPair>): Array<QueryPair> => {
-  return pairs.map((pair, index) => {
-    if (!isEntityPair(pair, index)) {
-      return pair
-    }
-
-    return toPair(pair.text.replace(entityRunRegex, ''))
-  })
+// The query and fragment as written, with `&` and a run of entities behind it read as `&`. It reads
+// the text before the fragment is cut, since the `#` of `&#038;` would start one.
+export const readAmpersandEntities = (text: string): string => {
+  return text.replace(ampersandEntityRegex, (match) => (match.startsWith('#') ? match : '&'))
 }
 
 // `;` between two pairs read as `&`, as some servers split a query.
