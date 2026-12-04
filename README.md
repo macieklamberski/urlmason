@@ -479,7 +479,7 @@ const table = defineTable(rows, {
 
 `isFragmentKept` is `true` when left out, so a rewrite keeps a fragment its row does not write. With `false`, `https://example.com/embed/a1b2c3#t=24` under `https://example.com/embed/{id}` gives `https://example.com/embed/a1b2c3`, while a row that writes `{#section}` or a fixed `#!/` keeps writing it. A URL whose fragment the main URL drops is still an exact match, as one whose query parameters it drops is.
 
-`isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A value of such a parameter that no row lists reads nothing, so beside `/feed?alt=rss` and `/{page}`, `/feed?alt=atom` is no page named `feed`. A table with `isFallThrough` reads its rows in the order written. Without it, a URL a check refuses goes on only to rows of the same shape. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
+`isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A value of such a parameter that no row lists reads nothing, so beside `/feed?alt=rss` and `/{page}`, `/feed?alt=atom` is no page named `feed`. A table with `isFallThrough` reads its rows in the order written. Without it, a URL a check refuses goes on only to rows of the same shape and to the other templates of its row that name every value the check refused, which the check sees again. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
 
 </details>
 

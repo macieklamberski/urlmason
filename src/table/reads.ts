@@ -16,7 +16,7 @@ import {
   type TableUrl,
   toStandInUrl,
 } from '../utils/urls.js'
-import { isSameValue } from '../utils/values.js'
+import { isSameValue, toCheckParams } from '../utils/values.js'
 import type {
   FoundTemplate,
   OriginNames,
@@ -103,8 +103,10 @@ export const createReads = <Row extends UrlRow>(
   })
 
   // The first template that takes the URL decides. A value a check refuses passes the URL on only
-  // to a template of the same shape, as a row for another value of `format`, and a parameter that
-  // names a feed the template doesn't know to every later one. Under `isFallThrough` both do.
+  // to a template of the same shape, as a row for another value of `format`, and to a template of
+  // the same row that names every refused value, so its check runs on them again. A parameter that
+  // names a feed the template doesn't know passes it to every later one. Under `isFallThrough` both
+  // do.
   // A template the trailing slash mark lets read the URL decides unless a template of its shape
   // takes the URL with the slash as written, as `/p{id}/` does `/p1/` behind `/p{id}`.
   const findTemplate = (
@@ -116,9 +118,14 @@ export const createReads = <Row extends UrlRow>(
     let refused: TakenTemplate | undefined
     let slashRead: TakenTemplate | undefined
     let checkRefused: RowTemplate | undefined
+    let refusedNames: Array<string> = []
 
     for (const template of context.inReadOrder) {
-      if (checkRefused && checkRefused.shape !== template.shape) {
+      const isRechecked =
+        checkRefused?.rowIndex === template.rowIndex &&
+        refusedNames.every((name) => template.checkNames.includes(name))
+
+      if (checkRefused && checkRefused.shape !== template.shape && !isRechecked) {
         continue
       }
 
@@ -195,7 +202,16 @@ export const createReads = <Row extends UrlRow>(
       }
 
       if (verdict === 'checkRefused' && !isPassedOn && !checkRefused) {
+        const checkParams = toCheckParams(params)
+        const rowChecks = context.rowChecks[template.rowIndex]
+
         checkRefused = template
+        refusedNames = Object.keys(checkParams).filter((name) => {
+          return (
+            !(context.checks[name]?.(checkParams[name]) ?? true) ||
+            !(rowChecks[name]?.(checkParams[name], checkParams) ?? true)
+          )
+        })
       }
 
       if (!refused) {

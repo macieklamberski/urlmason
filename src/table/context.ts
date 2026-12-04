@@ -201,7 +201,8 @@ export type TakenTemplate = {
   // Whether a mark was needed for the URL to read: the other trailing slash, `;` or `&amp;`
   // read as `&`, `%7C` read as `|`, or copies of a case-marked name in two cases.
   isMarkNeeded: boolean
-  // The template whose check refused the URL, which passes it on only to its own shape.
+  // The template whose check refused the URL, which passes it on only to its own shape and to a
+  // template of its row that names every refused value.
   checkRefused?: RowTemplate
 }
 export type FoundTemplate = Required<Omit<TakenTemplate, 'checkRefused'>>

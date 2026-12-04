@@ -67,6 +67,7 @@ type HostReadCase = HostCase & {
 const groupThenAlternativeRegex = /^(?:a)\.example\.com$|^c\.example\.com$/
 const anchorInGroupRegex = /^(?:blog$|feeds)\.example\.com$/
 const pipeInClassRegex = /^[$|a]$|^b$/
+const videoIdRegex = /^[\w-]{11}$/
 
 const checkedFormats = defineTable(
   [{ key: 'feed', main: 'https://example.com/feed?format={format}' }],
@@ -11123,6 +11124,58 @@ describe('defineTable', () => {
       const match = nameTwins.readUrl(value)
 
       expect(match?.key).toBe(expected)
+    })
+
+    it('should pass a value the check refuses to an alias of the same row of another shape', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'video',
+            main: 'https://example.com/embed/{videoId}{?start}',
+            aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
+      )
+      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s'
+      const expected: ReadValues<typeof table> = {
+        scheme: 'https',
+        host: 'example.com',
+        videoId: 'dQw4w9WgXcQ',
+        settings: 't=6s',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a value the check refuses beside a template of the same row that does not name it', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'events',
+            main: '{scheme}://{host}/events.atom',
+            aliases: ['{scheme}://{host}/events.atom?locale={locale}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, checks: { locale: regionLocaleRegex } },
+      )
+      const value = 'https://example.com/events.atom?locale=1'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a value the check refuses beside a later row of another key and shape', () => {
+      const table = defineTable(
+        [
+          { key: 'video', main: 'https://example.com/embed/{videoId}{?start}' },
+          { key: 'settings', main: '{scheme}://{host}/embed/{videoId}&{settings}' },
+        ],
+        { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
+      )
+      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
   })
 
