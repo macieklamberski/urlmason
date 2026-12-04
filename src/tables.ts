@@ -723,7 +723,8 @@ const compileRowTemplate = ({
     const values = toJobValues(originNames, origin)
 
     if (origin.base) {
-      values.base = origin.base
+      // Every table reading the URL shares the origin, so a match keeps its own copy of the base.
+      values.base = [...origin.base]
     }
 
     return values
@@ -808,8 +809,9 @@ const compileRowTemplate = ({
       setKey(rawValues, name, listNames.has(name) ? value.split('/') : value)
     }
 
+    // Shared by every table reading the URL, so copied.
     if (origin?.writtenBase) {
-      setKey(rawValues, 'base', origin.writtenBase)
+      setKey(rawValues, 'base', [...origin.writtenBase])
     }
 
     const passed = parsed.passedName === undefined ? undefined : rawRead.values[parsed.passedName]
