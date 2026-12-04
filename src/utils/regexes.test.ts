@@ -232,6 +232,20 @@ describe('toCaseFreeLiteralSource', () => {
     expect(toCaseFreeLiteralSource(value)).toBe(expected)
   })
 
+  it('should take the characters the case flag folds alike in code order', () => {
+    const value = 'µ'
+    const expected = '[µΜμ]'
+
+    expect(toCaseFreeLiteralSource(value)).toBe(expected)
+  })
+
+  it('should take every other character the case flag folds alike', () => {
+    const value = 'μ'
+    const expected = '[μµΜ]'
+
+    expect(toCaseFreeLiteralSource(value)).toBe(expected)
+  })
+
   it('should keep a letter whose capital is two letters as written', () => {
     const value = 'ß'
     const expected = 'ß'

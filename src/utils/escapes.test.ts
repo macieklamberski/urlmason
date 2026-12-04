@@ -70,6 +70,13 @@ describe('toDecodedText', () => {
     expect(toDecodedText(value)).toBe(value)
   })
 
+  it('should drop a leading byte order mark from text without escapes', () => {
+    const value = '\uFEFFnews'
+    const expected = 'news'
+
+    expect(toDecodedText(value)).toBe(expected)
+  })
+
   it('should handle empty strings', () => {
     const value = ''
 
