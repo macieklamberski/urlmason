@@ -48,6 +48,8 @@ const wordRegex = /^[\w-]+$/
 const lettersRegex = /^[a-z]+$/
 const nonEmptyRegex = /^.+$/
 const exampleSubdomainRegex = /^.+\.example\.com$/
+const capitalExampleComRegex = /Example\.com/i
+const capitalExampleOrgRegex = /Example\.org/i
 const blogHostRegex = /^blog\.example\.com$/
 const apexHostRegex = /^example\.com$/
 const letterHostRegex = /^\p{L}+\.example$/u
@@ -2469,6 +2471,13 @@ describe('defineTable', () => {
       tenant: ['example.com'],
     }
     const owned = defineTable(ownRows, { hosts: ownHosts })
+
+    it('should return false for a host that only holds an unanchored tested pattern', () => {
+      const table = defineTable(ownRows, { hosts: { exact: [capitalExampleOrgRegex] } })
+      const values = ['https://notexample.org/about', 'https://example.org.example.net/about']
+
+      expect(values.map((value) => table.isOwnHost(value))).toEqual([false, false])
+    })
 
     it('should return false for an exact host with www, which needs the www mark', () => {
       const value = 'https://www.example.org/about'
@@ -11737,6 +11746,25 @@ describe('defineTable', () => {
       const value = 'https://example.org/blog.example.com/feed'
 
       expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a host that only holds an unanchored tested pattern', () => {
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed' }], {
+        hosts: { exact: [capitalExampleComRegex] },
+      })
+      const values = ['https://notexample.com/feed', 'https://example.com.example.net/feed']
+
+      expect(values.map((value) => table.readUrl(value))).toEqual([undefined, undefined])
+    })
+
+    it('should read the whole host of an unanchored tested pattern', () => {
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed' }], {
+        hosts: { exact: [capitalExampleComRegex] },
+      })
+
+      const match = table.readUrl('https://example.com/feed')
+
+      expect(match?.key).toBe('feed')
     })
 
     it('should read a value of one alternative of a pattern in a shared segment', () => {

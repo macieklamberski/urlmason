@@ -88,9 +88,33 @@ export const toSplitSource = (check: RegExp): string => {
   return groupReferenceRegex.test(check.source) ? anyDomainSource : toPatternSource(check)
 }
 
+const statefulFlagsRegex = /[gy]/g
+const wholeHostPatterns = new WeakMap<RegExp, RegExp>()
+
+// A host pattern as one that takes the whole host, with or without its own anchors, so
+// `/Example\.com/i` takes `example.com` and not `example.com.example.net`, as it does in the
+// joined host regex.
+const toWholeHostPattern = (pattern: RegExp): RegExp => {
+  const known = wholeHostPatterns.get(pattern)
+
+  if (known) {
+    return known
+  }
+
+  const flags = pattern.flags.replace(statefulFlagsRegex, '')
+  const wholeHostRegex = new RegExp(`^${toPatternSource(pattern)}$`, flags)
+  wholeHostPatterns.set(pattern, wholeHostRegex)
+
+  return wholeHostRegex
+}
+
 export const isListedIn = (value: string, entries: Array<HostEntry> = []): boolean => {
   return entries.some((entry) => {
-    return isFunction(entry) ? entry(value) : isHostOf(`https://${value}`, entry)
+    if (isFunction(entry)) {
+      return entry(value)
+    }
+
+    return isHostOf(`https://${value}`, isString(entry) ? entry : toWholeHostPattern(entry))
   })
 }
 
