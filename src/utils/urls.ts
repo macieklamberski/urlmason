@@ -1,4 +1,5 @@
 import { decodePath, decodePercent, isHttpUrl, parseUrl, setKey } from 'trousse'
+import type { ReadOrigin } from '../table/context.js'
 import type { TemplateJobs } from '../templates.js'
 import { encodeParserText } from './escapes.js'
 import { toWrittenOffset, trailingSlashRegex } from './paths.js'
@@ -40,6 +41,8 @@ type RootedUrl = {
   // Each segment decoded, as a base holds it.
   bases: Array<string>
   standInUrls: Array<ReadTableUrl | undefined>
+  // The origin behind each base, made on first use.
+  origins: Array<ReadOrigin | undefined>
 }
 
 const captureRegex = /\(\?<p\d+>/g
@@ -173,6 +176,7 @@ export const readRootedUrl = (url: string): RootedUrl | undefined => {
     runBaseLengths,
     bases: segments.map(decodePercent),
     standInUrls: [],
+    origins: [],
   }
 
   return lastRootedUrl
@@ -197,6 +201,31 @@ export const toStandInUrl = (rootedUrl: RootedUrl, baseLength: number): string =
   lastTableUrl = standInUrl
 
   return standInUrl.url
+}
+
+// The scheme, host and base a read behind a base length gives the rows on one placeholder host,
+// made once per URL. Every table reads under the same origin and none writes to it, so a match
+// copies the base arrays it keeps.
+export const toBaseOrigin = (rootedUrl: RootedUrl, baseLength: number): ReadOrigin => {
+  const { parsedUrl, segments, bases, origins } = rootedUrl
+  let origin = origins[baseLength]
+
+  if (!origin) {
+    // A base is the first segments of the path, with the empty one in front of its first slash,
+    // and without the empty ones of a run of slashes.
+    const base = bases.slice(1, baseLength).filter((segment) => segment)
+    const writtenBase = segments.slice(1, baseLength).filter((segment) => segment)
+
+    origin = {
+      scheme: parsedUrl.protocol.slice(0, -1),
+      host: parsedUrl.host,
+      base: base.length > 0 ? base : undefined,
+      writtenBase: base.length > 0 ? writtenBase : undefined,
+    }
+    origins[baseLength] = origin
+  }
+
+  return origin
 }
 
 // One pattern any of the patterns matches, so a table reads a URL on none of its rows at once.

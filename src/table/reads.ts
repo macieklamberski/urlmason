@@ -14,6 +14,7 @@ import {
   readTableUrl,
   standInOrigin,
   type TableUrl,
+  toBaseOrigin,
   toStandInUrl,
 } from '../utils/urls.js'
 import { isSameValue, toCheckParams } from '../utils/values.js'
@@ -352,12 +353,16 @@ export const createReads = <Row extends UrlRow>(
 
   type RootRow = UrlRow<Key> & { rootRowIndex: number; isMainRead: boolean }
   type RootTable = TableParts<Key, RootRow>
-  type RootTables = Record<'all' | 'fixed' | 'based' | 'basedFixed', RootTable>
+  // A kind of row the table has none of gets no table, and a read skips it.
+  type RootTables = Record<'all' | 'fixed' | 'based' | 'basedFixed', RootTable | undefined>
 
   // The rows whose host is one placeholder as rows on one fixed host, which stands for whatever
   // host and base a URL is read under. Every other part of a read is the one a table on a fixed
   // host does.
-  const defineRootUrls = ({ isBaseNeeded, takesTemplate }: RootUrlsOptions): RootTable => {
+  const defineRootUrls = ({
+    isBaseNeeded,
+    takesTemplate,
+  }: RootUrlsOptions): RootTable | undefined => {
     const rootRows: Array<RootRow> = []
     const rootNames: Array<Array<OriginNames>> = []
 
@@ -399,6 +404,10 @@ export const createReads = <Row extends UrlRow>(
       }
     }
 
+    if (rootRows.length === 0) {
+      return
+    }
+
     return context.createTable({
       rows: rootRows,
       options: { ...context.options, hosts: undefined },
@@ -431,30 +440,26 @@ export const createReads = <Row extends UrlRow>(
       return
     }
 
-    const { parsedUrl, segments } = rootedUrl
+    const { segments } = rootedUrl
     const isSlashRun = context.lenient.slashRun === true
     const baseLengths = isSlashRun ? rootedUrl.runBaseLengths : rootedUrl.baseLengths
     const tables = getRootTables()
-    // A base is the first segments of the path, with the empty one in front of its first slash,
-    // and without the empty ones of a run of slashes.
     const readBehind = (isFixed: boolean, baseLength: number) => {
-      const base = rootedUrl.bases.slice(1, baseLength).filter((segment) => segment)
-      const writtenBase = segments.slice(1, baseLength).filter((segment) => segment)
       const table =
         baseLength > 1
           ? tables[isFixed ? 'basedFixed' : 'based']
           : tables[isFixed ? 'fixed' : 'all']
 
-      const origin: ReadOrigin = {
-        scheme: parsedUrl.protocol.slice(0, -1),
-        host: parsedUrl.host,
-        base: base.length > 0 ? base : undefined,
-        writtenBase: base.length > 0 ? writtenBase : undefined,
+      if (!table) {
+        return
       }
+
+      const standInUrl = toStandInUrl(rootedUrl, baseLength)
+      const origin = toBaseOrigin(rootedUrl, baseLength)
 
       // The values read hold the scheme and host under the names the row gives them, and the
       // base, a marked base in lowercase.
-      return table.readStandIn(toStandInUrl(rootedUrl, baseLength), origin)
+      return table.readStandIn(standInUrl, origin)
     }
     const readUnder = (baseLength: number): UrlMatch<Key, Row> | undefined => {
       const match = readBehind(false, baseLength)

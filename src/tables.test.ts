@@ -14534,6 +14534,86 @@ describe('defineTable', () => {
 
       expect(rawValues?.base).toEqual(expected)
     })
+
+    it('should keep the base of a match apart from the next table reading the same URL', () => {
+      const topics = defineTable([
+        { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
+      ])
+      const threads = defineTable([
+        { key: 'thread', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
+      ])
+      const value = 'https://example.org/forum/viewtopic.php?t=5'
+      const expected = ['forum']
+      const topicMatch = topics.readUrl(value, anyHostOptions)
+      const topicBase = topicMatch?.values.base as Array<string>
+      const topicRawBase = topicMatch?.rawValues?.base as Array<string>
+
+      topicBase.push('changed')
+      topicRawBase.push('changed')
+
+      const threadMatch = threads.readUrl(value, anyHostOptions)
+      const threadBase = threadMatch?.values.base
+      const threadRawBase = threadMatch?.rawValues?.base
+
+      expect(threadBase).toEqual(expected)
+      expect(threadRawBase).toEqual(expected)
+    })
+
+    it('should keep the base of a match apart from the next read of the same URL', () => {
+      const table = defineTable([
+        { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
+      ])
+      const value = 'https://example.org/forum/viewtopic.php?t=5'
+      const expected = ['forum']
+      const firstMatch = table.readUrl(value, anyHostOptions)
+      const firstBase = firstMatch?.values.base as Array<string>
+      const firstRawBase = firstMatch?.rawValues?.base as Array<string>
+
+      firstBase.push('changed')
+      firstRawBase.push('changed')
+
+      const secondMatch = table.readUrl(value, anyHostOptions)
+      const secondBase = secondMatch?.values.base
+      const secondRawBase = secondMatch?.rawValues?.base
+
+      expect(secondBase).toEqual(expected)
+      expect(secondRawBase).toEqual(expected)
+    })
+
+    it('should read a row on any host when no row on any host writes a base', () => {
+      const table = defineTable([
+        { key: 'site', main: 'https://example.com/feed.xml' },
+        { key: 'feed', main: '{scheme}://{host}/feed.xml' },
+      ])
+      const value1 = 'https://example.org/feed.xml'
+      const value2 = 'https://example.org/blog/feed.xml'
+      const expected = 'feed'
+      const topMatch = table.readUrl(value1, anyHostOptions)
+
+      expect(topMatch?.key).toBe(expected)
+      expect(table.readUrl(value2, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should read a row with a base when no row on any host writes fixed text', () => {
+      const table = defineTable([{ key: 'page', main: '{scheme}://{host}{/base*}/{slug}' }])
+      const value = 'https://example.org/blog/hello'
+      const expected: ReadValues<typeof table> = {
+        slug: 'hello',
+        scheme: 'https',
+        host: 'example.org',
+        base: ['blog'],
+      }
+      const match = table.readUrl(value, { base: '/blog' })
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined on a table with no row on any host', () => {
+      const table = defineTable([{ key: 'site', main: 'https://example.com/feed.xml' }])
+      const value = 'https://example.org/feed.xml'
+
+      expect(table.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
   })
 
   describe('with a check of a row', () => {
