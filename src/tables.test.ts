@@ -7507,6 +7507,92 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with kept fragments', () => {
+    it('should drop a fragment no template writes from a main URL', () => {
+      const table = defineTable(
+        [{ key: 'video', main: 'https://example.com/embed/{id}{?start}' }],
+        { isFragmentKept: false },
+      )
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should drop a fragment no template writes on a rewrite from an alias', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'video',
+            main: 'https://example.com/embed/{id}',
+            aliases: ['https://example.com/watch/{id}'],
+          },
+        ],
+        { isFragmentKept: false },
+      )
+      const value = 'https://example.com/watch/a1b2c3#t=24'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should drop a bare hash from a main URL', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/embed/a1b2c3#'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a fragment no template writes by default', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }])
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should keep a fragment the row writes from a value', () => {
+      const table = defineTable(
+        [{ key: 'page', main: 'https://example.com/docs/{page}{#section}' }],
+        { isFragmentKept: false },
+      )
+      const value = 'https://example.com/docs/install#requirements'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should keep a fixed fragment the row writes', () => {
+      const table = defineTable([{ key: 'user', main: 'https://example.com/#!/{user}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/#!/alice'
+
+      expect(table.getMainUrl(value)).toBe(value)
+    })
+
+    it('should drop a fragment no template writes under strict encoding', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+      const expected = 'https://example.com/embed/a1b2c3'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should read a URL whose fragment the main URL drops as an exact match', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }], {
+        isFragmentKept: false,
+      })
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+      const match = table.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+  })
+
   describe('with a parameter name the row writes with an escape', () => {
     const menus = defineTable([{ key: 'menu', main: 'https://example.com/menu?café={id}' }])
 

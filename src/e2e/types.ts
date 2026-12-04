@@ -40,6 +40,7 @@ export type Configuration = {
   slashRun: boolean
   isFallThrough: boolean
   isQueryKept: boolean
+  isFragmentKept: boolean
   isWwwTenant: boolean
 }
 

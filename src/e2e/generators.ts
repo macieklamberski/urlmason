@@ -260,6 +260,7 @@ export const toOptions = (
     lenient,
     isFallThrough: configuration.isFallThrough,
     isQueryKept: configuration.isQueryKept,
+    isFragmentKept: configuration.isFragmentKept,
     isWwwTenant: configuration.isWwwTenant,
   }
 }
