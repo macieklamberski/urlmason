@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  endAnchorRegex,
   groupReferenceRegex,
   isCasedSource,
   splitAlternatives,
@@ -62,6 +63,38 @@ describe('groupReferenceRegex', () => {
     const value = '^a\\0$'
 
     expect(groupReferenceRegex.test(value)).toBe(false)
+  })
+})
+
+describe('endAnchorRegex', () => {
+  it('should match a dollar at the end', () => {
+    const value = '^\\d+$'
+
+    expect(endAnchorRegex.test(value)).toBe(true)
+  })
+
+  it('should match a dollar behind an escaped backslash', () => {
+    const value = '^a\\\\$'
+
+    expect(endAnchorRegex.test(value)).toBe(true)
+  })
+
+  it('should not match an escaped dollar', () => {
+    const value = '^\\d+\\$'
+
+    expect(endAnchorRegex.test(value)).toBe(false)
+  })
+
+  it('should not match an escaped dollar behind an escaped backslash', () => {
+    const value = '^a\\\\\\$'
+
+    expect(endAnchorRegex.test(value)).toBe(false)
+  })
+
+  it('should match only the dollar', () => {
+    const value = '^a\\\\$'
+
+    expect(value.replace(endAnchorRegex, '')).toBe('^a\\\\')
   })
 })
 

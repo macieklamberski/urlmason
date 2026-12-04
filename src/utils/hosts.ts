@@ -9,13 +9,13 @@ import {
   stripWww,
 } from 'trousse'
 import type { UrlHostCheck, UrlTableOptions } from '../types.js'
-import { groupReferenceRegex, splitAlternatives } from './regexes.js'
+import { endAnchorRegex, groupReferenceRegex, splitAlternatives } from './regexes.js'
 import { type TableUrl, toTableUrl } from './urls.js'
 
 export type HostEntry = string | RegExp | UrlHostCheck
 
 export const nonAsciiLabelRegex = /\P{ASCII}/u
-const anchorsRegex = /^\^|\$$/g
+const startAnchorRegex = /^\^/
 // Escapes that match the same text under either case flag, as `\d`, `\W` and `\.`.
 const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
 // A capital, or an escape left that spells a letter, as `\x41`.
@@ -54,7 +54,7 @@ export const isTestedEntry = (entry: HostEntry): boolean => {
 // `^\d+$|^x$` reads as `\d+|x` inside the group.
 const toPatternSource = (pattern: RegExp): string => {
   const alternatives = splitAlternatives(pattern.source).map((alternative) => {
-    return alternative.replace(anchorsRegex, '')
+    return alternative.replace(startAnchorRegex, '').replace(endAnchorRegex, '')
   })
 
   return `(?:${alternatives.join('|')})`

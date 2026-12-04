@@ -4,6 +4,8 @@ import type { MapText } from './texts.js'
 
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
+// The end anchor, a `$` behind an even run of backslashes, as in `^\d+$` and `^a\\$`, not `^a\$`.
+export const endAnchorRegex = /(?<=(?<!\\)(?:\\\\)*)\$$/
 const hexLetterRegex = /[a-f]/i
 export const slashesRegex = /\/+/
 // An escape that takes the same text under either case flag, as `\d`, `\W` and `\.`.
