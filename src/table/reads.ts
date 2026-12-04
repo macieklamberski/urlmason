@@ -103,8 +103,9 @@ export const createReads = <Row extends UrlRow>(
   })
 
   // The first template that takes the URL decides. A value a check refuses passes the URL on only
-  // to a template of the same shape, as a row for another value of `format`, and a parameter that
-  // names a feed the template doesn't know to every later one. Under `isFallThrough` both do.
+  // to the row's other templates and to a template of the same shape, as a row for another value of
+  // `format`, and a parameter that names a feed the template doesn't know to every later one. Under
+  // `isFallThrough` both do.
   // A template the trailing slash mark lets read the URL decides unless a template of its shape
   // takes the URL with the slash as written, as `/p{id}/` does `/p1/` behind `/p{id}`.
   const findTemplate = (
@@ -118,7 +119,11 @@ export const createReads = <Row extends UrlRow>(
     let checkRefused: RowTemplate | undefined
 
     for (const template of context.inReadOrder) {
-      if (checkRefused && checkRefused.shape !== template.shape) {
+      if (
+        checkRefused &&
+        checkRefused.shape !== template.shape &&
+        checkRefused.rowIndex !== template.rowIndex
+      ) {
         continue
       }
 
