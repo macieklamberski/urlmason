@@ -10753,6 +10753,132 @@ describe('defineTable', () => {
       })
     })
 
+    describe('with an exact host listed with www only', () => {
+      const marked = defineTable(tables.exactHost, {
+        hosts: { exact: ['www.example.com'] },
+        lenient: { hostWww: true },
+      })
+
+      it('should read one www in front of the host with the mark', () => {
+        const value = 'https://www.www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'www.example.com',
+          isLenientMatch: true,
+          mainUrl: 'https://www.example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should take one www in front of the host as an own host with the mark', () => {
+        const value = 'https://www.www.example.com/bob/feed'
+
+        expect(marked.isOwnHost(value)).toBe(true)
+      })
+
+      it('should not read two www in front of the host with the mark', () => {
+        const value = 'https://www.www.www.example.com/bob/feed'
+
+        expect(readWww(marked, value)).toBeUndefined()
+      })
+
+      it('should not take two www in front of the host as an own host with the mark', () => {
+        const value = 'https://www.www.www.example.com/bob/feed'
+
+        expect(marked.isOwnHost(value)).toBe(false)
+      })
+    })
+
+    describe('with an exact host listed with two www', () => {
+      const marked = defineTable(tables.exactHost, {
+        hosts: { exact: ['www.www.example.com'] },
+        lenient: { hostWww: true },
+      })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://www.www.example.com/bob/feed'
+        const expected: WwwRead = {
+          host: 'www.www.example.com',
+          isLenientMatch: false,
+          mainUrl: 'https://www.www.example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should take the host as written as an own host with the mark', () => {
+        const value = 'https://www.www.example.com/bob/feed'
+
+        expect(marked.isOwnHost(value)).toBe(true)
+      })
+
+      it('should not read the host without both www with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+
+        expect(readWww(marked, value)).toBeUndefined()
+      })
+
+      it('should not take the host without both www as an own host with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+
+        expect(marked.isOwnHost(value)).toBe(false)
+      })
+    })
+
+    describe('with a fixed host written with two www', () => {
+      const rows = [{ key: 'user', main: 'https://www.www.example.com/{user}/feed' }]
+      const marked = defineTable(rows, { lenient: { hostWww: true } })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://www.www.example.com/bob/feed'
+        const expected: WwwRead = {
+          isLenientMatch: false,
+          mainUrl: 'https://www.www.example.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should not read the host without both www with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+
+        expect(readWww(marked, value)).toBeUndefined()
+      })
+
+      it('should not take the host without both www as an own host with the mark', () => {
+        const value = 'https://example.com/bob/feed'
+
+        expect(marked.isOwnHost(value)).toBe(false)
+      })
+    })
+
+    describe('with a fixed host of www and one more label', () => {
+      const rows = [{ key: 'user', main: 'https://www.com/{user}/feed' }]
+      const marked = defineTable(rows, { lenient: { hostWww: true } })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://www.com/bob/feed'
+        const expected: WwwRead = {
+          isLenientMatch: false,
+          mainUrl: 'https://www.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should not read the host without www with the mark', () => {
+        const value = 'https://com/bob/feed'
+
+        expect(readWww(marked, value)).toBeUndefined()
+      })
+
+      it('should not take the host without www as an own host with the mark', () => {
+        const value = 'https://com/bob/feed'
+
+        expect(marked.isOwnHost(value)).toBe(false)
+      })
+    })
+
     describe('with a subdomain entry', () => {
       const plain = defineTable(tables.subdomainHost, { hosts: hosts.subdomainHost })
       const marked = defineTable(tables.subdomainHost, {
@@ -10897,6 +11023,38 @@ describe('defineTable', () => {
         }
 
         expect(readWww(tenantMarked, value)).toEqual(expected)
+      })
+
+      it('should not take www in front of a tenant as an own host under the host www mark', () => {
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(hostMarked.isOwnHost(value)).toBe(false)
+      })
+
+      it('should take www in front of a tenant as an own host under the tenant www mark', () => {
+        const value = 'https://www.alice.example.com/bob/feed'
+
+        expect(tenantMarked.isOwnHost(value)).toBe(true)
+      })
+
+      it('should not read two www in front of a tenant under both www marks', () => {
+        const table = defineTable(tenantRows, {
+          hosts: { tenant: ['example.com'] },
+          lenient: { hostWww: true, tenantWww: true },
+        })
+        const value = 'https://www.www.alice.example.com/bob/feed'
+
+        expect(readWww(table, value)).toBeUndefined()
+      })
+
+      it('should not take two www in front of a tenant as an own host under both www marks', () => {
+        const table = defineTable(tenantRows, {
+          hosts: { tenant: ['example.com'] },
+          lenient: { hostWww: true, tenantWww: true },
+        })
+        const value = 'https://www.www.alice.example.com/bob/feed'
+
+        expect(table.isOwnHost(value)).toBe(false)
       })
     })
   })

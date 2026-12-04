@@ -28,7 +28,7 @@ import type {
   TakenTemplate,
 } from './context.js'
 import { createGateContext, type GateRead, readGates } from './gates.js'
-import { queryRewriteMarks, type RewriteContext, urlRewrites } from './rewrites.js'
+import { hostRewrites, queryRewriteMarks, type RewriteContext, urlRewrites } from './rewrites.js'
 import { type GateVerdict, runGates, runSteps } from './steps.js'
 import { type ValueContext, valueSteps } from './values.js'
 
@@ -52,7 +52,7 @@ const hasFixedPath = (parsed: ParsedTemplate): boolean => {
 // The reads of a table: the template a URL is read by, its raw values, and the reads of its own
 // rows and of the rows on any host.
 export type TableReads<Row extends UrlRow> = {
-  canTakeHost: (hostname: string) => boolean
+  readHost: (url: string) => string | undefined
   readTemplate: TableContext<Row>['readTemplate']
   readTableTemplate: TableContext<Row>['readTableTemplate']
   readRawParams: (found: FoundTemplate, isTailTaken?: boolean) => RawRead | undefined
@@ -292,6 +292,23 @@ export const createReads = <Row extends UrlRow>(
     if (context.getOptionalWwwRegex().test(tableUrl.hostPath)) {
       return findTemplate(tableUrl, true, origin, isPassedOn)
     }
+  }
+
+  // The host a read takes a URL on, after the rewrites of its host, where some row can take it.
+  const readHost = (url: string): string | undefined => {
+    const givenUrl = readTableUrl(url)
+
+    if (!givenUrl || !canTakeRewrittenHost(givenUrl.hostname)) {
+      return
+    }
+
+    const { hostname } = runSteps(hostRewrites, givenUrl, rewriteContext).value
+
+    if (!canTakeHost(hostname)) {
+      return
+    }
+
+    return hostname
   }
 
   // The template a URL is read by, after the rewrites of its host and query.
@@ -554,7 +571,7 @@ export const createReads = <Row extends UrlRow>(
   }
 
   return {
-    canTakeHost,
+    readHost,
     readTemplate,
     readTableTemplate,
     readRawParams,
