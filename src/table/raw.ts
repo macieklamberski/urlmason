@@ -11,6 +11,7 @@ import {
   type FixedSpelling,
   isSpelledAs,
   toDecodedText,
+  toFoldedEscapes,
   toLowerCaseValue,
   toSpacedText,
   toUpperCaseEscapes,
@@ -242,6 +243,7 @@ export const createRawReads = (context: RawContext): RawReads => {
     isCaseFree,
     isLoose,
     isTailTaken = false,
+    isFlagFolded = false,
   ) => {
     const { url } = tableUrl
     const givenPairs = readQuery(tableUrl).pairs
@@ -255,8 +257,11 @@ export const createRawReads = (context: RawContext): RawReads => {
           return toPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
         })
       : givenPairs
+    // A name and fixed text with each escaped letter past ASCII as the `i` flag folds it.
+    const toFolded: MapText = (text) => (isFlagFolded ? toFoldedEscapes(text) : text)
     const spelling: FixedSpelling = {
       isCaseFree,
+      isFlagFolded,
       isLoose,
       isRun: isRespelled && isSlashRun,
       isSlashEscapable: false,
@@ -345,9 +350,10 @@ export const createRawReads = (context: RawContext): RawReads => {
       const named = pairs.filter((pair) => isNameOf(toDecodedText(pair.name), toDecodedText(name)))
 
       const isSpelled = (pair: QueryPair): boolean => {
-        const rawName = toUpperCaseEscapes(pair.rawName)
+        const rawName = toFolded(toUpperCaseEscapes(pair.rawName))
+        const folded = spellings.map(toFolded)
 
-        return isCaseFree ? isNameOf(rawName, spellings) : spellings.includes(rawName)
+        return isCaseFree ? isNameOf(rawName, folded) : folded.includes(rawName)
       }
 
       const isOnce =
@@ -479,7 +485,7 @@ export const createRawReads = (context: RawContext): RawReads => {
         )
       }
       const toCompared = (text: string): string => {
-        const upper = toUpperCaseEscapes(text)
+        const upper = toFolded(toUpperCaseEscapes(text))
 
         return isCaseFree ? upper.toLowerCase() : upper
       }

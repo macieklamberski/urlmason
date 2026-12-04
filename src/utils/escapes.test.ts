@@ -12,6 +12,7 @@ import {
   spellWrittenValue,
   toDecodedText,
   toDecodedUnit,
+  toFoldedEscapes,
   toLowerCaseValue,
   toUpperCaseEscapes,
 } from './escapes.js'
@@ -545,6 +546,65 @@ describe('isSpelledAs', () => {
     const fixed = 'a%3Db'
 
     expect(isSpelledAs(value, fixed, querySpelling)).toBe(false)
+  })
+
+  it('should refuse an escaped letter past ASCII in another case under the case-free spelling', () => {
+    const value = 'caf%C3%89'
+    const fixed = 'caf%C3%A9'
+
+    expect(isSpelledAs(value, fixed, caseFreeSpelling)).toBe(false)
+  })
+
+  it('should take an escaped letter past ASCII in another case under the flag-folded spelling', () => {
+    const value = 'caf%C3%89'
+    const fixed = 'caf%C3%A9'
+    const spelling: FixedSpelling = { ...pathSpelling, isFlagFolded: true }
+
+    expect(isSpelledAs(value, fixed, spelling)).toBe(true)
+  })
+})
+
+describe('toFoldedEscapes', () => {
+  it('should write an escaped letter past ASCII as the i flag folds it', () => {
+    const value = 'caf%C3%A9'
+    const expected = 'caf%C3%89'
+
+    expect(toFoldedEscapes(value)).toBe(expected)
+  })
+
+  it('should write an escaped letter past ASCII in lowercase hex as the i flag folds it', () => {
+    const value = 'caf%c3%a9'
+    const expected = 'caf%C3%89'
+
+    expect(toFoldedEscapes(value)).toBe(expected)
+  })
+
+  it('should keep an escaped letter whose uppercase is two letters', () => {
+    const value = 'gro%C3%9F'
+    const expected = 'gro%C3%9F'
+
+    expect(toFoldedEscapes(value)).toBe(expected)
+  })
+
+  it('should keep an escaped letter whose uppercase is an ASCII letter', () => {
+    const value = '%C5%BFeed'
+    const expected = '%C5%BFeed'
+
+    expect(toFoldedEscapes(value)).toBe(expected)
+  })
+
+  it('should keep ASCII text and its escapes as written', () => {
+    const value = 'Feed%2fa%41'
+    const expected = 'Feed%2fa%41'
+
+    expect(toFoldedEscapes(value)).toBe(expected)
+  })
+
+  it('should keep escapes no UTF-8 character holds', () => {
+    const value = '%C0%AF'
+    const expected = '%C0%AF'
+
+    expect(toFoldedEscapes(value)).toBe(expected)
   })
 })
 
