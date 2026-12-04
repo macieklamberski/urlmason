@@ -1,14 +1,11 @@
-import {
-  escapeRegex,
-  getRegistrableDomain,
-  isAnyOf,
-  isFunction,
-  isHostOf,
-  isString,
-  parseUrl,
-} from 'trousse'
+import { escapeRegex, isAnyOf, isFunction, isHostOf, isString, parseUrl } from 'trousse'
 import type { UrlHostCheck, UrlTableOptions } from '../types.js'
-import { endAnchorRegex, groupReferenceRegex, splitAlternatives } from './regexes.js'
+import {
+  caseFreeEscapeRegex,
+  endAnchorRegex,
+  groupReferenceRegex,
+  splitAlternatives,
+} from './regexes.js'
 import { type TableUrl, toTableUrl } from './urls.js'
 
 export type HostEntry = string | RegExp | UrlHostCheck
@@ -21,23 +18,11 @@ type ListedHostAnswer = {
 
 export const nonAsciiLabelRegex = /\P{ASCII}/u
 const startAnchorRegex = /^\^/
-// Escapes that match the same text under either case flag, as `\d`, `\W` and `\.`.
-const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
 // A capital, or an escape left that spells a letter, as `\x41`.
 const capitalSourceRegex = /[A-Z]|\\/
 
 const anyDomainSource = '[^./]+(?:\\.[^./]+)+'
 export const anyHostSource = '[^/]+'
-
-// A host that is its own registrable domain, as `example.com` and not `blog.example.com`.
-export const isApexHost = (host: string): boolean => {
-  return getRegistrableDomain(`https://${host}`) === host
-}
-
-// A pattern's source without the escapes the case flag leaves alone.
-const toCasedSource = (pattern: RegExp): string => {
-  return pattern.source.replace(caseFreeEscapeRegex, '')
-}
 
 // A function, or a pattern whose flags, groups or capitals would change in the joined host regex,
 // which `isListedHost` tests as written after the match. A host is lowercase in every regex, and
@@ -51,7 +36,7 @@ export const isTestedEntry = (entry: HostEntry): boolean => {
     isFunction(entry) ||
     !isAnyOf(entry.flags, ['', 'i']) ||
     groupReferenceRegex.test(entry.source) ||
-    capitalSourceRegex.test(toCasedSource(entry))
+    capitalSourceRegex.test(entry.source.replace(caseFreeEscapeRegex, ''))
   )
 }
 
