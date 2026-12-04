@@ -30,6 +30,8 @@ export type UrlQuery = {
 export const entityPrefix = 'amp;'
 
 const leadingQuestionMarkRegex = /^\?/
+// A URL HTML-escaped more than once spells `&` as `&amp;amp;` and so on.
+const entityRunRegex = /^(?:amp;)+/
 const pairSeparatorRegex = /=(.*)/s
 // A scheme and host with no path, where a parser reads the path `/` before a query.
 const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
@@ -70,14 +72,15 @@ export const toFlagNames = (pairs: Array<QueryPair>): Array<string | undefined> 
   return pairs.map((pair) => (pair.rawValue ? undefined : pair.name))
 }
 
-// `&amp;` between two pairs read as `&`: the pair behind it loses its leading `amp;`.
+// `&amp;` between two pairs read as `&`, as is `&amp;amp;` and every longer run: the pair behind it
+// loses its leading run of `amp;`.
 export const readAmpersandEntities = (pairs: Array<QueryPair>): Array<QueryPair> => {
   return pairs.map((pair, index) => {
     if (!isEntityPair(pair, index)) {
       return pair
     }
 
-    return toPair(pair.text.slice(entityPrefix.length))
+    return toPair(pair.text.replace(entityRunRegex, ''))
   })
 }
 
