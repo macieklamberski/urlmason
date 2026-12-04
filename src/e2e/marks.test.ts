@@ -3,6 +3,7 @@ import fc from 'fast-check'
 import { fixedHosts, lenientMarks, pipeEscapeRegex, queryMarks, runOptions } from './constants.js'
 import {
   configuration,
+  entityRun,
   getRow,
   namedConfigurations,
   respellings,
@@ -156,7 +157,7 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
   const configurations = withFlags(configuration, { [mark]: true })
 
   it('should give a respelling the mark covers the same main URL', () => {
-    const property = fc.property(urlCase(configurations), (urlCase) => {
+    const property = fc.property(urlCase(configurations), entityRun, (urlCase, run) => {
       const row = getRow(urlCase)
       const url = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
 
@@ -177,7 +178,7 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
       fc.pre(!(isQueryMark(mark) && row.main.endsWith('{+raw}')))
 
       const mainUrl = urlCase.table.getMainUrl(url)
-      const respelled = respellings[mark]?.(url) ?? url
+      const respelled = respellings[mark]?.(url, run) ?? url
 
       fc.pre(mainUrl !== undefined && respelled !== url)
 

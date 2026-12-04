@@ -45,6 +45,8 @@ import type {
   UrlCase,
 } from './types.js'
 
+type Respelling = (url: string, entityRun: number) => string
+
 // Characters a value may hold: unreserved, reserved, `+`, space, `%` and text outside ASCII.
 const valueCharacters = [...'aZ09-._~', ...'+ %', ...'/?#&=|:@!', ...'é日😀']
 
@@ -426,13 +428,19 @@ const mapPath = (url: string, map: (path: string) => string): string => {
   })
 }
 
+// The count of `amp;` after `&` in the ampersand entity respelling: a URL HTML-escaped more than
+// once spells `&` as `&amp;amp;` and so on.
+export const entityRun = fc.integer({ min: 1, max: 3 })
+
 // Respellings a table may read as the same URL, each under a mark or in plain URL syntax.
-export const respellings: Record<string, (url: string) => string> = {
+export const respellings: Record<string, Respelling> = {
   trailingSlash: (url) => {
     return mapPath(url, (path) => (path.endsWith('/') ? path.slice(0, -1) : `${path}/`))
   },
   semicolonSeparator: (url) => url.replace(queryRegex, (query) => query.replaceAll('&', ';')),
-  ampersandEntity: (url) => url.replace(queryRegex, (query) => query.replaceAll('&', '&amp;')),
+  ampersandEntity: (url, run) => {
+    return url.replace(queryRegex, (query) => query.replaceAll('&', `&${'amp;'.repeat(run)}`))
+  },
   slashRun: (url) => mapPath(url, (path) => path.replaceAll('/', '//')),
   textCase: (url) => {
     return mapPath(url, (path) => {
@@ -449,8 +457,9 @@ export const urlCase = (
   configurations?: fc.Arbitrary<Configuration>,
   rowSpecs?: fc.Arbitrary<Array<RowSpec>>,
 ): fc.Arbitrary<UrlCase> => {
-  return buildCase(configurations, rowSpecs)
-    .map((buildCase) => {
+  return fc
+    .tuple(buildCase(configurations, rowSpecs), entityRun)
+    .map(([buildCase, run]) => {
       const row = buildCase.rows[buildCase.index] as PropertyRow
       const urls = encodings.flatMap((encoding) => {
         return buildCase.table.buildUrls(row.key, buildCase.values, {
@@ -462,7 +471,7 @@ export const urlCase = (
       const respelled = urls.flatMap((url) => {
         return [
           url,
-          ...Object.values(respellings).map((respell) => respell(url)),
+          ...Object.values(respellings).map((respell) => respell(url, run)),
           url.replace(httpsRegex, 'http:'),
           url.replace('://', '://www.'),
           url.includes('?') ? `${url}&utm_source=x` : `${url}?utm_source=x`,
