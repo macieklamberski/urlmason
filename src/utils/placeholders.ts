@@ -29,7 +29,14 @@ export const unmarkBraces: MapText = (text) => {
 
 // The names of the placeholders a text writes, a list's with its `*`, as `tags*` for `{/tags*}`.
 export const toPlaceholderNames = (text: string): Array<string> => {
-  return [...text.matchAll(placeholderRegex)].map(([, name]) => name)
+  if (!text.includes('{')) {
+    return []
+  }
+
+  // Each placeholder without its braces and the slash of a list.
+  return (text.match(placeholderRegex) ?? []).map((placeholder) => {
+    return placeholder.slice(placeholder.startsWith('{/') ? 2 : 1, -1)
+  })
 }
 
 export const isMultiSegment = (placeholder: string): boolean => {
