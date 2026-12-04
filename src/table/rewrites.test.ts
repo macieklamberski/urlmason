@@ -3,7 +3,7 @@ import type { UrlLenient } from '../types.js'
 import { readQuery, type TableUrl, toTableUrl } from '../utils/urls.js'
 import type { RewriteContext } from './rewrites.js'
 import { ampersandEntity, hostWww, semicolonSeparator, tenantWww } from './rewrites.js'
-import { runSteps } from './steps.js'
+import { runSteps, type StepsRun } from './steps.js'
 
 const asGivenRegex = /^example\.com\/feed$/
 const optionalWwwRegex = /^(?:www\.)?example\.com\/feed$/
@@ -41,13 +41,22 @@ describe('tenantWww', () => {
     expect(tenantWww.run(value, context)).toBe(value)
   })
 
-  it('should be skipped where its mark is off', () => {
+  it('should run under its own mark and name it', () => {
     const value = toUrl('https://www.alice.example.org/feed')
-    const offContext = createContext({})
+    const expected: StepsRun<string> = { value: 'alice.example.org', marks: ['tenantWww'] }
 
-    const rewritten = runSteps([tenantWww], value, offContext)
+    const rewritten = runSteps([tenantWww], value, context)
+    const hostRun: StepsRun<string> = { value: rewritten.value.hostname, marks: rewritten.marks }
 
-    expect(rewritten.value).toBe(value)
+    expect(hostRun).toEqual(expected)
+  })
+
+  it('should be skipped where only another mark is on', () => {
+    const value = toUrl('https://www.alice.example.org/feed')
+    const otherContext = createContext({ hostWww: true })
+    const expected: StepsRun<TableUrl> = { value, marks: [] }
+
+    expect(runSteps([tenantWww], value, otherContext)).toEqual(expected)
   })
 })
 
@@ -69,13 +78,22 @@ describe('hostWww', () => {
     expect(hostWww.run(value, context)).toBe(value)
   })
 
-  it('should be skipped where its mark is off', () => {
+  it('should run under its own mark and name it', () => {
     const value = toUrl('https://www.example.com/feed')
-    const offContext = createContext({})
+    const expected: StepsRun<string> = { value: 'example.com', marks: ['hostWww'] }
 
-    const rewritten = runSteps([hostWww], value, offContext)
+    const rewritten = runSteps([hostWww], value, context)
+    const hostRun: StepsRun<string> = { value: rewritten.value.hostname, marks: rewritten.marks }
 
-    expect(rewritten.value).toBe(value)
+    expect(hostRun).toEqual(expected)
+  })
+
+  it('should be skipped where only another mark is on', () => {
+    const value = toUrl('https://www.example.com/feed')
+    const otherContext = createContext({ tenantWww: true })
+    const expected: StepsRun<TableUrl> = { value, marks: [] }
+
+    expect(runSteps([hostWww], value, otherContext)).toEqual(expected)
   })
 })
 
@@ -87,8 +105,9 @@ describe('ampersandEntity', () => {
     const expected = ['id=1', 'page=2']
 
     const rewritten = ampersandEntity.run(value, context)
+    const pairTexts = readQuery(rewritten).pairs.map((pair) => pair.text)
 
-    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+    expect(pairTexts).toEqual(expected)
   })
 
   it('should read a run of `amp;` after `&` as one `&`', () => {
@@ -96,8 +115,9 @@ describe('ampersandEntity', () => {
     const expected = ['id=1', 'page=2']
 
     const rewritten = ampersandEntity.run(value, context)
+    const pairTexts = readQuery(rewritten).pairs.map((pair) => pair.text)
 
-    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+    expect(pairTexts).toEqual(expected)
   })
 
   it('should read `&#038;` between pairs as `&`', () => {
@@ -105,8 +125,9 @@ describe('ampersandEntity', () => {
     const expected = ['theme=dark', 'v=2']
 
     const rewritten = ampersandEntity.run(value, context)
+    const pairTexts = readQuery(rewritten).pairs.map((pair) => pair.text)
 
-    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+    expect(pairTexts).toEqual(expected)
   })
 
   it('should read the fragment behind the last `&#038;`', () => {
@@ -114,8 +135,9 @@ describe('ampersandEntity', () => {
     const expected = '#t=1'
 
     const rewritten = ampersandEntity.run(value, context)
+    const { hash } = readQuery(rewritten)
 
-    expect(readQuery(rewritten).hash).toBe(expected)
+    expect(hash).toBe(expected)
   })
 
   it('should read `&%23038;` between pairs as `&`', () => {
@@ -123,8 +145,9 @@ describe('ampersandEntity', () => {
     const expected = ['s=usareninf', 'h=300']
 
     const rewritten = ampersandEntity.run(value, context)
+    const pairTexts = readQuery(rewritten).pairs.map((pair) => pair.text)
 
-    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+    expect(pairTexts).toEqual(expected)
   })
 
   it('should return the URL given for `&#123;`', () => {
@@ -145,13 +168,28 @@ describe('ampersandEntity', () => {
     expect(ampersandEntity.run(value, context)).toBe(value)
   })
 
-  it('should be skipped where its mark is off', () => {
+  it('should run under its own mark and name it', () => {
     const value = toUrl('https://example.com/feed?id=1&amp;page=2')
-    const offContext = createContext({})
+    const expected: StepsRun<Array<string>> = {
+      value: ['id=1', 'page=2'],
+      marks: ['ampersandEntity'],
+    }
 
-    const rewritten = runSteps([ampersandEntity], value, offContext)
+    const rewritten = runSteps([ampersandEntity], value, context)
+    const pairsRun: StepsRun<Array<string>> = {
+      value: readQuery(rewritten.value).pairs.map((pair) => pair.text),
+      marks: rewritten.marks,
+    }
 
-    expect(rewritten.value).toBe(value)
+    expect(pairsRun).toEqual(expected)
+  })
+
+  it('should be skipped where only another mark is on', () => {
+    const value = toUrl('https://example.com/feed?id=1&amp;page=2')
+    const otherContext = createContext({ semicolonSeparator: true })
+    const expected: StepsRun<TableUrl> = { value, marks: [] }
+
+    expect(runSteps([ampersandEntity], value, otherContext)).toEqual(expected)
   })
 })
 
@@ -163,8 +201,9 @@ describe('semicolonSeparator', () => {
     const expected = ['id=1', 'page=2']
 
     const rewritten = semicolonSeparator.run(value, context)
+    const pairTexts = readQuery(rewritten).pairs.map((pair) => pair.text)
 
-    expect(readQuery(rewritten).pairs.map((pair) => pair.text)).toEqual(expected)
+    expect(pairTexts).toEqual(expected)
   })
 
   it('should return the URL given for a query without `;`', () => {
@@ -179,12 +218,27 @@ describe('semicolonSeparator', () => {
     expect(semicolonSeparator.run(value, context)).toBe(value)
   })
 
-  it('should be skipped where its mark is off', () => {
+  it('should run under its own mark and name it', () => {
     const value = toUrl('https://example.com/feed?id=1;page=2')
-    const offContext = createContext({})
+    const expected: StepsRun<Array<string>> = {
+      value: ['id=1', 'page=2'],
+      marks: ['semicolonSeparator'],
+    }
 
-    const rewritten = runSteps([semicolonSeparator], value, offContext)
+    const rewritten = runSteps([semicolonSeparator], value, context)
+    const pairsRun: StepsRun<Array<string>> = {
+      value: readQuery(rewritten.value).pairs.map((pair) => pair.text),
+      marks: rewritten.marks,
+    }
 
-    expect(rewritten.value).toBe(value)
+    expect(pairsRun).toEqual(expected)
+  })
+
+  it('should be skipped where only another mark is on', () => {
+    const value = toUrl('https://example.com/feed?id=1;page=2')
+    const otherContext = createContext({ ampersandEntity: true })
+    const expected: StepsRun<TableUrl> = { value, marks: [] }
+
+    expect(runSteps([semicolonSeparator], value, otherContext)).toEqual(expected)
   })
 })
