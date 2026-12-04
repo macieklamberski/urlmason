@@ -26,7 +26,7 @@ import type { SiteOrigin, TableUrl } from '../utils/urls.js'
 // One URL of a row: its main one or an alias.
 export type RowTemplate = Pick<
   ParsedTemplate,
-  'names' | 'optionalNames' | 'restName' | 'passedName'
+  'names' | 'optionalNames' | 'takenNames' | 'restName' | 'passedName'
 > &
   Pick<CompiledTemplate, 'orderPairs'> & {
     rowIndex: number

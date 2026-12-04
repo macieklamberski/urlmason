@@ -519,6 +519,8 @@ const compileRowTemplate = ({
   // A row whose host is one placeholder, on a table without hosts, serves any site, so nothing in
   // its URL names the platform, and only an any-host read takes it.
   const doesClaimUrls = jobs.hostName === undefined || hasHosts
+  // A tested entry matched any domain, so a host the template reads is checked as listed.
+  const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
   // The host as given and with an optional `www`, compiled on the first host asked about.
   let hostRegexes: Array<RegExp> | undefined
   const takesHost: RowTemplate['takesHost'] = (
@@ -534,9 +536,6 @@ const compileRowTemplate = ({
       return false
     }
 
-    // A tested entry matched any domain, so the host is checked as `readMatch` checks it.
-    const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
-
     if (!hasHostCheck || !isHostRead) {
       return true
     }
@@ -550,6 +549,29 @@ const compileRowTemplate = ({
 
     return isListedIn(hostname.split('.').slice(labelCount).join('.'), options.hosts?.tenant)
   }
+  // A URL's host and scheme under the names that hold them. A host is read with its port, as
+  // `forSite` fills it.
+  const toUrlJobValues = (url: URL): Record<string, string> => {
+    const values: Record<string, string> = {}
+
+    if (jobs.hostName !== undefined) {
+      setKey(values, jobs.hostName, url.host)
+    }
+
+    if (jobs.schemeName !== undefined) {
+      setKey(values, jobs.schemeName, url.protocol.slice(0, -1))
+    }
+
+    return values
+  }
+  // Where an offset in the decoded host and path sits in the path as written.
+  const toWrittenPathOffset = (tableUrl: TableUrl, offset: number): number | undefined => {
+    return toWrittenOffset(tableUrl.path, offset - tableUrl.hostname.length)
+  }
+  // The path as written from an offset, with the query and the fragment behind it.
+  const readWrittenFrom = (tableUrl: TableUrl, start: number): string => {
+    return `${tableUrl.path.slice(start)}${readWrittenRest(tableUrl)}`
+  }
   // The segments in front of whatever ends the path open.
   const openDepth = splitPath(path).length - (restName === undefined ? 0 : 1)
   // A reserved value is read as the URL spells it, so a URL it holds stays that URL: the text its
@@ -560,9 +582,8 @@ const compileRowTemplate = ({
     range: [number, number],
   ): string | undefined => {
     const writtenPath = tableUrl.path
-    const hostLength = tableUrl.hostname.length
-    const start = toWrittenOffset(writtenPath, range[0] - hostLength)
-    const end = toWrittenOffset(writtenPath, range[1] - hostLength)
+    const start = toWrittenPathOffset(tableUrl, range[0])
+    const end = toWrittenPathOffset(tableUrl, range[1])
 
     // A match that ends inside a character as written has no text of its own there.
     if (start === undefined || end === undefined) {
@@ -570,7 +591,7 @@ const compileRowTemplate = ({
     }
 
     if (name === restName) {
-      return `${writtenPath.slice(start)}${readWrittenRest(tableUrl)}`
+      return readWrittenFrom(tableUrl, start)
     }
 
     // The decoded path leaves out its trailing slash, which a value that ends the path holds.
@@ -627,10 +648,9 @@ const compileRowTemplate = ({
     const reservedRange = ranges[reservedGroup] ?? [0, 0]
     const segments = match.input.slice(listRange[0], reservedRange[1]).split('/')
     const writtenPath = tableUrl.path
-    const hostLength = tableUrl.hostname.length
     // The row read the reserved value as written already, so both ends fall between characters.
-    const listStart = toWrittenOffset(writtenPath, listRange[0] - hostLength)
-    const end = toWrittenOffset(writtenPath, reservedRange[1] - hostLength)
+    const listStart = toWrittenPathOffset(tableUrl, listRange[0])
+    const end = toWrittenPathOffset(tableUrl, reservedRange[1])
 
     if (listStart === undefined || end === undefined) {
       return params
@@ -647,7 +667,7 @@ const compileRowTemplate = ({
     let rest = ''
 
     if (split.reserved === restName) {
-      rest = `${writtenPath.slice(end)}${readWrittenRest(tableUrl)}`
+      rest = readWrittenFrom(tableUrl, end)
     }
 
     const hasListCheck = (checks[split.list] ?? rowChecks[split.list]) !== undefined
@@ -724,9 +744,6 @@ const compileRowTemplate = ({
       }
     }
 
-    // A tested entry matched any domain, so the host read is checked by `isListedHost`.
-    const isHostRead = jobs.hostName !== undefined || jobs.parentName !== undefined
-
     if (isHostChecked && hasHostCheck && isHostRead) {
       const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
       const isListed = isString(parentValue)
@@ -738,13 +755,8 @@ const compileRowTemplate = ({
       }
     }
 
-    // A host is read with its port, as `forSite` fills it.
-    if (jobs.hostName !== undefined) {
-      setKey(params, jobs.hostName, url.host)
-    }
-
-    if (jobs.schemeName !== undefined) {
-      setKey(params, jobs.schemeName, url.protocol.slice(0, -1))
+    for (const [name, value] of Object.entries(toUrlJobValues(url))) {
+      setKey(params, name, value)
     }
 
     if (reservedNames.length > 0 && !readReserved(match, tableUrl, params)) {
@@ -1018,7 +1030,7 @@ const compileRowTemplate = ({
     const pathname = isRespelled ? respellSlash(writtenPath) : writtenPath
     const hostPathText = `${hostname}${pathname}`
     const toPathOffset = (offset: number): number | undefined => {
-      const written = toWrittenOffset(writtenPath, offset - hostname.length)
+      const written = toWrittenPathOffset(tableUrl, offset)
 
       return written === undefined ? undefined : hostname.length + written
     }
@@ -1267,10 +1279,7 @@ const compileRowTemplate = ({
     // A passed query takes every pair no other part of the template names.
     if (parsed.passedName !== undefined && lowercaseNames.includes(parsed.passedName)) {
       for (const [index, pair] of pairs.entries()) {
-        if (
-          !flagIndexes.includes(index) &&
-          !isNamed(pair, [...ownNames, ...parsed.optionalNames])
-        ) {
+        if (!flagIndexes.includes(index) && !isNamed(pair, parsed.takenNames)) {
           lowercasePair(index)
         }
       }
@@ -1306,12 +1315,8 @@ const compileRowTemplate = ({
       hash = `#${respelledFragment.text}`
     }
 
-    if (jobs.hostName !== undefined) {
-      setKey(rawParams, jobs.hostName, { value: url.host, part: 'host' })
-    }
-
-    if (jobs.schemeName !== undefined) {
-      setKey(rawParams, jobs.schemeName, { value: url.protocol.slice(0, -1), part: 'host' })
+    for (const [name, value] of Object.entries(toUrlJobValues(url))) {
+      setKey(rawParams, name, { value, part: 'host' })
     }
 
     return {
@@ -1330,11 +1335,10 @@ const compileRowTemplate = ({
       .filter(([name]) => !everyReservedName.includes(name))
       .map(([, param]) => param.value)
     // A passed query takes every pair no other part of the template names.
-    const namedNames = [...ownNames, ...parsed.optionalNames]
     const passedPairs =
       parsed.passedName === undefined
         ? []
-        : rawRead.pairs.filter((pair) => !isNamed(pair, namedNames))
+        : rawRead.pairs.filter((pair) => !isNamed(pair, parsed.takenNames))
 
     return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
   }
@@ -1679,6 +1683,7 @@ const compileRowTemplate = ({
     names: built.names,
     ownNames,
     optionalNames: parsed.optionalNames,
+    takenNames: parsed.takenNames,
     hostNames,
     fixedQuery: fixedParams.map((param) => [param.name, unmarkBraces(param.value)]),
     valueNames: ownParams.filter((param) => param.value.includes('{')).map((param) => param.name),
