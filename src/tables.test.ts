@@ -67,6 +67,10 @@ type HostReadCase = HostCase & {
 const groupThenAlternativeRegex = /^(?:a)\.example\.com$|^c\.example\.com$/
 const anchorInGroupRegex = /^(?:blog$|feeds)\.example\.com$/
 const pipeInClassRegex = /^[$|a]$|^b$/
+const escapedDollarRegex = /^example\.com\$/
+const escapedDollarDigitsRegex = /^\d+\$/
+const escapedDollarAlternativeRegex = /^x\$|^\d+$/
+const escapedDollarHostRegex = /^a\.org\$|^example\.com$/
 const videoIdRegex = /^[\w-]{11}$/
 
 const checkedFormats = defineTable(
@@ -11391,6 +11395,20 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should read a value split by a check with an escaped dollar in an alternative', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/{slug}-{id}' }], {
+        checks: { id: escapedDollarAlternativeRegex },
+      })
+      const value = 'https://example.com/ab-12'
+      const expected: ReadValues<typeof table> = {
+        slug: 'ab',
+        id: '12',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a pattern in a shared segment up to the slash behind it', () => {
       const table = defineTable(
         [{ key: 'page', main: 'https://example.com/{board}-{user}/feed' }],
@@ -11582,6 +11600,18 @@ describe('defineTable', () => {
 
       expect(throwing).toThrow(
         'The check of id is a pattern without ^ at its start and $ at its end',
+      )
+    })
+
+    it('should throw for a pattern ending in an escaped dollar', () => {
+      const throwing = () => {
+        return defineTable([{ key: 'item', main: 'https://example.com/{a}-{b}' }], {
+          checks: { a: escapedDollarDigitsRegex },
+        })
+      }
+
+      expect(throwing).toThrow(
+        'The check of a is a pattern without ^ at its start and $ at its end',
       )
     })
 
@@ -15360,6 +15390,32 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+  })
+
+  describe('with an escaped dollar in a host pattern', () => {
+    it('should read a host listed by a pattern with an escaped dollar in an alternative', () => {
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed' }], {
+        hosts: { exact: [escapedDollarHostRegex] },
+      })
+      const value = 'https://example.com/feed'
+      const expected: ReadValues<typeof table> = {
+        scheme: 'https',
+        host: 'example.com',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+      expect(table.isOwnHost(value)).toBe(true)
+    })
+
+    it('should not take a host listed by a pattern ending in an escaped dollar', () => {
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed' }], {
+        hosts: { exact: [escapedDollarRegex] },
+      })
+      const value = 'https://example.com/feed'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
   })
 

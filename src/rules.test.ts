@@ -52,7 +52,8 @@ const wholeTextRegex = /^(.+)$/
 const anchoredRegex = /^\d+$/i
 
 const statefulChecks: Array<RegExp> = [/^\d+$/g, /^\d+$/y]
-const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/]
+const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/, /^\d+\$/]
+const escapedBackslashRegex = /^a\\$/
 const groupPatterns: Array<RegExp> = [
   /^(\w)\1$/,
   /^(\w)(\w)\2$/,
@@ -856,6 +857,11 @@ describe('validateCheckRegexAnchors', () => {
 
   it('should take an anchored pattern', () => {
     const throwing = () => validateCheckRegexAnchors('id', anchoredRegex)
+
+    expect(throwing).not.toThrow()
+  })
+  it('should take a pattern ending in an escaped backslash and the end anchor', () => {
+    const throwing = () => validateCheckRegexAnchors('id', escapedBackslashRegex)
 
     expect(throwing).not.toThrow()
   })
