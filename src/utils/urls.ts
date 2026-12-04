@@ -1,6 +1,7 @@
-import { decodePath, decodePercent, isHttpUrl, parseUrl } from 'trousse'
+import { decodePath, decodePercent, isHttpUrl, parseUrl, setKey } from 'trousse'
+import type { TemplateJobs } from '../templates.js'
 import { encodeParserText } from './escapes.js'
-import { trailingSlashRegex } from './paths.js'
+import { toWrittenOffset, trailingSlashRegex } from './paths.js'
 import { placeholderRegex } from './placeholders.js'
 import { cutHref, parseQuery, toUrlQuery, type UrlQuery } from './queries.js'
 
@@ -81,6 +82,30 @@ export const readQuery = (tableUrl: TableUrl): UrlQuery => {
   }
 
   return tableUrl.query
+}
+
+// A URL's host and scheme under the names a template holds them in. A host is read with its port,
+// as `forSite` fills it.
+export const toUrlJobValues = (
+  jobs: Pick<TemplateJobs, 'hostName' | 'schemeName'>,
+  url: URL,
+): Record<string, string> => {
+  const values: Record<string, string> = {}
+
+  if (jobs.hostName !== undefined) {
+    setKey(values, jobs.hostName, url.host)
+  }
+
+  if (jobs.schemeName !== undefined) {
+    setKey(values, jobs.schemeName, url.protocol.slice(0, -1))
+  }
+
+  return values
+}
+
+// Where an offset in the decoded host and path sits in the path as written.
+export const toWrittenPathOffset = (tableUrl: TableUrl, offset: number): number | undefined => {
+  return toWrittenOffset(tableUrl.path, offset - tableUrl.hostname.length)
 }
 
 // The query and fragment as the URL spells them, which a mark's rewrite of the query leaves alone.
