@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { UrlValue } from '../types.js'
-import { runSteps } from './steps.js'
+import { runSteps, type StepsRun } from './steps.js'
 import type { ValueContext } from './values.js'
 import { pipeEscape } from './values.js'
 
@@ -26,12 +26,24 @@ describe('pipeEscape', () => {
     expect(pipeEscape.run(value, context)).toBe(value)
   })
 
-  it('should be skipped where its mark is off', () => {
+  it('should run under its own mark and name it', () => {
     const value = { path: 'a%7Cb' }
-    const offContext: ValueContext = { lenient: {}, template: { pipeNames: ['path'] } }
+    const expected: StepsRun<Record<string, UrlValue>> = {
+      value: { path: 'a|b' },
+      marks: ['pipeEscape'],
+    }
 
-    const piped = runSteps([pipeEscape], value, offContext)
+    expect(runSteps([pipeEscape], value, context)).toEqual(expected)
+  })
 
-    expect(piped.value).toBe(value)
+  it('should be skipped where only another mark is on', () => {
+    const value = { path: 'a%7Cb' }
+    const otherContext: ValueContext = {
+      lenient: { slashRun: true },
+      template: { pipeNames: ['path'] },
+    }
+    const expected: StepsRun<Record<string, UrlValue>> = { value, marks: [] }
+
+    expect(runSteps([pipeEscape], value, otherContext)).toEqual(expected)
   })
 })
