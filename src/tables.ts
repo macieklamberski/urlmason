@@ -327,7 +327,15 @@ const compileRowTemplate = ({
     isSlashRun,
   }
   const compiled: CompiledTemplate = compileTemplate({ parsed, ...compileOptions })
-  const builtCompiled = hasBase ? compileTemplate({ parsed: built, ...compileOptions }) : compiled
+  // A template under a base is compiled again with the base on the first build.
+  let builtCompiled: CompiledTemplate | undefined = hasBase ? undefined : compiled
+  const getBuiltCompiled = (): CompiledTemplate => {
+    if (!builtCompiled) {
+      builtCompiled = compileTemplate({ parsed: built, ...compileOptions })
+    }
+
+    return builtCompiled
+  }
   const ownParams = compiled.params
   const { getCaptured } = compiled
   const toRefusal = (listParams: Record<string, UrlValue>): BuiltUrl['refusal'] => {
@@ -403,8 +411,17 @@ const compileRowTemplate = ({
   // A raw value and a reserved one are read from where the match of the value sits in the URL.
   const readFlags = 'di'
   const readOptions = { pathPattern: readPathSource, flags: readFlags }
+  // Compiled now, so a host entry or a check that breaks the pattern throws from `defineTable`.
   const asGivenRegex = toHostPathRegex({ ...readOptions, isWwwOptional: false })
-  const optionalWwwRegex = toHostPathRegex({ ...readOptions, isWwwOptional: true })
+  // The other regexes are compiled on first use, as most reads never reach them.
+  let optionalWwwRegex: RegExp | undefined
+  const getOptionalWwwRegex = (): RegExp => {
+    if (!optionalWwwRegex) {
+      optionalWwwRegex = toHostPathRegex({ ...readOptions, isWwwOptional: true })
+    }
+
+    return optionalWwwRegex
+  }
   const { caseKeptPathSource } = compiled
   const toReadPathRegex = (regex: RegExp, isWwwOptional: boolean, isAnyHost = false): ReadRegex => {
     if (caseKeptPathSource === undefined) {
@@ -416,12 +433,8 @@ const compileRowTemplate = ({
     return toReadRegex(regex, toHostPathRegex({ ...caseKeptOptions, isWwwOptional, isAnyHost }))
   }
   const asGivenReadRegex = toReadPathRegex(asGivenRegex, false)
-  const optionalWwwReadRegex = toReadPathRegex(optionalWwwRegex, true)
-  const builtRegex = toReadPathRegex(
-    toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true }),
-    false,
-    true,
-  )
+  let optionalWwwReadRegex: ReadRegex | undefined
+  let builtRegex: ReadRegex | undefined
   // A path that ends open takes any slash behind it, and an empty path is the root a URL always
   // has.
   // A value that reads as written and ends the path takes a slash behind it as its own, as an
@@ -778,7 +791,11 @@ const compileRowTemplate = ({
       return
     }
 
-    const regex = isWwwOptional ? optionalWwwReadRegex : asGivenReadRegex
+    if (isWwwOptional && !optionalWwwReadRegex) {
+      optionalWwwReadRegex = toReadPathRegex(getOptionalWwwRegex(), true)
+    }
+
+    const regex = (isWwwOptional && optionalWwwReadRegex) || asGivenReadRegex
 
     return readMatch(tableUrl, regex, true, toOriginValues(origin))
   }
@@ -1543,7 +1560,7 @@ const compileRowTemplate = ({
       return { refusal: 'table' }
     }
 
-    const values = builtCompiled.getValues(params)
+    const values = getBuiltCompiled().getValues(params)
 
     if (!values) {
       return {}
@@ -1576,12 +1593,19 @@ const compileRowTemplate = ({
       }
     }
 
-    const url = builtCompiled.fill(values, encoding, caseRawValues)
+    const url = getBuiltCompiled().fill(values, encoding, caseRawValues)
     // A base is read apart from the rest of the URL, as a read under a base takes it.
     const ownUrl = hasBase ? compiled.fill(values, encoding, caseRawValues) : url
     const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
     const tableUrl = parsedUrl && toTableUrl(parsedUrl)
     const base = hasBase ? { base: values['base*'] } : undefined
+    if (!builtRegex) {
+      builtRegex = toReadPathRegex(
+        toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true }),
+        false,
+        true,
+      )
+    }
     const writtenParams = tableUrl && readMatch(tableUrl, builtRegex, false, base)?.values
     // The checks see each value as the URL writes it, as `a%20b` as `a b` and `Alice` in a host
     // as `alice`, and a value no URL writes as given.
@@ -1660,7 +1684,7 @@ const compileRowTemplate = ({
     valueNames: ownParams.filter((param) => param.value.includes('{')).map((param) => param.name),
     readOwnPair,
     asGivenRegex,
-    optionalWwwRegex,
+    getOptionalWwwRegex,
     hostHint: toHostHint(),
     takesHost,
     isNamedHost: jobs.hostName !== undefined || !host.includes('{'),
@@ -1693,9 +1717,9 @@ const compileRowTemplate = ({
     orderPairs: compiled.orderPairs,
     getUrl,
     fillUrl: (params) => {
-      const values = builtCompiled.getValues(params)
+      const values = getBuiltCompiled().getValues(params)
 
-      return values && builtCompiled.fill(values)
+      return values && getBuiltCompiled().fill(values)
     },
   }
 }
@@ -1806,8 +1830,23 @@ const createTable = <const Row extends UrlRow>({
   const hostSuffixes = [...new Set(hostHints.flatMap((hint) => hint?.suffixes ?? []))]
   const isAnyHostTaken = hostHints.some((hint) => !hint)
   // A URL whose host and path no template takes is none of the rows, whatever its query.
-  const asGivenRegex = joinRegexes(claimed.map((candidate) => candidate.asGivenRegex))
-  const optionalWwwRegex = joinRegexes(claimed.map((candidate) => candidate.optionalWwwRegex))
+  // Joined on the first URL on a host the table takes.
+  let asGivenRegex: RegExp | undefined
+  let optionalWwwRegex: RegExp | undefined
+  const getAsGivenRegex = (): RegExp => {
+    if (!asGivenRegex) {
+      asGivenRegex = joinRegexes(claimed.map((candidate) => candidate.asGivenRegex))
+    }
+
+    return asGivenRegex
+  }
+  const getOptionalWwwRegex = (): RegExp => {
+    if (!optionalWwwRegex) {
+      optionalWwwRegex = joinRegexes(claimed.map((candidate) => candidate.getOptionalWwwRegex()))
+    }
+
+    return optionalWwwRegex
+  }
 
   const context: Omit<TableContext<Row>, 'readTemplate' | 'readTableTemplate' | 'isSameRead'> = {
     rows,
@@ -1823,8 +1862,8 @@ const createTable = <const Row extends UrlRow>({
     hostNames,
     hostSuffixes,
     isAnyHostTaken,
-    asGivenRegex,
-    optionalWwwRegex,
+    getAsGivenRegex,
+    getOptionalWwwRegex,
     createTable,
   }
   const { canTakeHost, readTemplate, readTableTemplate, readRawParams, readOwn, readRooted } =

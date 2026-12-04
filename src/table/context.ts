@@ -50,7 +50,7 @@ export type RowTemplate = Pick<
     ) => Array<[name: string, value: string]> | undefined
     // The host and path a URL the template takes matches, as given and with an optional `www`.
     asGivenRegex: RegExp
-    optionalWwwRegex: RegExp
+    getOptionalWwwRegex: () => RegExp
     hostHint?: HostHint
     // Whether the template reads a URL on a host, as a read gates the host.
     takesHost: (hostname: string, isWwwOptional?: boolean) => boolean
@@ -242,8 +242,9 @@ export type TableContext<Row extends UrlRow> = {
   hostNames: Set<string>
   hostSuffixes: Array<string>
   isAnyHostTaken: boolean
-  asGivenRegex: RegExp
-  optionalWwwRegex: RegExp
+  // The host and path any template takes, as given and with an optional `www`.
+  getAsGivenRegex: () => RegExp
+  getOptionalWwwRegex: () => RegExp
   createTable: <TableRow extends UrlRow>(
     input: TableInput<TableRow>,
   ) => TableParts<TableRow['key'], TableRow>

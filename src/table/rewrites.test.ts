@@ -16,8 +16,8 @@ const createContext = (lenient: UrlLenient): RewriteContext => {
   return {
     options: { lenient, hosts: { tenant: ['example.org'] } },
     lenient,
-    asGivenRegex,
-    optionalWwwRegex,
+    getAsGivenRegex: () => asGivenRegex,
+    getOptionalWwwRegex: () => optionalWwwRegex,
     claimed: [{ takesHost: (host) => host === 'example.com', isNamedHost: true }],
     canTakeHost: (hostname) => hostname.endsWith('example.com'),
   }

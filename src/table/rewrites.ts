@@ -13,7 +13,7 @@ import type { Step, StepMark } from './steps.js'
 
 export type RewriteContext = Pick<
   TableContext<UrlRow>,
-  'options' | 'lenient' | 'asGivenRegex' | 'optionalWwwRegex'
+  'options' | 'lenient' | 'getAsGivenRegex' | 'getOptionalWwwRegex'
 > & {
   claimed: Array<Pick<RowTemplate, 'takesHost' | 'isNamedHost'>>
   canTakeHost: (hostname: string) => boolean
@@ -28,8 +28,9 @@ const takesHostPath = (tableUrl: TableUrl, context: RewriteContext): boolean => 
     return false
   }
 
-  return [context.asGivenRegex, context.optionalWwwRegex].some((regex) =>
-    regex.test(tableUrl.hostPath),
+  return (
+    context.getAsGivenRegex().test(tableUrl.hostPath) ||
+    context.getOptionalWwwRegex().test(tableUrl.hostPath)
   )
 }
 
