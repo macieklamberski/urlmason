@@ -3482,6 +3482,43 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with non-ASCII fixed text in another case', () => {
+    it('should return undefined for a letter past ASCII in another case in the path', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/café/{id}' }])
+      const value = 'https://example.com/caf%C3%89/lunch'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a query value', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?f=café' }])
+      const value = 'https://example.com/lunch?f=caf%C3%89'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a query name', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?café=1' }])
+      const value = 'https://example.com/lunch?caf%C3%89=1'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a flag', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?café' }])
+      const value = 'https://example.com/lunch?caf%C3%89'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in the fragment', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/app#!/café/{id}' }])
+      const value = 'https://example.com/app#!/caf%C3%89/lunch'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+  })
+
   describe('with a list in a slot of one value', () => {
     const items = defineTable([
       { key: 'item', main: 'https://example.com/items/{ids}' },
@@ -6043,6 +6080,61 @@ describe('defineTable', () => {
   })
 
   describe('with the text case mark', () => {
+    const menus = defineTable(
+      [
+        { key: 'path', main: 'https://example.com/café/{id}' },
+        { key: 'query', main: 'https://example.com/menu/{id}?f=café' },
+        { key: 'fragment', main: 'https://example.com/app#!/café/{id}' },
+      ],
+      { lenient: { textCase: true } },
+    )
+
+    it('should return undefined for a letter past ASCII in another case in the path', () => {
+      const value = 'https://example.com/CAF%C3%89/lunch'
+
+      expect(menus.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a query value', () => {
+      const value = 'https://example.com/menu/lunch?f=CAF%C3%89'
+
+      expect(menus.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in the fragment', () => {
+      const value = 'https://example.com/app#!/CAF%C3%89/lunch'
+
+      expect(menus.readUrl(value)).toBeUndefined()
+    })
+
+    it('should write ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
+      const value = 'https://example.com/CAF%C3%A9/lunch'
+      const expected = 'https://example.com/caf%C3%A9/lunch'
+
+      expect(menus.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read ASCII letters in another case beside a letter past ASCII as lenient', () => {
+      const value = 'https://example.com/CAF%C3%A9/lunch'
+      const match = menus.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should write a query value with ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
+      const value = 'https://example.com/menu/lunch?f=CAF%C3%A9'
+      const expected = 'https://example.com/menu/lunch?f=caf%C3%A9'
+
+      expect(menus.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a fragment with ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
+      const value = 'https://example.com/app#!/CAF%C3%A9/lunch'
+      const expected = 'https://example.com/app#!/caf%C3%A9/lunch'
+
+      expect(menus.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read fixed text in any case under the deprecated fixed case mark', () => {
       const value = 'https://example.com/3751/Rss.aspx'
       const expected = 'https://example.com/3751/rss.aspx'
@@ -8212,7 +8304,7 @@ describe('defineTable', () => {
       expect(built).toBe(expected)
     })
 
-    it('should build a raw value with a letter outside ASCII under the value case mark', () => {
+    it('should build a raw value with a letter past ASCII under the value case mark', () => {
       const feeds = defineTable([{ key: 'press', main: 'https://example.com/{room}/latest.xml' }], {
         lenient: { valueCase: ['room'] },
       })
@@ -9008,7 +9100,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should read every letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value', () => {
+    it('should return undefined for another letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value', () => {
       const table = defineTable(
         [{ key: 'unit', main: 'https://example.com/units?q=µ{name}-{id}' }],
         {
@@ -9016,10 +9108,8 @@ describe('defineTable', () => {
         },
       )
       const value = 'https://example.com/units?q=%CE%BCmeter-AB-12'
-      const expected: ReadValues<typeof table> = { name: 'meter', id: 'AB-12' }
-      const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a long s of a shared query value written as a capital S', () => {
