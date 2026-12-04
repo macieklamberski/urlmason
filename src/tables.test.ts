@@ -2004,6 +2004,42 @@ describe('defineTable', () => {
       expect(table.buildUrl('channel', value)).toBe(expected)
     })
 
+    it('should build a key whose template another key writes with the query in another order', () => {
+      const table = defineTable([
+        { key: 'a', main: 'https://example.com/s?a={a}&b={b}' },
+        { key: 'b', main: 'https://example.com/s?b={b}&a={a}' },
+      ])
+      const value = {
+        a: '1',
+        b: '2',
+      }
+      const expected = 'https://example.com/s?b=2&a=1'
+
+      expect(table.buildUrl('b', value)).toBe(expected)
+    })
+
+    it('should build a key whose template another key writes under another scheme', () => {
+      const table = defineTable([
+        { key: 'a', main: 'http://example.com/p/{id}' },
+        { key: 'b', main: 'https://example.com/p/{id}' },
+      ])
+      const value = { id: '1' }
+      const expected = 'https://example.com/p/1'
+
+      expect(table.buildUrl('b', value)).toBe(expected)
+    })
+
+    it('should build each key whose template another key writes on another host', () => {
+      const table = defineTable([
+        { key: 'a', main: 'https://example.com/p/{id}' },
+        { key: 'b', main: 'https://example.org/p/{id}' },
+      ])
+      const value = { id: '1' }
+
+      expect(table.buildUrl('a', value)).toBe('https://example.com/p/1')
+      expect(table.buildUrl('b', value)).toBe('https://example.org/p/1')
+    })
+
     it('should build a value whose URL the table reads as its own key', () => {
       const value = { page: 'about' }
       const expected = 'https://example.com/about'
