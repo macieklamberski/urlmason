@@ -808,6 +808,12 @@ const compileRowTemplate = ({
       setKey(rawValues, name, listNames.has(name) ? value.split('/') : value)
     }
 
+    const restValue = restName === undefined ? undefined : rawValues[restName]
+
+    if (restName !== undefined && isString(restValue) && rawRead.rest) {
+      setKey(rawValues, restName, `${restValue}${rawRead.rest}`)
+    }
+
     if (origin?.writtenBase) {
       setKey(rawValues, 'base', origin.writtenBase)
     }

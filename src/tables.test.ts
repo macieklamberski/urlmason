@@ -8145,6 +8145,41 @@ describe('defineTable', () => {
 
       expect(rawValues).toEqual(expected)
     })
+    it('should read the query behind a reserved value that ends the template as written', () => {
+      const value = 'https://example.com/raw/https://example.org/p?id=1&q=a%20b'
+      const expected = { target: 'https://example.org/p?id=1&q=a%20b' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read the fragment behind a reserved value that ends the template as written', () => {
+      const value = 'https://example.com/raw/https://example.org/p#a%20b'
+      const expected = { target: 'https://example.org/p#a%20b' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read the query behind a reserved value split from a list as written', () => {
+      const table = defineTable([{ key: 'go', main: 'https://example.com{/options*}/{+source}' }], {
+        checks: { source: sourceRegex },
+      })
+      const value = 'https://example.com/a/b/https://example.org/p?id=1#top'
+      const expected = {
+        options: ['a', 'b'],
+        source: 'https://example.org/p?id=1#top',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should build the URL a reserved value that ends the template was read from', () => {
+      const value = 'https://example.com/raw/https://example.org/a%2Bb?q=a%2Bb#top'
+      const expected = 'https://example.com/raw/https://example.org/a%2Bb?q=a%2Bb#top'
+      const rawValues = pages.readUrl(value)?.rawValues
+      const built = pages.buildUrl('raw', rawValues, { rawValues })
+
+      expect(built).toBe(expected)
+    })
     it('should read a query value', () => {
       const value = 'https://example.com/search?q=Hyde+Park'
       const expected = { query: 'Hyde+Park' }

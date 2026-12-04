@@ -25,7 +25,7 @@ import {
 } from '../utils/placeholders.js'
 import { isNamed, isNameOf, type QueryPair, toFlagNames, toPair } from '../utils/queries.js'
 import type { MapText } from '../utils/texts.js'
-import { readQuery, toUrlJobValues, toWrittenPathOffset } from '../utils/urls.js'
+import { readQuery, readWrittenRest, toUrlJobValues, toWrittenPathOffset } from '../utils/urls.js'
 import type { RawParams, RowTemplate } from './context.js'
 
 // A part of a URL as written: its text, and the text and range of each value in it by group.
@@ -573,12 +573,23 @@ export const createRawReads = (context: RawContext): RawReads => {
       setKey(rawParams, name, { value, part: 'host' })
     }
 
+    // The query and the fragment behind the value that ends the template are part of it, with
+    // `%7C` as `|` where the pipe escape mark covers it, as its path is.
+    let rest: string | undefined
+
+    if (restName !== undefined) {
+      const writtenRest = readWrittenRest(tableUrl)
+
+      rest = pipeNames.includes(restName) ? toPipeText(writtenRest) : writtenRest
+    }
+
     return {
       params: rawParams,
       values: params,
       pathname: respelledHostPath.text.slice(hostname.length),
       pairs: respelledPairs,
       hash,
+      rest,
       isRespelled,
       isLoose,
     }
