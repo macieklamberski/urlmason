@@ -3,7 +3,7 @@ import type { ParsedTemplate } from '../templates.js'
 import { parseTemplate } from '../templates.js'
 import type { UrlKeyMatch, UrlLenient, UrlMatch, UrlReadOptions, UrlRow } from '../types.js'
 import { lowercaseMarked } from '../utils/checks.js'
-import { dropWww, hasHostWwwMark } from '../utils/hosts.js'
+import { hasHostWwwMark } from '../utils/hosts.js'
 import { toSegments } from '../utils/paths.js'
 import { basePlaceholder, openTailName, placeholderRegex } from '../utils/placeholders.js'
 import { isEntityText } from '../utils/queries.js'
@@ -81,13 +81,11 @@ export const createReads = <Row extends UrlRow>(
     let host = hostname
 
     while (!canTakeHost(host)) {
-      const bareHost = dropWww(host)
-
-      if (bareHost === host) {
+      if (!host.startsWith('www.')) {
         return false
       }
 
-      host = bareHost
+      host = host.slice('www.'.length)
     }
 
     return true

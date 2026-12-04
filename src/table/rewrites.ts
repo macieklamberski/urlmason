@@ -1,6 +1,6 @@
 import { parseUrl } from 'trousse'
 import type { UrlRow } from '../types.js'
-import { dropTenantWww, dropWww, isTenantLabelHost } from '../utils/hosts.js'
+import { dropTenantWww, isTenantLabelHost } from '../utils/hosts.js'
 import {
   cutHref,
   parseQuery,
@@ -59,11 +59,11 @@ export const hostWww: Step<TableUrl, RewriteContext> = {
       )
     }
 
-    const bareHost = dropWww(hostname)
-
-    if (bareHost === hostname || takesAsGiven(hostname, context.claimed)) {
+    if (!hostname.startsWith('www.') || takesAsGiven(hostname, context.claimed)) {
       return tableUrl
     }
+
+    const bareHost = hostname.slice('www.'.length)
 
     // `www` in front of a tenant's host is the tenant `www` mark's to read.
     const isTenantHost = isTenantLabelHost(bareHost, context.options)

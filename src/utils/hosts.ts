@@ -110,10 +110,14 @@ export const hasHostWwwMark = (options: UrlTableOptions): boolean => {
   return options.lenient?.hostWww === true
 }
 
-// A host without the one `www` label in front a read drops, so `www.www.example.com` is
-// `www.example.com`, never `example.com`.
+// A host as a host entry or a row's host is compared without `www`: one label dropped, so
+// `www.www.example.com` is `www.example.com`, and none from a host of two labels, as `www.com`.
 export const dropWww = (host: string): string => {
-  return host.startsWith('www.') ? host.slice('www.'.length) : host
+  if (!host.startsWith('www.') || !host.includes('.', 'www.'.length)) {
+    return host
+  }
+
+  return host.slice('www.'.length)
 }
 
 // Whether a host is one label under a tenant domain, as `alice.example.com` under `example.com`.
@@ -126,12 +130,10 @@ export const isTenantLabelHost = (host: string, options: UrlTableOptions): boole
 // covers one label, so only the host without `www` serves the tenant, and the main URL writes it.
 export const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl => {
   // One `www` only, so `www.www.example.com` is the tenant `www` where `www` can be a tenant.
-  const { hostname } = tableUrl
-  const bareHost = dropWww(hostname)
+  const isWwwFirst = tableUrl.hostname.startsWith('www.')
+  const bareHost = isWwwFirst ? tableUrl.hostname.slice('www.'.length) : tableUrl.hostname
   const isTenantWww =
-    options.lenient?.tenantWww === true &&
-    bareHost !== hostname &&
-    isTenantLabelHost(bareHost, options)
+    options.lenient?.tenantWww === true && isWwwFirst && isTenantLabelHost(bareHost, options)
   const url = isTenantWww ? parseUrl(tableUrl.url.href) : undefined
 
   if (!url) {

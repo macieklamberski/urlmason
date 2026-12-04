@@ -10604,6 +10604,33 @@ describe('defineTable', () => {
       })
     })
 
+    describe('with a fixed host of www and one more label', () => {
+      const rows = [{ key: 'user', main: 'https://www.com/{user}/feed' }]
+      const marked = defineTable(rows, { lenient: { hostWww: true } })
+
+      it('should read the host as written with the mark', () => {
+        const value = 'https://www.com/bob/feed'
+        const expected: WwwRead = {
+          isLenientMatch: false,
+          mainUrl: 'https://www.com/bob/feed',
+        }
+
+        expect(readWww(marked, value)).toEqual(expected)
+      })
+
+      it('should not read the host without www with the mark', () => {
+        const value = 'https://com/bob/feed'
+
+        expect(readWww(marked, value)).toBeUndefined()
+      })
+
+      it('should not take the host without www as an own host with the mark', () => {
+        const value = 'https://com/bob/feed'
+
+        expect(marked.isOwnHost(value)).toBe(false)
+      })
+    })
+
     describe('with a subdomain entry', () => {
       const plain = defineTable(tables.subdomainHost, { hosts: hosts.subdomainHost })
       const marked = defineTable(tables.subdomainHost, {
