@@ -257,7 +257,7 @@ export const createReads = <Row extends UrlRow>(
   ): TakenTemplate | undefined => {
     // Without the `www` mark a host reads only as a row writes it.
     if (!hasHostWwwMark(context.options)) {
-      if (!context.asGivenRegex.test(tableUrl.hostPath)) {
+      if (!context.getAsGivenRegex().test(tableUrl.hostPath)) {
         return
       }
 
@@ -266,7 +266,7 @@ export const createReads = <Row extends UrlRow>(
 
     // With `www` a tenant, a host as given wins, so `www.example.com` is the tenant `www`.
     const asGiven =
-      context.options.isWwwTenant && context.asGivenRegex.test(tableUrl.hostPath)
+      context.options.isWwwTenant && context.getAsGivenRegex().test(tableUrl.hostPath)
         ? findTemplate(tableUrl, false, origin, isPassedOn)
         : undefined
 
@@ -274,7 +274,7 @@ export const createReads = <Row extends UrlRow>(
       return asGiven
     }
 
-    if (context.optionalWwwRegex.test(tableUrl.hostPath)) {
+    if (context.getOptionalWwwRegex().test(tableUrl.hostPath)) {
       return findTemplate(tableUrl, true, origin, isPassedOn)
     }
   }
