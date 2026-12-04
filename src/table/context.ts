@@ -165,6 +165,9 @@ export type RawRead = {
   pairs: Array<QueryPair>
   // The fragment of a template that writes one, with its `#`.
   hash?: string
+  // The query and the fragment as written behind the value that ends the template, which holds
+  // them.
+  rest?: string
   // Whether the URL has the other trailing slash or fixed text in another case, which a main URL
   // writes as the template does.
   isRespelled: boolean
