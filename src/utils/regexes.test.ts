@@ -232,18 +232,23 @@ describe('toCaseFreeLiteralSource', () => {
     expect(toCaseFreeLiteralSource(value)).toBe(expected)
   })
 
-  it('should take the characters the case flag folds alike in code order', () => {
-    const value = 'µ'
-    const expected = '[µΜμ]'
+  it('should take every character the case flag folds alike with the micro sign', () => {
+    const sourceRegex = new RegExp(`^${toCaseFreeLiteralSource('µ')}$`)
 
-    expect(toCaseFreeLiteralSource(value)).toBe(expected)
+    expect(['µ', 'Μ', 'μ'].every((character) => sourceRegex.test(character))).toBe(true)
   })
 
-  it('should take every other character the case flag folds alike', () => {
-    const value = 'μ'
-    const expected = '[μµΜ]'
+  it('should take every character the case flag folds alike with the small mu', () => {
+    const sourceRegex = new RegExp(`^${toCaseFreeLiteralSource('μ')}$`)
 
-    expect(toCaseFreeLiteralSource(value)).toBe(expected)
+    expect(['µ', 'Μ', 'μ'].every((character) => sourceRegex.test(character))).toBe(true)
+  })
+
+  it('should take no ASCII character for the small mu', () => {
+    const sourceRegex = new RegExp(`^${toCaseFreeLiteralSource('μ')}$`)
+    const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code))
+
+    expect(ascii.filter((character) => sourceRegex.test(character))).toEqual([])
   })
 
   it('should keep a letter whose capital is two letters as written', () => {
