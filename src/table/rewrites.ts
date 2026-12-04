@@ -1,6 +1,6 @@
 import { parseUrl } from 'trousse'
 import type { UrlRow } from '../types.js'
-import { dropTenantWww, isListedIn } from '../utils/hosts.js'
+import { dropTenantWww, dropWww, isTenantLabelHost } from '../utils/hosts.js'
 import {
   cutHref,
   parseQuery,
@@ -59,16 +59,14 @@ export const hostWww: Step<TableUrl, RewriteContext> = {
       )
     }
 
-    if (!hostname.startsWith('www.') || takesAsGiven(hostname, context.claimed)) {
+    const bareHost = dropWww(hostname)
+
+    if (bareHost === hostname || takesAsGiven(hostname, context.claimed)) {
       return tableUrl
     }
 
-    const bareHost = hostname.slice('www.'.length)
     // `www` in front of a tenant's host is the tenant `www` mark's to read.
-    const isTenantHost = isListedIn(
-      bareHost.slice(bareHost.indexOf('.') + 1),
-      context.options.hosts?.tenant,
-    )
+    const isTenantHost = isTenantLabelHost(bareHost, context.options)
     const namedHosts = context.claimed.filter((candidate) => candidate.isNamedHost)
     const isTaken = !isTenantHost && takesAsGiven(bareHost, namedHosts)
     const url = isTaken ? parseUrl(tableUrl.url.href) : undefined
@@ -123,10 +121,12 @@ export const semicolonSeparator: Step<TableUrl, RewriteContext> = {
   },
 }
 
+// The rewrites of the host, as one `www` in front dropped.
+export const hostRewrites: Array<Step<TableUrl, RewriteContext>> = [tenantWww, hostWww]
+
 // The `www` rewrites go first, so the query rewrites test the host the rows name.
 export const urlRewrites: Array<Step<TableUrl, RewriteContext>> = [
-  tenantWww,
-  hostWww,
+  ...hostRewrites,
   ampersandEntity,
   semicolonSeparator,
 ]

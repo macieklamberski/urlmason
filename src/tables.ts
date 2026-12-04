@@ -10,7 +10,6 @@ import {
   parseUrl,
   pick,
   setKey,
-  stripWww,
   trimObject,
 } from 'trousse'
 import {
@@ -87,7 +86,7 @@ import {
 } from './utils/escapes.js'
 import {
   anyHostSource,
-  dropTenantWww,
+  dropWww,
   getListedDomain,
   type HostEntry,
   hasHostWwwMark,
@@ -116,7 +115,6 @@ import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import {
   joinRegexes,
   readQuery,
-  readTableUrl,
   readWrittenRest,
   type SiteOrigin,
   type TableUrl,
@@ -318,7 +316,7 @@ const compileRowTemplate = ({
   }: HostPathRegexOptions): RegExp => {
     const wwwSource = isWwwOptional ? '(?:www\\.)?' : ''
     const normalize = (value: string): string => {
-      return isWwwOptional ? stripWww(value) : value
+      return isWwwOptional ? dropWww(value) : value
     }
     const hostSources = [
       ...hosts.map((value) => {
@@ -431,7 +429,7 @@ const compileRowTemplate = ({
   const shape = `${shapePath}${isOpenEnded ? '#' : ''}?${shapeQuery}`
 
   const toHostNames = (value: string): Array<string> => {
-    const bare = stripWww(value.toLowerCase())
+    const bare = dropWww(value.toLowerCase())
 
     return [value.toLowerCase(), bare, `www.${bare}`]
   }
@@ -1302,7 +1300,7 @@ const createTable = <const Row extends UrlRow>({
     getOptionalWwwRegex,
     createTable,
   }
-  const { canTakeHost, readTemplate, readTableTemplate, readRawParams, readOwn, readRooted } =
+  const { readHost, readTemplate, readTableTemplate, readRawParams, readOwn, readRooted } =
     createReads(context)
 
   const readUrl: UrlTable<Key, Row>['readUrl'] = (url, readOptions) => {
@@ -1387,17 +1385,16 @@ const createTable = <const Row extends UrlRow>({
   // The table for one page: the scheme, a host of one placeholder and the tenant domain under
   // `hosts.tenant` come from the page URL, as `example.co.uk` for `alice.example.co.uk`. A value
   // the caller passes wins, so a caller passes the `base` the page names.
-  // Whether a URL is on a host some row reads, after the same `www` a read drops in front of a
-  // tenant label, whatever its path.
+  // Whether a URL is on a host some row reads, after the same `www` a read drops, whatever its
+  // path.
   const isOwnHost: UrlTable<Key, Row>['isOwnHost'] = (url) => {
-    const givenUrl = readTableUrl(url)
-    const tableUrl = givenUrl && dropTenantWww(givenUrl, options)
+    const hostname = readHost(url)
 
-    if (!tableUrl || !canTakeHost(tableUrl.hostname)) {
+    if (hostname === undefined) {
       return false
     }
 
-    return claimed.some((candidate) => candidate.takesHost(tableUrl.hostname))
+    return claimed.some((candidate) => candidate.takesHost(hostname))
   }
 
   const { buildUrl, buildUrls, findHiddenRows } = createBuilds({

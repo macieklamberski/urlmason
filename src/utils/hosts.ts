@@ -6,7 +6,6 @@ import {
   isHostOf,
   isString,
   parseUrl,
-  stripWww,
 } from 'trousse'
 import type { UrlHostCheck, UrlTableOptions } from '../types.js'
 import { groupReferenceRegex, splitAlternatives } from './regexes.js'
@@ -111,18 +110,28 @@ export const hasHostWwwMark = (options: UrlTableOptions): boolean => {
   return options.lenient?.hostWww === true
 }
 
+// A host without the one `www` label in front a read drops, so `www.www.example.com` is
+// `www.example.com`, never `example.com`.
+export const dropWww = (host: string): string => {
+  return host.startsWith('www.') ? host.slice('www.'.length) : host
+}
+
+// Whether a host is one label under a tenant domain, as `alice.example.com` under `example.com`.
+export const isTenantLabelHost = (host: string, options: UrlTableOptions): boolean => {
+  return isListedIn(host.slice(host.indexOf('.') + 1), options.hosts?.tenant)
+}
+
 // A URL whose host is `www` in front of a tenant label, as `www.alice.example.com`, read on the
 // tenant's host `alice.example.com` under the tenant `www` mark. A tenant domain's certificate
 // covers one label, so only the host without `www` serves the tenant, and the main URL writes it.
 export const dropTenantWww = (tableUrl: TableUrl, options: UrlTableOptions): TableUrl => {
   // One `www` only, so `www.www.example.com` is the tenant `www` where `www` can be a tenant.
-  const isWwwFirst = tableUrl.hostname.startsWith('www.')
-  const bareHost = isWwwFirst ? tableUrl.hostname.slice('www.'.length) : tableUrl.hostname
-  const parentDomain = bareHost.slice(bareHost.indexOf('.') + 1)
+  const { hostname } = tableUrl
+  const bareHost = dropWww(hostname)
   const isTenantWww =
     options.lenient?.tenantWww === true &&
-    isWwwFirst &&
-    isListedIn(parentDomain, options.hosts?.tenant)
+    bareHost !== hostname &&
+    isTenantLabelHost(bareHost, options)
   const url = isTenantWww ? parseUrl(tableUrl.url.href) : undefined
 
   if (!url) {
@@ -142,11 +151,10 @@ export const isListedHost = (
   options: UrlTableOptions,
   isWwwDropped = hasHostWwwMark(options),
 ): boolean => {
-  const bareHost = stripWww(host)
+  const bareHost = dropWww(host)
   const isWwwLabel = host !== bareHost
-  const parentDomain = host.slice(host.indexOf('.') + 1)
   const isTenantHost =
-    (!isWwwLabel || options.isWwwTenant === true) && isListedIn(parentDomain, options.hosts?.tenant)
+    (!isWwwLabel || options.isWwwTenant === true) && isTenantLabelHost(host, options)
 
   return (
     isListedIn(host, options.hosts?.exact) ||
