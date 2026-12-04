@@ -146,10 +146,11 @@ const hasUnlistedSelector = (
 
 // Fixed text in another case, as `/Blog` for `/blog`, can be another page on the server, so a
 // template refuses a URL in another case unless the fixed case mark lets it read, as a lenient
-// match.
+// match. The mark folds ASCII letters only, so a URL the `i` flag of the decoded read took for a
+// letter past ASCII in another case, as `/cafÉ` for `/café`, is refused with the mark or without.
 export const caseDrift: Gate<GateRead, GateContext> = (read, context) => {
   // A loose read, so an escape never lets the case in. A URL behind an open tail is read too.
-  const isRead = (isRespelled: boolean, isCaseFree: boolean): boolean => {
+  const isRead = (isRespelled: boolean, isCaseFree: boolean, isFlagFolded = false): boolean => {
     const rawRead = read.template.readRawParams(
       read.tableUrl,
       read.matches,
@@ -159,16 +160,23 @@ export const caseDrift: Gate<GateRead, GateContext> = (read, context) => {
       isCaseFree,
       true,
       true,
+      isFlagFolded,
     )
 
     return rawRead !== undefined
   }
 
-  if (isRead(false, false) || isRead(true, false) || !isRead(true, true)) {
+  if (isRead(false, false) || isRead(true, false)) {
     return 'taken'
   }
 
-  return context.lenient.textCase === true ? 'markTaken' : 'skipped'
+  if (isRead(true, true)) {
+    return context.lenient.textCase === true ? 'markTaken' : 'skipped'
+  }
+
+  // A URL no spelling reads is taken, as one that writes a value twice two ways, unless it reads
+  // with a letter past ASCII folded.
+  return isRead(true, true, true) ? 'skipped' : 'taken'
 }
 
 export const valueChecks: Gate<GateRead, GateContext> = (read) => {

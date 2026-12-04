@@ -149,18 +149,18 @@ export const createReads = <Row extends UrlRow>(
       const valueRun = runSteps(valueSteps, read.values, valueContext)
       const pipedParams = valueRun.value
       // The checks and everything that reads the values later see a marked value in lowercase.
-      const params = lowercaseMarked(
+      const lowercaseRead = lowercaseMarked(
         pipedParams,
         context.lenient.valueCase,
         context.checks,
         context.rowChecks[template.rowIndex],
       )
+      const params = lowercaseRead.values
       // A marked value whose copies the URL writes in two cases, as `alice` and `Alice`, is
       // lowercased in every copy, where no check refuses it in lowercase.
-      const isCopyLowercased = read.isCaseBlind && params !== pipedParams
       const lowercaseNames = Object.keys(params).filter((name) => {
         return (
-          (isCopyLowercased && (context.lenient.valueCase ?? []).includes(name)) ||
+          (read.isCaseBlind && lowercaseRead.names.includes(name)) ||
           !isSameValue(params[name], pipedParams[name], (left, right) => left === right)
         )
       })

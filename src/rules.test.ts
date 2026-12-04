@@ -52,7 +52,8 @@ const wholeTextRegex = /^(.+)$/
 const anchoredRegex = /^\d+$/i
 
 const statefulChecks: Array<RegExp> = [/^\d+$/g, /^\d+$/y]
-const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/]
+const unanchoredChecks: Array<RegExp> = [/\d+$/, /^\d+/, /^\d+\$/]
+const escapedBackslashRegex = /^a\\$/
 const groupPatterns: Array<RegExp> = [
   /^(\w)\1$/,
   /^(\w)(\w)\2$/,
@@ -859,6 +860,11 @@ describe('validateCheckRegexAnchors', () => {
 
     expect(throwing).not.toThrow()
   })
+  it('should take a pattern ending in an escaped backslash and the end anchor', () => {
+    const throwing = () => validateCheckRegexAnchors('id', escapedBackslashRegex)
+
+    expect(throwing).not.toThrow()
+  })
 })
 
 describe('validatePatternGroups', () => {
@@ -1086,6 +1092,32 @@ describe('validateCaseMark', () => {
     const throwing = () => validateCaseMark('feed', value, undefined)
 
     expect(throwing).not.toThrow()
+  })
+
+  it('should take values that share a segment with an empty mark', () => {
+    const value = parseTemplate('https://example.com/{user}-{lang}/feed')
+    const options: UrlLenient = { valueCase: [] }
+    const throwing = () => validateCaseMark('feed', value, options)
+
+    expect(throwing).not.toThrow()
+  })
+
+  it('should take values that share a segment under other lenient options', () => {
+    const value = parseTemplate('https://example.com/{user}-{lang}/feed')
+    const options: UrlLenient = { textCase: true, trailingSlash: true }
+    const throwing = () => validateCaseMark('feed', value, options)
+
+    expect(throwing).not.toThrow()
+  })
+
+  it('should throw for a marked value that shares a segment beside other lenient options', () => {
+    const value = parseTemplate('https://example.com/{user}-{lang}/feed')
+    const options: UrlLenient = { textCase: true, valueCase: ['lang'] }
+    const throwing = () => validateCaseMark('feed', value, options)
+
+    expect(throwing).toThrow(
+      'The feed row marks the case of lang, which shares a part of its URL with another value',
+    )
   })
 
   it('should take a marked value beside one list', () => {

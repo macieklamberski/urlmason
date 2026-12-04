@@ -255,19 +255,27 @@ describe('writeBase', () => {
 
 describe('isEntityText', () => {
   it('should return true for text that opens with amp;', () => {
-    expect(isEntityText('amp;b=2')).toBe(true)
+    const value = 'amp;b=2'
+
+    expect(isEntityText(value)).toBe(true)
   })
 
   it('should return true for text that opens with %23038;', () => {
-    expect(isEntityText('%23038;b=2')).toBe(true)
+    const value = '%23038;b=2'
+
+    expect(isEntityText(value)).toBe(true)
   })
 
   it('should return false for text that opens with %2339;', () => {
-    expect(isEntityText('%2339;s')).toBe(false)
+    const value = '%2339;s'
+
+    expect(isEntityText(value)).toBe(false)
   })
 
   it('should return false for text that holds amp; behind other letters', () => {
-    expect(isEntityText('stamp;x=1')).toBe(false)
+    const value = 'stamp;x=1'
+
+    expect(isEntityText(value)).toBe(false)
   })
 })
 

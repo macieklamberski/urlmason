@@ -809,6 +809,12 @@ const compileRowTemplate = ({
       setKey(rawValues, name, listNames.has(name) ? value.split('/') : value)
     }
 
+    const restValue = restName === undefined ? undefined : rawValues[restName]
+
+    if (restName !== undefined && isString(restValue) && rawRead.rest) {
+      setKey(rawValues, restName, `${restValue}${rawRead.rest}`)
+    }
+
     // Shared by every table reading the URL, so copied.
     if (origin?.writtenBase) {
       setKey(rawValues, 'base', [...origin.writtenBase])
@@ -1006,7 +1012,8 @@ const compileRowTemplate = ({
     const bareValues = Object.fromEntries(
       Object.entries(values).map(([name, value]) => [toBareName(name), value]),
     )
-    const lowercaseValues = lowercaseMarked(bareValues, lenient?.valueCase, checks, rowChecks)
+    const lowercaseRead = lowercaseMarked(bareValues, lenient?.valueCase, checks, rowChecks)
+    const lowercaseValues = lowercaseRead.values
 
     for (const name of Object.keys(values)) {
       setKey(values, name, lowercaseValues[toBareName(name)])
@@ -1016,17 +1023,15 @@ const compileRowTemplate = ({
     // `C+Plus` spells the value `c+plus`.
     const caseRawValues: UrlRawValues = { ...rawValues }
 
-    if (lowercaseValues !== bareValues) {
-      for (const name of lenient?.valueCase ?? []) {
-        const rawValue = caseRawValues[name]
+    for (const name of lowercaseRead.names) {
+      const rawValue = caseRawValues[name]
 
-        if (isString(rawValue)) {
-          setKey(caseRawValues, name, toLowerCaseValue(rawValue))
-        }
+      if (isString(rawValue)) {
+        setKey(caseRawValues, name, toLowerCaseValue(rawValue))
+      }
 
-        if (Array.isArray(rawValue)) {
-          setKey(caseRawValues, name, rawValue.map(toLowerCaseValue))
-        }
+      if (Array.isArray(rawValue)) {
+        setKey(caseRawValues, name, rawValue.map(toLowerCaseValue))
       }
     }
 
@@ -1047,7 +1052,7 @@ const compileRowTemplate = ({
     // The checks see each value as the URL writes it, as `a%20b` as `a b` and `Alice` in a host
     // as `alice`, and a value no URL writes as given.
     const readValues = writtenParams
-      ? lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks)
+      ? lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks).values
       : lowercaseValues
     const refusal = toRefusal(readValues)
 

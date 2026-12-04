@@ -67,6 +67,10 @@ type HostReadCase = HostCase & {
 const groupThenAlternativeRegex = /^(?:a)\.example\.com$|^c\.example\.com$/
 const anchorInGroupRegex = /^(?:blog$|feeds)\.example\.com$/
 const pipeInClassRegex = /^[$|a]$|^b$/
+const escapedDollarRegex = /^example\.com\$/
+const escapedDollarDigitsRegex = /^\d+\$/
+const escapedDollarAlternativeRegex = /^x\$|^\d+$/
+const escapedDollarHostRegex = /^a\.org\$|^example\.com$/
 const videoIdRegex = /^[\w-]{11}$/
 
 const checkedFormats = defineTable(
@@ -2004,6 +2008,42 @@ describe('defineTable', () => {
       expect(table.buildUrl('channel', value)).toBe(expected)
     })
 
+    it('should build a key whose template another key writes with the query in another order', () => {
+      const table = defineTable([
+        { key: 'a', main: 'https://example.com/s?a={a}&b={b}' },
+        { key: 'b', main: 'https://example.com/s?b={b}&a={a}' },
+      ])
+      const value = {
+        a: '1',
+        b: '2',
+      }
+      const expected = 'https://example.com/s?b=2&a=1'
+
+      expect(table.buildUrl('b', value)).toBe(expected)
+    })
+
+    it('should build a key whose template another key writes under another scheme', () => {
+      const table = defineTable([
+        { key: 'a', main: 'http://example.com/p/{id}' },
+        { key: 'b', main: 'https://example.com/p/{id}' },
+      ])
+      const value = { id: '1' }
+      const expected = 'https://example.com/p/1'
+
+      expect(table.buildUrl('b', value)).toBe(expected)
+    })
+
+    it('should build each key whose template another key writes on another host', () => {
+      const table = defineTable([
+        { key: 'a', main: 'https://example.com/p/{id}' },
+        { key: 'b', main: 'https://example.org/p/{id}' },
+      ])
+      const value = { id: '1' }
+
+      expect(table.buildUrl('a', value)).toBe('https://example.com/p/1')
+      expect(table.buildUrl('b', value)).toBe('https://example.org/p/1')
+    })
+
     it('should build a value whose URL the table reads as its own key', () => {
       const value = { page: 'about' }
       const expected = 'https://example.com/about'
@@ -3482,6 +3522,43 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with non-ASCII fixed text in another case', () => {
+    it('should return undefined for a letter past ASCII in another case in the path', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/café/{id}' }])
+      const value = 'https://example.com/caf%C3%89/lunch'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a query value', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?f=café' }])
+      const value = 'https://example.com/lunch?f=caf%C3%89'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a query name', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?café=1' }])
+      const value = 'https://example.com/lunch?caf%C3%89=1'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a flag', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?café' }])
+      const value = 'https://example.com/lunch?caf%C3%89'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in the fragment', () => {
+      const table = defineTable([{ key: 'menu', main: 'https://example.com/app#!/café/{id}' }])
+      const value = 'https://example.com/app#!/caf%C3%89/lunch'
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+  })
+
   describe('with a list in a slot of one value', () => {
     const items = defineTable([
       { key: 'item', main: 'https://example.com/items/{ids}' },
@@ -4167,6 +4244,30 @@ describe('defineTable', () => {
       lenient: { valueCase: ['base', 'user'] },
     })
 
+    const localeUsers = defineTable(
+      [{ key: 'user', main: 'https://example.com/{locale}/{user}' }],
+      { checks: { locale: regionLocaleRegex }, lenient: { valueCase: ['locale', 'user'] } },
+    )
+
+    const countryUsers = defineTable(
+      [
+        {
+          key: 'user',
+          main: 'https://example.com/{country}/{code}/{user}',
+          checks: { country: (_country, values) => values.code === 'GB' },
+        },
+      ],
+      { lenient: { valueCase: ['code', 'user'] } },
+    )
+
+    const regionUsers = defineTable(
+      [{ key: 'user', main: 'https://example.com/{locale}/{code}/{user}' }],
+      {
+        checks: { locale: regionLocaleRegex, code: uppercaseCodeRegex },
+        lenient: { valueCase: ['locale', 'code', 'user'] },
+      },
+    )
+
     const toKeyedTable = <Key extends string, Row>(
       table: UrlTable<Key, Row>,
       key: Key,
@@ -4551,6 +4652,65 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should lowercase a marked value where the check of another marked value refuses its lowercase', () => {
+      const value = 'https://example.com/en-US/Alice'
+      const expected: ReadValues<typeof localeUsers> = { locale: 'en-US', user: 'alice' }
+      const match = localeUsers.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a marked value lowercased beside one its check keeps as written as lenient', () => {
+      const value = 'https://example.com/en-US/Alice'
+      const expected: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
+        isExactMatch: false,
+        isLenientMatch: true,
+      }
+
+      expect(localeUsers.readUrl(value)).toMatchObject(expected)
+    })
+
+    it('should write the main URL with only the value a check refuses in lowercase as written', () => {
+      const value = 'https://example.com/en-US/Alice'
+      const expected = 'https://example.com/en-US/alice'
+
+      expect(localeUsers.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build only the value a check refuses in lowercase as written', () => {
+      const value = {
+        locale: 'en-US',
+        user: 'Alice',
+      }
+      const expected = 'https://example.com/en-US/alice'
+
+      expect(localeUsers.buildUrl('user', value)).toBe(expected)
+    })
+
+    it('should lowercase a marked value where a row check of another value refuses only another marked value in lowercase', () => {
+      const value = 'https://example.com/uk/GB/Alice'
+      const expected: ReadValues<typeof countryUsers> = {
+        country: 'uk',
+        code: 'GB',
+        user: 'alice',
+      }
+      const match = countryUsers.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should keep two marked values their checks refuse in lowercase as written beside one lowercased', () => {
+      const value = 'https://example.com/en-US/GB/Alice'
+      const expected: ReadValues<typeof regionUsers> = {
+        locale: 'en-US',
+        code: 'GB',
+        user: 'alice',
+      }
+      const match = regionUsers.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should run a check that reads the tail on the value in lowercase', () => {
       const value = 'https://example.com/Alice/feed'
       const expected: ReadValues<typeof tailChecked> = { user: 'alice' }
@@ -4754,7 +4914,7 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should keep every value as given where a check refuses one of them in lowercase', () => {
+    it('should keep only the value a check refuses in lowercase as given', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/{lang}/{topic}' }], {
         checks: { lang: uppercaseCodeRegex },
         lenient: { valueCase: ['lang', 'topic'] },
@@ -4763,7 +4923,7 @@ describe('defineTable', () => {
         lang: 'EN',
         topic: 'News',
       }
-      const expected = 'https://example.com/EN/News'
+      const expected = 'https://example.com/EN/news'
 
       expect(table.buildUrl('feed', value)).toBe(expected)
     })
@@ -6043,6 +6203,61 @@ describe('defineTable', () => {
   })
 
   describe('with the text case mark', () => {
+    const menus = defineTable(
+      [
+        { key: 'path', main: 'https://example.com/café/{id}' },
+        { key: 'query', main: 'https://example.com/menu/{id}?f=café' },
+        { key: 'fragment', main: 'https://example.com/app#!/café/{id}' },
+      ],
+      { lenient: { textCase: true } },
+    )
+
+    it('should return undefined for a letter past ASCII in another case in the path', () => {
+      const value = 'https://example.com/CAF%C3%89/lunch'
+
+      expect(menus.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in a query value', () => {
+      const value = 'https://example.com/menu/lunch?f=CAF%C3%89'
+
+      expect(menus.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a letter past ASCII in another case in the fragment', () => {
+      const value = 'https://example.com/app#!/CAF%C3%89/lunch'
+
+      expect(menus.readUrl(value)).toBeUndefined()
+    })
+
+    it('should write ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
+      const value = 'https://example.com/CAF%C3%A9/lunch'
+      const expected = 'https://example.com/caf%C3%A9/lunch'
+
+      expect(menus.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read ASCII letters in another case beside a letter past ASCII as lenient', () => {
+      const value = 'https://example.com/CAF%C3%A9/lunch'
+      const match = menus.readUrl(value)
+
+      expect(match?.isLenientMatch).toBe(true)
+    })
+
+    it('should write a query value with ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
+      const value = 'https://example.com/menu/lunch?f=CAF%C3%A9'
+      const expected = 'https://example.com/menu/lunch?f=caf%C3%A9'
+
+      expect(menus.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write a fragment with ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
+      const value = 'https://example.com/app#!/CAF%C3%A9/lunch'
+      const expected = 'https://example.com/app#!/caf%C3%A9/lunch'
+
+      expect(menus.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read fixed text in any case under the deprecated fixed case mark', () => {
       const value = 'https://example.com/3751/Rss.aspx'
       const expected = 'https://example.com/3751/rss.aspx'
@@ -8109,6 +8324,41 @@ describe('defineTable', () => {
 
       expect(rawValues).toEqual(expected)
     })
+    it('should read the query behind a reserved value that ends the template as written', () => {
+      const value = 'https://example.com/raw/https://example.org/p?id=1&q=a%20b'
+      const expected = { target: 'https://example.org/p?id=1&q=a%20b' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read the fragment behind a reserved value that ends the template as written', () => {
+      const value = 'https://example.com/raw/https://example.org/p#a%20b'
+      const expected = { target: 'https://example.org/p#a%20b' }
+      const rawValues = pages.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should read the query behind a reserved value split from a list as written', () => {
+      const table = defineTable([{ key: 'go', main: 'https://example.com{/options*}/{+source}' }], {
+        checks: { source: sourceRegex },
+      })
+      const value = 'https://example.com/a/b/https://example.org/p?id=1#top'
+      const expected = {
+        options: ['a', 'b'],
+        source: 'https://example.org/p?id=1#top',
+      }
+      const rawValues = table.readUrl(value)?.rawValues
+
+      expect(rawValues).toEqual(expected)
+    })
+    it('should build the URL a reserved value that ends the template was read from', () => {
+      const value = 'https://example.com/raw/https://example.org/a%2Bb?q=a%2Bb#top'
+      const expected = 'https://example.com/raw/https://example.org/a%2Bb?q=a%2Bb#top'
+      const rawValues = pages.readUrl(value)?.rawValues
+      const built = pages.buildUrl('raw', rawValues, { rawValues })
+
+      expect(built).toBe(expected)
+    })
     it('should read a query value', () => {
       const value = 'https://example.com/search?q=Hyde+Park'
       const expected = { query: 'Hyde+Park' }
@@ -8212,7 +8462,7 @@ describe('defineTable', () => {
       expect(built).toBe(expected)
     })
 
-    it('should build a raw value with a letter outside ASCII under the value case mark', () => {
+    it('should build a raw value with a letter past ASCII under the value case mark', () => {
       const feeds = defineTable([{ key: 'press', main: 'https://example.com/{room}/latest.xml' }], {
         lenient: { valueCase: ['room'] },
       })
@@ -9008,7 +9258,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should read every letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value', () => {
+    it('should return undefined for another letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value', () => {
       const table = defineTable(
         [{ key: 'unit', main: 'https://example.com/units?q=µ{name}-{id}' }],
         {
@@ -9016,10 +9266,8 @@ describe('defineTable', () => {
         },
       )
       const value = 'https://example.com/units?q=%CE%BCmeter-AB-12'
-      const expected: ReadValues<typeof table> = { name: 'meter', id: 'AB-12' }
-      const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
+      expect(table.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a long s of a shared query value written as a capital S', () => {
@@ -11391,6 +11639,20 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
+    it('should read a value split by a check with an escaped dollar in an alternative', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/{slug}-{id}' }], {
+        checks: { id: escapedDollarAlternativeRegex },
+      })
+      const value = 'https://example.com/ab-12'
+      const expected: ReadValues<typeof table> = {
+        slug: 'ab',
+        id: '12',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a pattern in a shared segment up to the slash behind it', () => {
       const table = defineTable(
         [{ key: 'page', main: 'https://example.com/{board}-{user}/feed' }],
@@ -11582,6 +11844,18 @@ describe('defineTable', () => {
 
       expect(throwing).toThrow(
         'The check of id is a pattern without ^ at its start and $ at its end',
+      )
+    })
+
+    it('should throw for a pattern ending in an escaped dollar', () => {
+      const throwing = () => {
+        return defineTable([{ key: 'item', main: 'https://example.com/{a}-{b}' }], {
+          checks: { a: escapedDollarDigitsRegex },
+        })
+      }
+
+      expect(throwing).toThrow(
+        'The check of a is a pattern without ^ at its start and $ at its end',
       )
     })
 
@@ -15440,6 +15714,32 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+  })
+
+  describe('with an escaped dollar in a host pattern', () => {
+    it('should read a host listed by a pattern with an escaped dollar in an alternative', () => {
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed' }], {
+        hosts: { exact: [escapedDollarHostRegex] },
+      })
+      const value = 'https://example.com/feed'
+      const expected: ReadValues<typeof table> = {
+        scheme: 'https',
+        host: 'example.com',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+      expect(table.isOwnHost(value)).toBe(true)
+    })
+
+    it('should not take a host listed by a pattern ending in an escaped dollar', () => {
+      const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed' }], {
+        hosts: { exact: [escapedDollarRegex] },
+      })
+      const value = 'https://example.com/feed'
+
+      expect(table.readUrl(value)).toBeUndefined()
     })
   })
 
