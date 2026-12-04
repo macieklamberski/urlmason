@@ -2374,6 +2374,14 @@ describe('defineTable', () => {
       expect(page?.buildUrl('feed')).toBeUndefined()
     })
 
+    it('should leave a path value named undefined to the caller on a template with no host slot', () => {
+      const value = 'https://example.com/about'
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/{undefined}/feed' }])
+      const page = table.forSite(value)
+
+      expect(page?.buildUrl('feed')).toBeUndefined()
+    })
+
     it('should check an IPv6 host of the page without its port', () => {
       const table = defineTable([
         {
