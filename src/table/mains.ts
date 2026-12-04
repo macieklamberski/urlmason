@@ -217,7 +217,7 @@ export const createMains = <Row extends UrlRow>(
       .filter((pair) => {
         return (
           pair.text &&
-          !isNamed(pair, [...main.ownNames, ...main.optionalNames]) &&
+          !isNamed(pair, main.takenNames) &&
           !main.isFlagPair(pair, values) &&
           main.passedName === undefined
         )

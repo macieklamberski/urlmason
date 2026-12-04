@@ -150,6 +150,8 @@ export type ParsedTemplate = {
   params: Array<TemplateParam>
   // The query names a URL may carry, as `{?max-results,q}` or, behind a query, `{&q}`.
   optionalNames: Array<string>
+  // The query names a pair is taken under: the template's own and its optional ones.
+  takenNames: Array<string>
   // The values read as the URL spells them, as `url` of `/proxy/{+url}`. The path writes each as
   // `{url}`.
   reservedNames: Array<string>
@@ -904,6 +906,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     names: toPlaceholderNames(templateText),
     params,
     optionalNames,
+    takenNames: [...params.map((param) => param.name), ...optionalNames],
     reservedNames,
     restName: isRest ? lastName : undefined,
     listSplit,
@@ -1059,7 +1062,7 @@ export const compileTemplate = ({
       ...toQueryRegexes({ text, capture: pathCapture }),
     }
   })
-  const takenNames = [...parsed.params.map((param) => param.name), ...parsed.optionalNames]
+  const { takenNames } = parsed
   // A pair under a name the template takes is no flag, as `print` of `?p{id}&print`.
   const matchFlagPattern = (flag: CompiledNameFlag, name: string): RegExpExecArray | undefined => {
     if (isNameOf(name, takenNames)) {
