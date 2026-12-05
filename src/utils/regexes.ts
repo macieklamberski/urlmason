@@ -1,12 +1,13 @@
 import { escapeRegex } from 'trousse'
 import { mapEscapes } from './escapes.js'
-import { type MapText, toFoldedCharacter } from './texts.js'
+import type { MapText } from './texts.js'
 
 // A backreference, as `\1` or `\k<name>`, and a named group, as `(?<name>`.
 export const groupReferenceRegex = /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)|\(\?<(?![=!])/
 // The end anchor, a `$` behind an even run of backslashes, as in `^\d+$` and `^a\\$`, not `^a\$`.
 export const endAnchorRegex = /(?<=(?<!\\)(?:\\\\)*)\$$/
 const hexLetterRegex = /[a-f]/i
+const asciiLetterRegex = /^[a-z]$/i
 export const slashesRegex = /\/+/
 // An escape that takes the same text under either case flag, as `\d`, `\W` and `\.`.
 export const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
@@ -82,53 +83,17 @@ export const toLiteralSource = (text: string): string => {
   return mapEscapes(text, escapeRegex, toTripletSource)
 }
 
-// The characters of the first plane that the `i` flag folds to another one, by what it folds them
-// to, as `µ` and `μ` for `Μ`, built on first use. A character it folds to itself is left out.
-let foldedCharacters: Map<string, Array<string>> | undefined
-
-const getFoldedCharacters = (): Map<string, Array<string>> => {
-  if (!foldedCharacters) {
-    foldedCharacters = new Map()
-
-    for (let code = 0; code <= 0xffff; code++) {
-      const character = String.fromCharCode(code)
-      const folded = toFoldedCharacter(character)
-
-      if (folded === character) {
-        continue
-      }
-
-      const characters = foldedCharacters.get(folded)
-
-      if (characters) {
-        characters.push(character)
-      } else {
-        foldedCharacters.set(folded, [character])
-      }
-    }
-  }
-
-  return foldedCharacters
-}
-
-// A character as a pattern that takes every character the `i` flag folds alike, the character
-// itself first. One the flag folds with no other, as `ß`, stays as written.
+// A character as a pattern that takes it in either case, the character itself first, as `[pP]` for
+// `p`. Only the letters A to Z fold, as in every other case rule of a read.
 const toCaseFreeCharacterSource = (character: string): string => {
-  const folded = toFoldedCharacter(character)
-  const group = [...(getFoldedCharacters().get(folded) ?? [])]
-
-  if (toFoldedCharacter(folded) === folded) {
-    group.push(folded)
-    group.sort((left, right) => left.charCodeAt(0) - right.charCodeAt(0))
-  }
-
-  const others = group.filter((other) => other !== character)
-
-  if (others.length === 0) {
+  if (!asciiLetterRegex.test(character)) {
     return escapeRegex(character)
   }
 
-  return `[${character}${others.join('')}]`
+  const lower = character.toLowerCase()
+  const other = character === lower ? character.toUpperCase() : lower
+
+  return `[${character}${other}]`
 }
 
 // Fixed text as a pattern that takes it in any letter case without the `i` flag, as `[pP]` for `p`.
