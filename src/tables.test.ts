@@ -286,6 +286,18 @@ describe('defineTable', () => {
     checks: { locale: isLocale },
   })
 
+  const sharedMains = defineTable(
+    [
+      { key: 'episode', main: 'https://{show}.example.com/{n}-{slug}' },
+      {
+        key: 'episodeEmbed',
+        main: 'https://{show}.example.com/{n}-{slug}',
+        aliases: ['https://{show}.example.com/{n}-{slug}/embed'],
+      },
+    ],
+    { hosts: { tenant: ['example.com'] } },
+  )
+
   const spellings = defineTable([
     {
       key: 'posts',
@@ -2609,6 +2621,27 @@ describe('defineTable', () => {
   })
 
   describe('getMainUrl', () => {
+    it('should write an alias as the main URL its row shares with an earlier row', () => {
+      const value = 'https://a.example.com/1-hello/embed'
+      const expected = 'https://a.example.com/1-hello'
+
+      expect(sharedMains.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write an alias strictly as the main URL its row shares with an earlier row', () => {
+      const value = 'https://a.example.com/1-hello/embed'
+      const expected = 'https://a.example.com/1-hello'
+
+      expect(sharedMains.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should write the main URL of the earlier row that shares it', () => {
+      const value = 'http://a.example.com/1-hello'
+      const expected = 'https://a.example.com/1-hello'
+
+      expect(sharedMains.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write an alias on another host as the main URL', () => {
       const value = 'https://example.com/alice/rss20.xml'
       const expected = 'https://feeds.example.com/alice/rss20.xml'
