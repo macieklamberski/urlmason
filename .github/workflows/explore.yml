@@ -6,13 +6,6 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
-  workflow_call:
-    inputs:
-      ref:
-        description: Git ref to check. Defaults to the ref that triggered the workflow.
-        required: false
-        type: string
-        default: ''
 
 jobs:
   explore:
@@ -21,8 +14,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

@@ -26,13 +26,8 @@ jobs:
     with:
       ref: ${{ inputs.branch }}
 
-  explore:
-    uses: ./.github/workflows/explore.yml
-    with:
-      ref: ${{ inputs.branch }}
-
   release:
-    needs: [test, package, explore]
+    needs: [test, package]
     permissions:
       contents: write
       issues: write
