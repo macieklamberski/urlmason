@@ -30,6 +30,7 @@ type PlayerRow = UrlRow & { ratio?: string }
 
 const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
+const nodeIdRegex = /^\d+:\d+$/
 const hexRegex = /^[0-9a-f]+$/i
 const exampleHostRegex = /^example\.(?:com|org)$/
 const exampleSuffixRegex = /^example\.(?:de|fr)$/
@@ -314,6 +315,18 @@ describe('defineTable', () => {
       { key: 'other', main: 'https://embed.example.com/gb/podcast/{gbId}' },
     ],
     { checks: { id: digitsRegex, gbId: digitsRegex } },
+  )
+
+  const nodes = defineTable(
+    [
+      { key: 'node', main: 'https://example.com/n/{node-id}' },
+      {
+        key: 'file',
+        main: 'https://example.com/file/{key}{?node-id}',
+        aliases: ['https://example.com/embed?url=https://example.com/file/{key}?node-id={node-id}'],
+      },
+    ],
+    { checks: { 'node-id': nodeIdRegex } },
   )
 
   const spellings = defineTable([
@@ -1526,6 +1539,31 @@ describe('defineTable', () => {
   describe('readUrl', () => {
     const teams = defineTable([{ key: 'team', main: 'https://example.com/team?id={id}' }])
 
+    it('should read a value whose name holds a hyphen', () => {
+      const value = 'https://example.com/n/1:217'
+      const expected = { 'node-id': '1:217' }
+      const read = nodes.readUrl(value)
+
+      expect(read?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a value whose name holds a hyphen and fails its check', () => {
+      const value = 'https://example.com/n/abc'
+
+      expect(nodes.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a value whose name holds a hyphen inside a URL in a query value', () => {
+      const value = 'https://example.com/embed?url=https://example.com/file/abc?node-id=1:217'
+      const expected = {
+        key: 'abc',
+        'node-id': '1:217',
+      }
+      const read = nodes.readUrl(value)
+
+      expect(read?.values).toEqual(expected)
+    })
+
     it('should type the values of a key as its templates name them', () => {
       const table = defineTable([
         { key: 'user', main: 'https://example.com/u/{user}{?page}' },
@@ -1972,6 +2010,19 @@ describe('defineTable', () => {
       { key: 'rss', main: 'https://example.com/feed' },
       { key: 'page', main: 'https://example.com/{page}' },
     ])
+
+    it('should build a value whose name holds a hyphen', () => {
+      const value = { 'node-id': '1:217' }
+      const expected = 'https://example.com/n/1:217'
+
+      expect(nodes.buildUrl('node', value)).toBe(expected)
+    })
+
+    it('should return undefined for a value whose name holds a hyphen and fails its check', () => {
+      const value = { 'node-id': 'abc' }
+
+      expect(nodes.buildUrl('node', value)).toBeUndefined()
+    })
 
     it('should build nothing for a value whose URL the table reads as another key', () => {
       const value = { page: 'feed' }
@@ -2639,6 +2690,13 @@ describe('defineTable', () => {
   })
 
   describe('getMainUrl', () => {
+    it('should write a value whose name holds a hyphen from a URL in a query value', () => {
+      const value = 'https://example.com/embed?url=https://example.com/file/abc?node-id=1:217'
+      const expected = 'https://example.com/file/abc?node-id=1:217'
+
+      expect(nodes.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write an alias as the main URL its row shares with an earlier row', () => {
       const value = 'https://a.example.com/1-hello/embed'
       const expected = 'https://a.example.com/1-hello'

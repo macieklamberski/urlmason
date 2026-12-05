@@ -69,17 +69,17 @@ const expressionRegex = /\{([^{}]*)\}/g
 const braceRegex = /[{}]/
 // An old spelling of a list and of the open tail, with the slash in front of the brace: `/{name*}`
 // and `/{*}`. The slashes after the scheme are no path.
-const oldListRegex = /(?<!\/)\/\{(\w*)\*\}/
-// A value, and a list with its slash.
-const plainExpressionRegex = /^(?:\w+|\/\w+\*)$/
+const oldListRegex = /(?<!\/)\/\{([\w-]*)\*\}/
+// A value, and a list with its slash. A name may hold a hyphen, as `{node-id}`.
+const plainExpressionRegex = /^(?:[\w-]+|\/[\w-]+\*)$/
 // Query names a URL may carry, as `{?max-results,q}`, and behind a fixed query `{&q}`. A name may
 // hold a hyphen, as the platforms write them. The last may be a passed query, as `{?page,query*}`.
 const optionalQueryExpressionRegex = /^[?&][\w-]+(?:,[\w-]+)*\*?$/
 // A reserved value, as `{+url}`.
-const reservedExpressionRegex = /^\+\w+$/
+const reservedExpressionRegex = /^\+[\w-]+$/
 const reservedAnywhereRegex = /\{\+[^{}]*\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
-const fragmentExpressionRegex = /^#\w+$/
+const fragmentExpressionRegex = /^#[\w-]+$/
 // A list and query names are no part of a fragment.
 const fragmentRefusedRegex = /\{[/?&#]/
 // An expression with the next one right behind it, as `{first}` of `{first}{second}`.

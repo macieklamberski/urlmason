@@ -2,9 +2,9 @@ import { isAnyOf } from 'trousse'
 import type { MapText } from './texts.js'
 
 // A list holds the slash in front of it, `{/name*}`, which the name leaves out.
-export const placeholderRegex = /\{\/?(\w+\*?)\}/g
+export const placeholderRegex = /\{\/?([\w-]+\*?)\}/g
 // A placeholder as written, kept by `split`.
-export const placeholderTextRegex = /(\{\/?\w+\*?\})/
+export const placeholderTextRegex = /(\{\/?[\w-]+\*?\})/
 
 // An escaped brace in a query value is fixed text, as `%7Bid%7D`. It is held as a private-use mark
 // while the value is decoded, so no placeholder is read in it, and written back as the brace.
