@@ -8,6 +8,7 @@ export type {
   UrlHosts,
   UrlKeyMatch,
   UrlLenient,
+  UrlMainOptions,
   UrlMap,
   UrlMatch,
   UrlRawValues,

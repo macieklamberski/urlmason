@@ -1,7 +1,14 @@
-import { decodePath, isAnyOf, omit } from 'trousse'
+import { decodePath, isAnyOf, omit, parseUrl } from 'trousse'
 import type { ParsedTemplate } from '../templates.js'
 import { parseTemplate } from '../templates.js'
-import type { UrlKeyMatch, UrlLenient, UrlMatch, UrlReadOptions, UrlRow } from '../types.js'
+import type {
+  UrlKeyMatch,
+  UrlLenient,
+  UrlMainOptions,
+  UrlMatch,
+  UrlReadOptions,
+  UrlRow,
+} from '../types.js'
 import { lowercaseMarked } from '../utils/checks.js'
 import { hasHostWwwMark } from '../utils/hosts.js'
 import { toSegments } from '../utils/paths.js'
@@ -9,6 +16,7 @@ import { basePlaceholder, openTailName, placeholderRegex } from '../utils/placeh
 import { isEntityText } from '../utils/queries.js'
 import { copyRow } from '../utils/rows.js'
 import {
+  type RootedUrl,
   readQuery,
   readRootedUrl,
   readTableUrl,
@@ -59,6 +67,7 @@ export type TableReads<Row extends UrlRow> = {
   readRawParams: (found: FoundTemplate, isTailTaken?: boolean) => RawRead | undefined
   readOwn: (url: string, origin?: ReadOrigin) => UrlMatch<Row['key'], Row> | undefined
   readRooted: (url: string, readOptions: UrlReadOptions) => UrlMatch<Row['key'], Row> | undefined
+  getRootedMainUrl: (url: string, mainOptions: UrlMainOptions) => string | undefined
 }
 
 export const createReads = <Row extends UrlRow>(
@@ -429,9 +438,20 @@ export const createReads = <Row extends UrlRow>(
     return rootTables
   }
 
-  // A URL read only by the rows whose host is one placeholder, whatever its host: under the base
+  // A URL read on the stand-in table of the base it is read under, with that base's stand-in URL
+  // and origin.
+  type RootedRead = {
+    match: UrlMatch<Key, RootRow>
+    table: RootTable
+    rootedUrl: RootedUrl
+    standInUrl: string
+    origin: ReadOrigin
+    baseLength: number
+  }
+
+  // The read of a URL by the rows whose host is one placeholder, whatever its host: under the base
   // given, or under the base its own path shows. A row without `{/base*}` reads only an empty base.
-  const readRooted = (url: string, readOptions: UrlReadOptions): UrlMatch<Key, Row> | undefined => {
+  const findRooted = (url: string, readOptions: UrlReadOptions): RootedRead | undefined => {
     const rootedUrl = readRootedUrl(url)
 
     if (!rootedUrl) {
@@ -442,7 +462,7 @@ export const createReads = <Row extends UrlRow>(
     const isSlashRun = context.lenient.slashRun === true
     const baseLengths = isSlashRun ? rootedUrl.runBaseLengths : rootedUrl.baseLengths
     const tables = getRootTables()
-    const readBehind = (isFixed: boolean, baseLength: number) => {
+    const readBehind = (isFixed: boolean, baseLength: number): RootedRead | undefined => {
       const table =
         baseLength > 1
           ? tables[isFixed ? 'basedFixed' : 'based']
@@ -454,31 +474,15 @@ export const createReads = <Row extends UrlRow>(
 
       const standInUrl = toStandInUrl(rootedUrl, baseLength)
       const origin = toBaseOrigin(rootedUrl, baseLength)
-
       // The values read hold the scheme and host under the names the row gives them, and the
       // base, a marked base in lowercase.
-      return table.readStandIn(standInUrl, origin)
-    }
-    const readUnder = (baseLength: number): UrlMatch<Key, Row> | undefined => {
-      const match = readBehind(false, baseLength)
+      const match = table.readStandIn(standInUrl, origin)
 
       if (!match) {
         return
       }
 
-      const row = context.rows[match.row.rootRowIndex]
-      // A row's slash run mark covers only the path its template writes, not the base.
-      const isRunInBase = segments.slice(1, baseLength).includes('')
-
-      return toMatch({
-        key: row.key,
-        values: match.values,
-        row: copyRow(row),
-        isAliasMatch: match.isAliasMatch || !match.row.isMainRead,
-        isExactMatch: false,
-        isLenientMatch: match.isLenientMatch || isRunInBase,
-        rawValues: match.rawValues,
-      })
+      return { match, table, rootedUrl, standInUrl, origin, baseLength }
     }
 
     if (readOptions.base !== undefined) {
@@ -517,26 +521,101 @@ export const createReads = <Row extends UrlRow>(
         return
       }
 
-      return readUnder(baseLength)
+      return readBehind(false, baseLength)
     }
 
     // A row of values alone reads `/forum/viewtopic.php` with no base, as a user in a group, so
     // the bases a row with fixed text reads the URL under go first, each list shortest first.
     for (const baseLength of baseLengths) {
-      const match = readBehind(true, baseLength) ? readUnder(baseLength) : undefined
+      const rooted = readBehind(true, baseLength) ? readBehind(false, baseLength) : undefined
 
-      if (match) {
-        return match
+      if (rooted) {
+        return rooted
       }
     }
 
     for (const baseLength of baseLengths) {
-      const match = readUnder(baseLength)
+      const rooted = readBehind(false, baseLength)
 
-      if (match) {
-        return match
+      if (rooted) {
+        return rooted
       }
     }
+  }
+
+  const readRooted = (url: string, readOptions: UrlReadOptions): UrlMatch<Key, Row> | undefined => {
+    const rooted = findRooted(url, readOptions)
+
+    if (!rooted) {
+      return
+    }
+
+    const { match, rootedUrl, baseLength } = rooted
+    const row = context.rows[match.row.rootRowIndex]
+    // A row's slash run mark covers only the path its template writes, not the base.
+    const isRunInBase = rootedUrl.segments.slice(1, baseLength).includes('')
+
+    return toMatch({
+      key: row.key,
+      values: match.values,
+      row: copyRow(row),
+      isAliasMatch: match.isAliasMatch || !match.row.isMainRead,
+      isExactMatch: false,
+      isLenientMatch: match.isLenientMatch || isRunInBase,
+      rawValues: match.rawValues,
+    })
+  }
+
+  // The main URL of a URL read on any host, on the URL's host, port and base as it spells them, and
+  // on its scheme where the main URL writes `{scheme}`. A main URL never leaves the URL's host, so
+  // a row whose main URL writes a host of its own, or no base where the URL has one, gives none.
+  const getRootedMainUrl = (url: string, mainOptions: UrlMainOptions): string | undefined => {
+    const rooted = findRooted(url, mainOptions)
+
+    if (!rooted) {
+      return
+    }
+
+    const { match, origin } = rooted
+    const { parsedUrl } = rooted.rootedUrl
+
+    if (parsedUrl.username || parsedUrl.password || !match.row.isMainRead) {
+      return
+    }
+
+    const standInMainUrl = rooted.table.getStandInMainUrl(rooted.standInUrl, mainOptions, origin)
+
+    if (!standInMainUrl) {
+      return
+    }
+
+    const [main] = context.parsedRows[match.row.rootRowIndex]
+    const scheme = main.jobs.schemeName === undefined ? main.scheme.toLowerCase() : origin.scheme
+
+    // An `https` URL is never written down to `http`.
+    if (origin.scheme === 'https' && scheme === 'http') {
+      return
+    }
+
+    const base = origin.writtenBase ? `/${origin.writtenBase.join('/')}` : ''
+    const rest = standInMainUrl.slice(standInOrigin.length)
+    const mainUrl = parseUrl(`${scheme}://${origin.host}${base}${rest}`)?.href
+
+    if (!mainUrl) {
+      return
+    }
+
+    // The main URL reads under the same row and base, so the main URL of a main URL is itself.
+    const readBack = findRooted(mainUrl, mainOptions)
+    const isSameRooted =
+      readBack?.match.row.rootRowIndex === match.row.rootRowIndex &&
+      readBack.origin.writtenBase?.join('/') === origin.writtenBase?.join('/')
+
+    if (!isSameRooted) {
+      return
+    }
+
+    return mainUrl
   }
 
   // A URL read by the table's own rows. A row on the stand-in host gets the scheme, host and base
@@ -580,5 +659,6 @@ export const createReads = <Row extends UrlRow>(
     readRawParams,
     readOwn,
     readRooted,
+    getRootedMainUrl,
   }
 }

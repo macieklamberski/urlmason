@@ -18,6 +18,7 @@ import type {
   UrlTableOptions,
   UrlValue,
   UrlValues,
+  UrlWriteOptions,
 } from '../types.js'
 import type { CheckFunction, RowCheckFunction } from '../utils/checks.js'
 import type { QueryPair } from '../utils/queries.js'
@@ -222,6 +223,12 @@ export type OriginNames = Pick<TemplateJobs, 'schemeName' | 'hostName'>
 export type TableParts<Key extends string, Row> = {
   table: UrlTable<Key, Row>
   readStandIn: (url: string, origin: ReadOrigin) => UrlMatch<Key, Row> | undefined
+  // The main URL on the stand-in host of a URL read under the origin.
+  getStandInMainUrl: (
+    url: string,
+    options: UrlWriteOptions | undefined,
+    origin: ReadOrigin,
+  ) => string | undefined
   // The names the row checks and the value case mark give, checked on the table given, not a
   // stand-in.
   checkNames: CheckNames

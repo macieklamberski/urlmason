@@ -147,6 +147,9 @@ forums.readUrl('https://example.org/community/viewtopic.php?t=42', { isAnyHost: 
 //   isLenientMatch: false,
 // }
 
+forums.getMainUrl('https://example.org/community/viewtopic.php?t=%34%32', { isAnyHost: true })
+// 'https://example.org/community/viewtopic.php?t=42'
+
 const site = forums.forSite('https://example.org/community/')
 
 site?.buildUrl('forum', { base: ['community'] })
@@ -548,7 +551,7 @@ Builds every spelling the values fill of the first row that has one: its main UR
 
 ### `table.getMainUrl(url, options?)`
 
-Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. It reads only the table's own hosts, as `readUrl` does without `isAnyHost`, so an alias whose host is one placeholder, on a table with no `hosts`, gets no main URL.
+Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. It takes `isAnyHost` and `base` as `readUrl` does, and writes the main URL on the URL's own scheme, host, port and base, but where the main URL writes a scheme of its own. A row whose main URL writes a host of its own gets none there.
 
 ### `table.isOwnHost(url)`
 

@@ -13,7 +13,7 @@ import {
 } from '../utils/queries.js'
 import { readQuery, readWrittenRest, type TableUrl } from '../utils/urls.js'
 import { isSameValue } from '../utils/values.js'
-import type { FoundTemplate, RawRead, RowTemplate, TableContext } from './context.js'
+import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } from './context.js'
 
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 const httpSchemeRegex = /^http:/
@@ -23,7 +23,11 @@ export type TableMains = {
   isSameRead: TableContext<UrlRow>['isSameRead']
   writeMainUrl: (template: RowTemplate, tableUrl: TableUrl, rawRead: RawRead) => string | undefined
   writeStrictMainUrl: (readBack: FoundTemplate, mainUrl: string) => string | undefined
-  readMainUrl: (mainUrl: string, source: FoundTemplate) => FoundTemplate | undefined
+  readMainUrl: (
+    mainUrl: string,
+    source: FoundTemplate,
+    origin?: ReadOrigin,
+  ) => FoundTemplate | undefined
 }
 
 export const createMains = <Row extends UrlRow>(
@@ -228,10 +232,15 @@ export const createMains = <Row extends UrlRow>(
     return `${base}${writeQuery(pairs)}${hash}`
   }
 
-  // The read of a main URL under the row and the values of the URL it was written from.
-  const readMainUrl = (mainUrl: string, source: FoundTemplate): FoundTemplate | undefined => {
+  // The read of a main URL under the row and the values of the URL it was written from, and on the
+  // stand-in host under the origin the URL was read under.
+  const readMainUrl = (
+    mainUrl: string,
+    source: FoundTemplate,
+    origin?: ReadOrigin,
+  ): FoundTemplate | undefined => {
     // A kept parameter can pick another row on the main URL's path, as `type=comments` on `/feed`.
-    const readBack = context.readTemplate(mainUrl)
+    const readBack = context.readTemplate(mainUrl, origin)
     const [sourceMain] = context.compiledRows[source.template.rowIndex]
 
     if (!readBack) {

@@ -30,7 +30,7 @@ type ReadTableUrl = { url: string; tableUrl: TableUrl | undefined }
 
 // A URL split as an any-host read takes it: its path segments, a base read off each, and the
 // stand-in URL behind each base, written and parsed on first use.
-type RootedUrl = {
+export type RootedUrl = {
   url: string
   parsedUrl: URL
   segments: Array<string>
