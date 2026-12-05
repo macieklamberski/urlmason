@@ -265,10 +265,10 @@ describe('toCaseFreeLiteralSource', () => {
     expect(toCaseFreeLiteralSource(value)).toBe(expected)
   })
 
-  it('should take every character the case flag folds alike with the micro sign', () => {
+  it('should take only the micro sign itself, folding no letter past ASCII', () => {
     const value = 'µ'
     const characters = ['µ', 'Μ', 'μ']
-    const expected = ['µ', 'Μ', 'μ']
+    const expected = ['µ']
 
     const sourceRegex = new RegExp(`^${toCaseFreeLiteralSource(value)}$`)
     const matched = characters.filter((character) => sourceRegex.test(character))
@@ -276,10 +276,10 @@ describe('toCaseFreeLiteralSource', () => {
     expect(matched).toEqual(expected)
   })
 
-  it('should take every character the case flag folds alike with the small mu', () => {
+  it('should take only the small mu itself, folding no letter past ASCII', () => {
     const value = 'μ'
     const characters = ['µ', 'Μ', 'μ']
-    const expected = ['µ', 'Μ', 'μ']
+    const expected = ['μ']
 
     const sourceRegex = new RegExp(`^${toCaseFreeLiteralSource(value)}$`)
     const matched = characters.filter((character) => sourceRegex.test(character))
