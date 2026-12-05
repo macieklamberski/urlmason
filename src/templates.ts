@@ -334,11 +334,11 @@ const templateRegex =
 // hold a hyphen, as the platforms write them. The last may be a passed query, as `{?page,query*}`.
 const optionalQueryRegex = /\{(?<operator>[?&])(?<names>[\w-]+(?:,[\w-]+)*\*?)\}$/
 // A reserved value, as `{+url}`.
-const reservedRegex = /\{\+(\w+)\}/g
-const listSplitRegex = /\{\/(?<list>\w+)\*\}\/\{\+(?<reserved>\w+)\}/
+const reservedRegex = /\{\+([\w-]+)\}/g
+const listSplitRegex = /\{\/(?<list>[\w-]+)\*\}\/\{\+(?<reserved>[\w-]+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
-const fragmentSuffixRegex = /\{#(\w+)\}$/
-const wholePlaceholderRegex = /^\{(\w+)\}$/
+const fragmentSuffixRegex = /\{#([\w-]+)\}$/
+const wholePlaceholderRegex = /^\{([\w-]+)\}$/
 
 // The characters that end a host in a URL.
 const hostDelimiterRegex = /[/?#@\\]/

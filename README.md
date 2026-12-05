@@ -387,7 +387,7 @@ The raw values are keyed by value name, so values from several reads can carry t
 RFC 6570 defines how a template builds a URL. Reading one back is urlmason's own:
 
 - A template is a full URL, and each placeholder reads from one part of it.
-- A name in `{?a,b}` or `{&a,b}` may hold a hyphen, as `{?max-results}`, since platforms write them that way.
+- A name may hold a hyphen, as `{node-id}` or `{?max-results}`, since platforms write them that way.
 - `{?a,b}` ends a URL with no query, and `{&a,b}` one behind a query.
 - An empty value or a list with no item builds no URL outside the query's optional names, and an empty path segment is never read as a value.
 - `{+x}` reads its value as written, and a list right in front of it shares its segments with it.

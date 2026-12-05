@@ -64,8 +64,14 @@ describe('toPlaceholderNames', () => {
     expect(toPlaceholderNames(value)).toEqual([])
   })
 
+  it('should return a name that holds a hyphen', () => {
+    const value = '/feed/{node-id}'
+
+    expect(toPlaceholderNames(value)).toEqual(['node-id'])
+  })
+
   it('should return nothing for a brace around text that is no name', () => {
-    const value = '/feed/{a-b}'
+    const value = '/feed/{a.b}'
 
     expect(toPlaceholderNames(value)).toEqual([])
   })
