@@ -299,6 +299,23 @@ describe('defineTable', () => {
     { hosts: { tenant: ['example.com'] } },
   )
 
+  const keyMains = defineTable(
+    [
+      {
+        key: 'podcast',
+        main: 'https://embed.example.com/{locale}/podcast/{id}',
+        aliases: ['https://example.com/{locale}/podcast/id{id}'],
+      },
+      {
+        key: 'podcast',
+        main: 'https://embed.example.com/us/podcast/{id}',
+        aliases: ['https://example.com/podcast/id{id}'],
+      },
+      { key: 'other', main: 'https://embed.example.com/gb/podcast/{gbId}' },
+    ],
+    { checks: { id: digitsRegex, gbId: digitsRegex } },
+  )
+
   const spellings = defineTable([
     {
       key: 'posts',
@@ -2641,6 +2658,26 @@ describe('defineTable', () => {
       const expected = 'https://a.example.com/1-hello'
 
       expect(sharedMains.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write the main URL that another row of its key writes as its own', () => {
+      const value = 'https://example.com/us/podcast/id1'
+      const expected = 'https://embed.example.com/us/podcast/1'
+
+      expect(keyMains.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write strictly the main URL that another row of its key writes as its own', () => {
+      const value = 'https://example.com/us/podcast/id1'
+      const expected = 'https://embed.example.com/us/podcast/1'
+
+      expect(keyMains.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should return undefined for a main URL that a row of another key reads', () => {
+      const value = 'https://example.com/gb/podcast/id1'
+
+      expect(keyMains.getMainUrl(value)).toBeUndefined()
     })
 
     it('should write an alias on another host as the main URL', () => {

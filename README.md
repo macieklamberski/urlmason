@@ -551,7 +551,7 @@ Builds every spelling the values fill of the first row that has one: its main UR
 
 ### `table.getMainUrl(url, options?)`
 
-Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. It takes `isAnyHost` and `base` as `readUrl` does, and writes the main URL on the URL's own scheme, host, port and base, but where the main URL writes a scheme of its own. A row whose main URL writes a host of its own gets none there.
+Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. A main URL that another row of the key reads first by its own main template, as `/us/podcast/{id}` beside `/{locale}/podcast/{id}`, is written as that row writes it. It takes `isAnyHost` and `base` as `readUrl` does, and writes the main URL on the URL's own scheme, host, port and base, but where the main URL writes a scheme of its own. A row whose main URL writes a host of its own gets none there.
 
 ### `table.isOwnHost(url)`
 
