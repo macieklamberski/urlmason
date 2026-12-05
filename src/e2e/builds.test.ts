@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
+import type { UrlMatch } from '../types.js'
 import { encodings, runOptions } from './constants.js'
 import {
   buildCase,
@@ -12,7 +13,7 @@ import {
   toTableCase,
   urlCase,
 } from './generators.js'
-import type { RowSpec } from './types.js'
+import type { PropertyRow, RowSpec } from './types.js'
 
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   const configurations = fc.constant(configuration)
@@ -74,14 +75,24 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
 
         fc.pre(built !== undefined)
 
-        const rebuiltMatch = urlCase.table.readUrl(built)
+        // Another row that reads the build first reads it in its own key and values, as a page
+        // `/{a}` ahead of a feed `/{+raw}` whose alias `/legacy/{+raw}` reads `/legacy/x` and
+        // builds `/x`: README "A row of the same key that reads the built URL first". Row order
+        // resolves such an overlap on purpose, so the row alone must read its build back.
+        const readBuilt = (): UrlMatch<string, PropertyRow> | undefined => {
+          const rebuiltMatch = urlCase.table.readUrl(built)
 
-        // A row of the same key that reads the build first reads it in its own values: README
-        // "A row of the same key that reads the built URL first".
-        if (rebuiltMatch?.row.id !== match.row.id && rebuiltMatch?.key === match.key) {
-          return
+          if (rebuiltMatch === undefined || rebuiltMatch.row.id === match.row.id) {
+            return rebuiltMatch
+          }
+
+          const index = urlCase.rows.findIndex((row) => row.id === match.row.id)
+          const alone = toTableCase([urlCase.specs[index] as RowSpec], configuration)
+
+          return alone?.table.readUrl(built)
         }
 
+        const rebuiltMatch = readBuilt()
         const rebuiltValues = rebuiltMatch && normalizeValues(rebuiltMatch.values, encoding)
 
         expect(rebuiltValues).toEqual(normalizeValues(match.values, encoding))
