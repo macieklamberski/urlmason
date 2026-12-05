@@ -31,7 +31,9 @@ export type TableMains = {
 }
 
 export const createMains = <Row extends UrlRow>(
-  context: Omit<TableContext<Row>, 'isSameRead'>,
+  context: Omit<TableContext<Row>, 'isSameRead'> & {
+    readRawParams: (found: FoundTemplate) => RawRead | undefined
+  },
 ): TableMains => {
   // Whether a value a template reads is a value the source URL read: in any case for a host value
   // and one a value case mark covers.
@@ -232,6 +234,24 @@ export const createMains = <Row extends UrlRow>(
     return `${base}${writeQuery(pairs)}${hash}`
   }
 
+  // Whether another row of the source's key reads the main URL by its own main template, as
+  // `/us/podcast/{id}` beside `/{locale}/podcast/{id}`, and writes it as its own main URL. Its
+  // values are named by its own template, so they are not checked against the source's.
+  const isKeyMain = (readBack: FoundTemplate, source: FoundTemplate, mainUrl: string): boolean => {
+    const { rowIndex, isAlias } = readBack.template
+
+    if (isAlias || context.rows[rowIndex].key !== context.rows[source.template.rowIndex].key) {
+      return false
+    }
+
+    const rawRead = context.readRawParams(readBack)
+
+    return (
+      rawRead !== undefined &&
+      writeMainUrl(readBack.template, readBack.tableUrl, rawRead) === mainUrl
+    )
+  }
+
   // The read of a main URL under the row and the values of the URL it was written from, and on the
   // stand-in host under the origin the URL was read under.
   const readMainUrl = (
@@ -254,7 +274,11 @@ export const createMains = <Row extends UrlRow>(
       (!readBack.template.isAlias && readBack.template.text === sourceMain.text)
 
     if (!isSourceMain) {
-      return
+      if (!isKeyMain(readBack, source, mainUrl)) {
+        return
+      }
+
+      return readBack
     }
 
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into

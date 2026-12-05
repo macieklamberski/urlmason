@@ -1349,6 +1349,7 @@ const createTable = <const Row extends UrlRow>({
     ...context,
     readTemplate,
     readTableTemplate,
+    readRawParams,
   })
 
   // A URL written as its row's main URL, every value as spelled but where a mark covers it, and a
