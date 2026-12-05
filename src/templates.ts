@@ -87,7 +87,7 @@ import {
   toRunSource,
 } from './utils/regexes.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
-import { toMapEntries, toMapItems, toValueText } from './utils/values.js'
+import { isSameValue, toMapEntries, toMapItems, toValueText } from './utils/values.js'
 
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
 
@@ -448,7 +448,7 @@ const toJobs = (scheme: string, host: string): TemplateJobs => {
   return { schemeName: toName(scheme), parentName: toName(labels.at(-1)) }
 }
 
-export const isEmptyList = (placeholder: string): boolean => {
+const isEmptyList = (placeholder: string): boolean => {
   return emptyListNames.includes(placeholder)
 }
 
@@ -958,10 +958,7 @@ export const compileTemplate = ({
   // Two copies of a name hold one value: the same text, in any case where the value case mark
   // covers it.
   const isSameCopy = (name: string, copy: UrlValue, other: UrlValue, read: CopyRead): boolean => {
-    const copyText = JSON.stringify(copy)
-    const otherText = JSON.stringify(other)
-
-    if (copyText === otherText) {
+    if (isSameValue(copy, other, (left, right) => left === right)) {
       return true
     }
 
@@ -969,7 +966,11 @@ export const compileTemplate = ({
       return false
     }
 
-    if (toAsciiLowerCaseText(copyText) !== toAsciiLowerCaseText(otherText)) {
+    const isSameCase = (left: string, right: string): boolean => {
+      return toAsciiLowerCaseText(left) === toAsciiLowerCaseText(right)
+    }
+
+    if (!isSameValue(copy, other, isSameCase)) {
       return false
     }
 

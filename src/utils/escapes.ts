@@ -71,7 +71,7 @@ export const mapEscapes = (text: string, mapText: MapText, mapEscape: MapText): 
 }
 
 // The character an escape of one byte writes, as `/` for `%2F`.
-export const toEscapedCharacter = (triplet: string): string => {
+const toEscapedCharacter = (triplet: string): string => {
   return String.fromCharCode(Number.parseInt(triplet.slice(1), 16))
 }
 

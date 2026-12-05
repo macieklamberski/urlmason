@@ -9,7 +9,7 @@ export const endAnchorRegex = /(?<=(?<!\\)(?:\\\\)*)\$$/
 const hexLetterRegex = /[a-f]/i
 export const slashesRegex = /\/+/
 // An escape that takes the same text under either case flag, as `\d`, `\W` and `\.`.
-const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
+export const caseFreeEscapeRegex = /\\[bBdDsSwW]|\\[^a-zA-Z]/g
 // A letter, or an escape left that may spell one.
 const casedSourceRegex = /\p{L}|\\/u
 
