@@ -232,8 +232,19 @@ export const createMains = <Row extends UrlRow>(
   const readMainUrl = (mainUrl: string, source: FoundTemplate): FoundTemplate | undefined => {
     // A kept parameter can pick another row on the main URL's path, as `type=comments` on `/feed`.
     const readBack = context.readTemplate(mainUrl)
+    const [sourceMain] = context.compiledRows[source.template.rowIndex]
 
-    if (readBack?.template.rowIndex !== source.template.rowIndex) {
+    if (!readBack) {
+      return
+    }
+
+    // An earlier row that writes the same main template reads the main URL first, as the same
+    // values.
+    const isSourceMain =
+      readBack.template.rowIndex === source.template.rowIndex ||
+      (!readBack.template.isAlias && readBack.template.text === sourceMain.text)
+
+    if (!isSourceMain) {
       return
     }
 
