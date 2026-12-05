@@ -259,6 +259,9 @@ export type UrlBuildOptions<Row> = UrlWriteOptions & {
   rawValues?: UrlRawValues | undefined
 }
 
+// How a main URL is written, and the hosts its URL is read on, as `readUrl` reads them.
+export type UrlMainOptions = UrlWriteOptions & UrlReadOptions
+
 // A table's methods take only the keys of its rows, so where the rows spell their keys out, a key
 // the table does not hold fails the typecheck. A build of a key no row holds throws.
 export type UrlTable<Key extends string, Row> = {
@@ -269,7 +272,7 @@ export type UrlTable<Key extends string, Row> = {
   readUrl: (url: string, options?: UrlReadOptions) => UrlMatch<Key, Row> | undefined
   // The URL written as its row's main URL, a main URL as itself, or undefined for a URL the table
   // does not hold or cannot rewrite safely.
-  getMainUrl: (url: string, options?: UrlWriteOptions) => string | undefined
+  getMainUrl: (url: string, options?: UrlMainOptions) => string | undefined
   // Whether a URL is on a host a row reads: a host `hosts` lists or a row writes, whatever the
   // path. A host of one placeholder on a table without `hosts` is no host of the table.
   isOwnHost: (url: string) => boolean

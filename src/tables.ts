@@ -69,6 +69,7 @@ import type {
   UrlTableOptions,
   UrlValue,
   UrlValues,
+  UrlWriteOptions,
 } from './types.js'
 import {
   type CheckFunction,
@@ -1326,8 +1327,15 @@ const createTable = <const Row extends UrlRow>({
     getOptionalWwwRegex,
     createTable,
   }
-  const { readHost, readTemplate, readTableTemplate, readRawParams, readOwn, readRooted } =
-    createReads(context)
+  const {
+    readHost,
+    readTemplate,
+    readTableTemplate,
+    readRawParams,
+    readOwn,
+    readRooted,
+    getRootedMainUrl,
+  } = createReads(context)
 
   const readUrl: UrlTable<Key, Row>['readUrl'] = (url, readOptions) => {
     if (readOptions?.base !== undefined || readOptions?.isAnyHost) {
@@ -1346,8 +1354,13 @@ const createTable = <const Row extends UrlRow>({
   // A URL written as its row's main URL, every value as spelled but where a mark covers it, and a
   // main URL as itself. A main URL under `http` or another `www` is rewritten too. Any other
   // difference, a URL with credentials and a value or a port the main URL cannot keep give nothing.
-  const getMainUrl: UrlTable<Key, Row>['getMainUrl'] = (url, writeOptions) => {
-    const found = readTemplate(url)
+  // A URL on the stand-in host is read under the origin, so the row checks see its host and base.
+  const writeOwnMainUrl = (
+    url: string,
+    writeOptions: UrlWriteOptions | undefined,
+    origin?: ReadOrigin,
+  ): string | undefined => {
+    const found = readTemplate(url, origin)
 
     if (!found) {
       return
@@ -1385,7 +1398,7 @@ const createTable = <const Row extends UrlRow>({
       return mainUrl
     }
 
-    const readBack = readMainUrl(mainUrl, found)
+    const readBack = readMainUrl(mainUrl, found, origin)
 
     if (!readBack) {
       return
@@ -1402,13 +1415,21 @@ const createTable = <const Row extends UrlRow>({
     const writtenUrl = isStrict ? writeStrictMainUrl(readBack, mainUrl) : mainUrl
 
     // A strict build respells a value the row reads as written, as `a|b` in `{+path}` as `a%7Cb`.
-    if (isStrict && (!writtenUrl || !readMainUrl(writtenUrl, readBack))) {
+    if (isStrict && (!writtenUrl || !readMainUrl(writtenUrl, readBack, origin))) {
       return
     }
 
     // A main URL is written as a URL parser writes it, a value moved into the host in lowercase,
     // so the main URL of a main URL is itself.
     return parseUrl(writtenUrl)?.href
+  }
+
+  const getMainUrl: UrlTable<Key, Row>['getMainUrl'] = (url, mainOptions) => {
+    if (mainOptions?.base !== undefined || mainOptions?.isAnyHost) {
+      return getRootedMainUrl(url, mainOptions)
+    }
+
+    return writeOwnMainUrl(url, mainOptions)
   }
 
   // Whether a URL is on a host some row reads, after the same `www` a read drops, whatever its
@@ -1464,6 +1485,7 @@ const createTable = <const Row extends UrlRow>({
     },
     checkNames,
     readStandIn: readOwn,
+    getStandInMainUrl: writeOwnMainUrl,
     findHiddenRows,
   }
 }

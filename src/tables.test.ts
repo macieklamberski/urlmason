@@ -14,6 +14,7 @@ import type {
   UrlEncoding,
   UrlHiddenRow,
   UrlHosts,
+  UrlMainOptions,
   UrlMatch,
   UrlRawValues,
   UrlReadOptions,
@@ -14741,6 +14742,142 @@ describe('defineTable', () => {
       const value = 'https://example.org/feed.xml'
 
       expect(table.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
+  })
+
+  describe('with a main URL on any host', () => {
+    const profiles = defineTable([
+      {
+        key: 'profile',
+        main: 'https://{host}/@{user}',
+        aliases: ['https://{host}/users/{user}'],
+      },
+    ])
+    const forums = defineTable([
+      {
+        key: 'topic',
+        main: '{scheme}://{host}{/base*}/viewtopic.php?t={topic}',
+        aliases: ['{scheme}://{host}{/base*}/index.php?topic={topic}'],
+      },
+    ])
+    const communityBase: UrlMainOptions = { base: '/community' }
+
+    it('should write an alias as the main URL on its own host', () => {
+      const value = 'https://mastodon.social/users/alice'
+      const expected = 'https://mastodon.social/@alice'
+
+      expect(profiles.getMainUrl(value, anyHostOptions)).toBe(expected)
+    })
+
+    it('should write the scheme the main URL writes', () => {
+      const value = 'http://mastodon.social/@alice'
+      const expected = 'https://mastodon.social/@alice'
+
+      expect(profiles.getMainUrl(value, anyHostOptions)).toBe(expected)
+    })
+
+    it('should keep the port of the URL', () => {
+      const value = 'https://social.example:8443/users/alice'
+      const expected = 'https://social.example:8443/@alice'
+
+      expect(profiles.getMainUrl(value, anyHostOptions)).toBe(expected)
+    })
+
+    it('should return a main URL as itself', () => {
+      const value = 'https://mastodon.social/@alice'
+
+      expect(profiles.getMainUrl(value, anyHostOptions)).toBe(value)
+    })
+
+    it('should keep the base as the URL spells it', () => {
+      const value = 'https://example.org/Community/index.php?topic=42'
+      const expected = 'https://example.org/Community/viewtopic.php?t=42'
+
+      expect(forums.getMainUrl(value, communityBase)).toBe(expected)
+    })
+
+    it('should keep the scheme of the URL where the main URL writes it', () => {
+      const value = 'http://example.org/community/index.php?topic=42'
+      const expected = 'http://example.org/community/viewtopic.php?t=42'
+
+      expect(forums.getMainUrl(value, anyHostOptions)).toBe(expected)
+    })
+
+    it('should write a main URL whose main URL is itself', () => {
+      const value = 'https://example.org/Community/index.php?topic=42'
+      const mainUrl = forums.getMainUrl(value, communityBase) ?? ''
+
+      expect(forums.getMainUrl(mainUrl, communityBase)).toBe(mainUrl)
+    })
+
+    it('should write the main URL strictly under a base', () => {
+      const value = 'https://example.org/Community/index.php?topic=a:b'
+      const options: UrlMainOptions = { ...communityBase, ...strict }
+      const expected = 'https://example.org/Community/viewtopic.php?t=a%3Ab'
+
+      expect(forums.getMainUrl(value, options)).toBe(expected)
+    })
+
+    it('should hand the host and base to a check of the row', () => {
+      const table = defineTable([
+        {
+          key: 'post',
+          main: '{scheme}://{host}{/base*}/post/{postId}',
+          aliases: ['{scheme}://{host}{/base*}/p/{postId}'],
+          checks: { postId: (_, { host, base }) => host === 'example.org' && base !== undefined },
+        },
+      ])
+      const value = 'https://example.org/forum/p/5'
+      const expected = 'https://example.org/forum/post/5'
+
+      expect(table.getMainUrl(value, { base: '/forum' })).toBe(expected)
+    })
+
+    it('should return undefined for a main URL on a host of its own', () => {
+      const table = defineTable([
+        {
+          key: 'subreddit',
+          main: 'https://www.reddit.com/r/{subreddit}',
+          aliases: ['https://{host}/r/{subreddit}'],
+        },
+      ])
+      const value = 'https://old.example.com/r/news'
+
+      expect(table.getMainUrl(value, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should return undefined for a main URL with no base under a base', () => {
+      const table = defineTable([
+        {
+          key: 'feed',
+          main: '{scheme}://{host}/feed/{id}',
+          aliases: ['{scheme}://{host}{/base*}/f/{id}'],
+        },
+      ])
+      const value = 'https://example.org/blog/f/1'
+
+      expect(table.getMainUrl(value, { base: '/blog' })).toBeUndefined()
+    })
+
+    it('should return undefined for an https URL the main URL writes on http', () => {
+      const table = defineTable([
+        { key: 'feed', main: 'http://{host}/feed/{id}', aliases: ['https://{host}/f/{id}'] },
+      ])
+      const value = 'https://example.org/f/1'
+
+      expect(table.getMainUrl(value, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should return undefined for a URL with credentials', () => {
+      const value = 'https://user:secret@mastodon.social/users/alice'
+
+      expect(profiles.getMainUrl(value, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should return undefined without the option', () => {
+      const value = 'https://mastodon.social/users/alice'
+
+      expect(profiles.getMainUrl(value)).toBeUndefined()
     })
   })
 
