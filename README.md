@@ -219,7 +219,7 @@ A template is a full URL written in the [RFC 6570](https://www.rfc-editor.org/rf
 | `{+name}` | At the end of a template with no query or fragment, the rest of the URL | `https://example.com/proxy/{+url}` |
 | `{#name}` | The whole fragment as written, at the end of a template | `https://example.com/{page}{#section}` |
 
-A placeholder's job in the scheme, the host and the query comes from where it sits, so any name works there, as `{?extra*}` for a passed query, and a name like `host` in the path is an ordinary value. `base` and `tail` are the two keywords: `{/base*}` goes only right behind the host and `{/tail*}` only at the end of the path, and a template that writes either name anywhere else throws. `{/tail*}` reads whatever follows without returning it as a value, so a URL with segments behind the tail is never exact and gets no main URL.
+A placeholder's job in the scheme, the host and the query comes from where it sits, so any name works there, as `{?extra*}` for a passed query, and a name like `host` in the path is an ordinary value. `base` and `tail` are the two keywords: `{/base*}` goes only right behind the host and `{/tail*}` only at the end of the path, and a template that writes either name anywhere else throws. `{/tail*}` reads whatever follows without returning it as a value, so a URL with segments behind the tail is never exact and gets no main URL. An alias whose main URL has no `{/tail*}` drops the tail, as it drops any value the main URL does not write, so `/app/{id}{/tail*}` under the main `/app/{id}` gives `/app/10` for `/app/10/Counter_Strike` and `/app/10/`.
 
 <details>
 <summary>Values, lists and maps</summary>

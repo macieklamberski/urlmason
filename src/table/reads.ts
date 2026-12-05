@@ -228,7 +228,7 @@ export const createReads = <Row extends UrlRow>(
   }
 
   // A URL read in its own spelling. With `isTailTaken` the read also takes a URL behind an open
-  // tail, for its raw values alone, since such a URL has no main URL.
+  // tail, which has no main URL but where an alias's tail is one its main URL drops.
   const readRawParams = (
     { template, matches, params, lowercaseNames, tableUrl }: FoundTemplate,
     isTailTaken = false,

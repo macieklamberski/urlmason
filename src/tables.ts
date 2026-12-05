@@ -1364,7 +1364,10 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
-    const rawRead = readRawParams(found)
+    const [main] = compiledRows[found.template.rowIndex]
+    // The open tail of an alias is a value the main URL does not write, so it is dropped like one.
+    const isTailDropped = found.template.isAlias && !main.checkNames.includes(openTailName)
+    const rawRead = readRawParams(found, isTailDropped)
 
     if (!rawRead) {
       return
