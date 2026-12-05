@@ -241,19 +241,13 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
       }
     }
 
-    const toText = (template: RowTemplate): string => {
-      const { main, aliases = [] } = context.rows[template.rowIndex]
-
-      return [main, ...aliases][context.compiledRows[template.rowIndex].indexOf(template)]
-    }
-
     return hiddenReads.map(({ refusing, hidden, url }) => {
       return {
         key: context.rows[refusing.rowIndex].key,
         row: copyRow(context.rows[refusing.rowIndex]),
-        template: toText(refusing),
+        template: refusing.text,
         hiddenRow: copyRow(context.rows[hidden.rowIndex]),
-        hiddenTemplate: toText(hidden),
+        hiddenTemplate: hidden.text,
         url,
       }
     })

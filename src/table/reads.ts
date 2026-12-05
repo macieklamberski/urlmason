@@ -17,7 +17,7 @@ import {
   toBaseOrigin,
   toStandInUrl,
 } from '../utils/urls.js'
-import { isSameValue, toCheckParams } from '../utils/values.js'
+import { isSameValue } from '../utils/values.js'
 import type {
   FoundTemplate,
   OriginNames,
@@ -93,13 +93,11 @@ export const createReads = <Row extends UrlRow>(
   }
   const rewriteContext: RewriteContext = { ...context, canTakeHost }
   const gateContext = createGateContext(context)
-  // A row's own marks over the table's.
+  // A row's own pipe escape mark over the table's, the one mark the value steps read.
   const rowLenients: Array<UrlLenient> = context.rows.map((row) => {
     return {
       ...context.lenient,
-      trailingSlash: row.lenient?.trailingSlash ?? context.lenient.trailingSlash,
       pipeEscape: row.lenient?.pipeEscape ?? context.lenient.pipeEscape,
-      slashRun: row.lenient?.slashRun ?? context.lenient.slashRun,
     }
   })
 
@@ -203,16 +201,8 @@ export const createReads = <Row extends UrlRow>(
       }
 
       if (verdict === 'checkRefused' && !isPassedOn && !checkRefused) {
-        const checkParams = toCheckParams(params)
-        const rowChecks = context.rowChecks[template.rowIndex]
-
         checkRefused = template
-        refusedNames = Object.keys(checkParams).filter((name) => {
-          return (
-            !(context.checks[name]?.(checkParams[name]) ?? true) ||
-            !(rowChecks[name]?.(checkParams[name], checkParams) ?? true)
-          )
-        })
+        refusedNames = template.toRefusedNames(params)
       }
 
       if (!refused) {
@@ -226,7 +216,15 @@ export const createReads = <Row extends UrlRow>(
       }
     }
 
-    return slashRead ?? (refused && { ...refused, checkRefused })
+    if (slashRead) {
+      return slashRead
+    }
+
+    if (!refused) {
+      return
+    }
+
+    return { ...refused, checkRefused }
   }
 
   // A URL read in its own spelling. With `isTailTaken` the read also takes a URL behind an open

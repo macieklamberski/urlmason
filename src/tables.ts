@@ -75,7 +75,7 @@ import {
   lowercaseMarked,
   type RowCheckFunction,
   toCheckFunctions,
-  toPipeText,
+  toPipedText,
 } from './utils/checks.js'
 import {
   isUtf8Text,
@@ -260,13 +260,21 @@ const compileRowTemplate = ({
     }
   }
 
+  // Whether the table's check passes the value a name holds, and the row's, which sees the other
+  // values beside it.
+  const isTableChecked = (name: string, value: string): boolean => {
+    return checks[name]?.(value) ?? true
+  }
+  const isRowChecked = (name: string, value: string, params: Record<string, string>): boolean => {
+    return rowChecks[name]?.(value, params) ?? true
+  }
   // A flag takes a pair only where the checks pass the value its name holds, or that value in
   // lowercase where the value case mark covers it, as the read writes it.
   const isFlagValueChecked: FlagValueCheck = (name, value, values) => {
     const isChecked = (text: string): boolean => {
       const params = { ...toCheckParams(values), [name]: text }
 
-      return (checks[name]?.(text) ?? true) && (rowChecks[name]?.(text, params) ?? true)
+      return isTableChecked(name, text) && isRowChecked(name, text, params)
     }
 
     if (isChecked(value)) {
@@ -298,13 +306,20 @@ const compileRowTemplate = ({
     const params = toCheckParams(listParams)
     const entries = Object.entries(params)
 
-    if (entries.some(([name, value]) => !(checks[name]?.(value) ?? true))) {
+    if (entries.some(([name, value]) => !isTableChecked(name, value))) {
       return 'table'
     }
 
-    if (entries.some(([name, value]) => !(rowChecks[name]?.(value, params) ?? true))) {
+    if (entries.some(([name, value]) => !isRowChecked(name, value, params))) {
       return 'row'
     }
+  }
+  const toRefusedNames: RowTemplate['toRefusedNames'] = (listParams) => {
+    const params = toCheckParams(listParams)
+
+    return Object.keys(params).filter((name) => {
+      return !isTableChecked(name, params[name]) || !isRowChecked(name, params[name], params)
+    })
   }
   // A fixed host matches with or without `www` in front. A URL the template built is read on any
   // host, as a build trusts the host it is given.
@@ -483,9 +498,12 @@ const compileRowTemplate = ({
     hostname,
     isWwwOptional = hasHostWwwMark(options),
   ) => {
-    hostRegexes ??= [false, true].map((isOptional) => {
-      return toHostPathRegex({ isWwwOptional: isOptional, pathPattern: '', flags: 'i' })
-    })
+    if (!hostRegexes) {
+      hostRegexes = [false, true].map((isOptional) => {
+        return toHostPathRegex({ isWwwOptional: isOptional, pathPattern: '', flags: 'i' })
+      })
+    }
+
     const regexes = isWwwOptional ? hostRegexes : hostRegexes.slice(0, 1)
 
     if (!doesClaimUrls || !regexes.some((regex) => regex.test(hostname))) {
@@ -939,11 +957,6 @@ const compileRowTemplate = ({
     ...(isOpen ? [openTailName] : []),
   ]
 
-  // A reserved value as text, with `%7C` as `|` where the pipe escape mark covers it.
-  const toPipedText = (name: string, text: string): string => {
-    return pipeNames.includes(name) ? toPipeText(text) : text
-  }
-
   // Whether a value reads back as it was built: decoded, a reserved value as a pretty build writes
   // it, a host value in any case and in punycode, and a passed query that is no map as the one pair
   // under its own name a read gives.
@@ -959,21 +972,21 @@ const compileRowTemplate = ({
     // A reserved value reads as the URL writes it. A strict build reads back as RFC 6570 writes
     // it, `a b` as `a%20b`, and a pretty one as given, as `a%20b` and not `a b`, or as its raw value.
     if (everyReservedName.includes(name)) {
-      const readText = toPipedText(name, toSlotText(readValue ?? '', placeholder))
+      const readText = toPipedText(pipeNames, name, toSlotText(readValue ?? '', placeholder))
 
       if (encoding === 'strict') {
         const part = reservedNames.includes(name) ? 'path' : 'fragment'
 
-        return toPipedText(name, encodeReservedSlot(value, part, encoding)) === readText
+        return toPipedText(pipeNames, name, encodeReservedSlot(value, part, encoding)) === readText
       }
 
       const isRawRead =
         isString(value) &&
         isString(rawValue) &&
         decodePercent(rawValue) === value &&
-        toPipedText(name, rawValue) === readText
+        toPipedText(pipeNames, name, rawValue) === readText
 
-      return toPipedText(name, toSlotText(value, placeholder)) === readText || isRawRead
+      return toPipedText(pipeNames, name, toSlotText(value, placeholder)) === readText || isRawRead
     }
 
     const builtValue =
@@ -991,11 +1004,11 @@ const compileRowTemplate = ({
   // A template whose placeholders the values do not all fill builds no URL. One it builds reads
   // back the values it was built from, and the checks see them as the URL writes them.
   const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site, rawValues) => {
-    const ownParams = givenParams ?? {}
+    const givenValues = givenParams ?? {}
     // An undefined value the caller passes leaves the one of the page in place.
-    const callerParams = trimObject(ownParams) ?? {}
+    const callerParams = trimObject(givenValues) ?? {}
     const siteParams = site ? omit(toJobValues(jobs, site), Object.keys(callerParams)) : {}
-    const params = site ? { ...siteParams, ...callerParams } : ownParams
+    const params = site ? { ...siteParams, ...callerParams } : givenValues
 
     if (!checkNames.every((name) => isTypedValue(params[name]))) {
       return { refusal: 'table' }
@@ -1039,6 +1052,7 @@ const compileRowTemplate = ({
     const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
     const tableUrl = parsedUrl && toTableUrl(parsedUrl)
     const base = hasBase ? { base: values['base*'] } : undefined
+
     if (!builtRegex) {
       builtRegex = toReadPathRegex(
         toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true }),
@@ -1144,6 +1158,7 @@ const compileRowTemplate = ({
     getHttpsOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,
+    toRefusedNames,
     shape,
     fixedTextLength: fixedText.length,
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
@@ -1160,7 +1175,11 @@ const compileRowTemplate = ({
     fillUrl: (params) => {
       const values = getBuiltCompiled().getValues(params)
 
-      return values && getBuiltCompiled().fill(values)
+      if (!values) {
+        return
+      }
+
+      return getBuiltCompiled().fill(values)
     },
   }
 }
@@ -1389,9 +1408,6 @@ const createTable = <const Row extends UrlRow>({
     return parseUrl(writtenUrl)?.href
   }
 
-  // The table for one page: the scheme, a host of one placeholder and the tenant domain under
-  // `hosts.tenant` come from the page URL, as `example.co.uk` for `alice.example.co.uk`. A value
-  // the caller passes wins, so a caller passes the `base` the page names.
   // Whether a URL is on a host some row reads, after the same `www` a read drops, whatever its
   // path.
   const isOwnHost: UrlTable<Key, Row>['isOwnHost'] = (url) => {
@@ -1411,6 +1427,9 @@ const createTable = <const Row extends UrlRow>({
     isSameRead,
   })
 
+  // The table for one page: the scheme, a host of one placeholder and the tenant domain under
+  // `hosts.tenant` come from the page URL, as `example.co.uk` for `alice.example.co.uk`. A value
+  // the caller passes wins, so a caller passes the `base` the page names.
   const forSite: UrlTable<Key, Row>['forSite'] = (url) => {
     const parsedUrl = parseUrl(url)
 

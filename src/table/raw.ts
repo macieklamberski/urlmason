@@ -6,7 +6,7 @@ import {
   type TemplatePart,
 } from '../templates.js'
 import type { UrlEncoding } from '../types.js'
-import { toPipeText } from '../utils/checks.js'
+import { toPipedText } from '../utils/checks.js'
 import {
   type FixedSpelling,
   isSpelledAs,
@@ -120,7 +120,7 @@ export const createRawReads = (context: RawContext): RawReads => {
 
       const written = text.slice(range[0], range[1])
       const lowercased = isLowercased ? toLowerCaseValue(written) : written
-      const value = isPiped ? toPipeText(lowercased) : lowercased
+      const value = toPipedText(pipeNames, captured.name, lowercased)
 
       setKey(groups, group, value)
       text = `${text.slice(0, range[0])}${value}${text.slice(range[1])}`
@@ -584,9 +584,7 @@ export const createRawReads = (context: RawContext): RawReads => {
     let rest: string | undefined
 
     if (restName !== undefined) {
-      const writtenRest = readWrittenRest(tableUrl)
-
-      rest = pipeNames.includes(restName) ? toPipeText(writtenRest) : writtenRest
+      rest = toPipedText(pipeNames, restName, readWrittenRest(tableUrl))
     }
 
     return {
