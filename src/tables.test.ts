@@ -3193,6 +3193,73 @@ describe('defineTable', () => {
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
+
+    describe('with an alias that ends in an open tail', () => {
+      const rows = [
+        {
+          key: 'app',
+          main: 'https://store.example.com/app/{id}',
+          aliases: ['https://store.example.com/app/{id}{/tail*}'],
+        },
+      ]
+      const apps = defineTable(rows)
+
+      it('should drop a tail of one segment', () => {
+        const value = 'https://store.example.com/app/10/Counter_Strike'
+        const expected = 'https://store.example.com/app/10'
+
+        expect(apps.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should drop a tail of two segments', () => {
+        const value = 'https://store.example.com/app/10/Counter_Strike/reviews'
+        const expected = 'https://store.example.com/app/10'
+
+        expect(apps.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should drop a bare trailing slash', () => {
+        const value = 'https://store.example.com/app/10/'
+        const expected = 'https://store.example.com/app/10'
+
+        expect(apps.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should keep a query behind the tail', () => {
+        const value = 'https://store.example.com/app/10/Counter_Strike?l=english'
+        const expected = 'https://store.example.com/app/10?l=english'
+
+        expect(apps.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should drop a query behind the tail under isQueryKept false', () => {
+        const table = defineTable(rows, { isQueryKept: false })
+        const value = 'https://store.example.com/app/10/Counter_Strike?l=english'
+        const expected = 'https://store.example.com/app/10'
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should drop the tail in a strict build', () => {
+        const value = 'https://store.example.com/app/10/Counter_Strike'
+        const expected = 'https://store.example.com/app/10'
+
+        expect(apps.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+      })
+
+      it('should return undefined for a tail where the main URL ends in one too', () => {
+        const table = defineTable([
+          {
+            key: 'app',
+            main: 'https://store.example.com/app/{id}{/tail*}',
+            aliases: ['https://store.example.com/games/{id}{/tail*}'],
+          },
+        ])
+        const value = 'https://store.example.com/games/10/Counter_Strike'
+
+        expect(table.getMainUrl(value)).toBeUndefined()
+      })
+    })
   })
 
   describe('with a parameter that tells rows apart', () => {
