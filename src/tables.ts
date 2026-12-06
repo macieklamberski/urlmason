@@ -1313,7 +1313,10 @@ const createTable = <const Row extends UrlRow>({
     return optionalWwwRegex
   }
 
-  const context: Omit<TableContext<Row>, 'readTemplate' | 'readTableTemplate' | 'isSameRead'> = {
+  const context: Omit<
+    TableContext<Row>,
+    'readTemplate' | 'readTableTemplate' | 'isReadByNone' | 'isSameRead'
+  > = {
     rows,
     parsedRows,
     compiledRows,
@@ -1335,6 +1338,7 @@ const createTable = <const Row extends UrlRow>({
     readHost,
     readTemplate,
     readTableTemplate,
+    isReadByNone,
     readRawParams,
     readOwn,
     readRooted,
@@ -1403,7 +1407,8 @@ const createTable = <const Row extends UrlRow>({
       return mainUrl
     }
 
-    const readBack = readMainUrl(mainUrl, found, origin)
+    // A main URL that is the URL given reads as the URL did.
+    const readBack = mainUrl === url ? found : readMainUrl(mainUrl, found, origin)
 
     if (!readBack) {
       return
@@ -1420,7 +1425,11 @@ const createTable = <const Row extends UrlRow>({
     const writtenUrl = isStrict ? writeStrictMainUrl(readBack, mainUrl) : mainUrl
 
     // A strict build respells a value the row reads as written, as `a|b` in `{+path}` as `a%7Cb`.
-    if (isStrict && (!writtenUrl || !readMainUrl(writtenUrl, readBack, origin))) {
+    // A strict URL that is the main URL is the URL read back.
+    if (
+      isStrict &&
+      (!writtenUrl || (writtenUrl !== mainUrl && !readMainUrl(writtenUrl, readBack, origin)))
+    ) {
       return
     }
 
@@ -1453,6 +1462,7 @@ const createTable = <const Row extends UrlRow>({
     ...context,
     readTemplate,
     readTableTemplate,
+    isReadByNone,
     isSameRead,
   })
 
