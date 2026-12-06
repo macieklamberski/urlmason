@@ -655,6 +655,27 @@ describe('spellWrittenValue', () => {
     expect(spellWrittenValue(value, 'path', undefined, 'Hyde+Park')).toBe(expected)
   })
 
+  it('should keep an escaped percent sign of a query spelling', () => {
+    const value = '58/07%95'
+    const expected = '58/07%2595'
+
+    expect(spellWrittenValue(value, 'query', 'pretty', '58%2F07%2595')).toBe(expected)
+  })
+
+  it('should keep an escaped percent sign of a query spelling holding a raw plus', () => {
+    const value = 'a b%95'
+    const expected = 'a%20b%2595'
+
+    expect(spellWrittenValue(value, 'query', 'pretty', 'a+b%2595')).toBe(expected)
+  })
+
+  it('should spell a strict query value as RFC 6570 does whatever its raw value writes', () => {
+    const value = '58/07%95'
+    const expected = '58%2F07%2595'
+
+    expect(spellWrittenValue(value, 'query', 'strict', '58/07%2595')).toBe(expected)
+  })
+
   it('should escape a plus in a query', () => {
     const value = 'Hyde+Park'
     const expected = 'Hyde%2BPark'

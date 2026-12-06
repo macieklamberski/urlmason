@@ -257,6 +257,52 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a query value built from its raw value', () => {
+    const queries = defineTable([
+      { key: 'query', main: 'https://example.com/v/?id={value}{&page}' },
+    ])
+
+    it('should build a value holding a percent sign as its raw value writes it', () => {
+      const value = { value: '58/07%95' }
+      const rawValues = { value: '58%2F07%2595' }
+      const expected = 'https://example.com/v/?id=58/07%2595'
+
+      expect(queries.buildUrl('query', value, { rawValues })).toBe(expected)
+    })
+
+    it('should build an optional value holding a percent sign as its raw value writes it', () => {
+      const value = {
+        value: 'a',
+        page: 'b%95',
+      }
+      const rawValues = {
+        value: 'a',
+        page: 'b%2595',
+      }
+      const expected = 'https://example.com/v/?id=a&page=b%2595'
+
+      expect(queries.buildUrl('query', value, { rawValues })).toBe(expected)
+    })
+
+    it('should build from a read the URL its main URL writes', () => {
+      const value = 'https://example.com/v/?id=58%2F07%2595&page=b%2595'
+      const read = queries.readUrl(value)
+      const built = queries.buildUrl('query', read?.values ?? {}, { rawValues: read?.rawValues })
+      const expected = 'https://example.com/v/?id=58/07%2595&page=b%2595'
+
+      expect(built).toBe(expected)
+      expect(queries.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build the value itself where its raw value decodes to another', () => {
+      const value = { value: 'a%95' }
+      const rawValues = { value: 'b%2595' }
+      const expected = 'https://example.com/v/?id=a%95'
+
+      expect(queries.buildUrl('query', value, { rawValues })).toBe(expected)
+    })
+  })
+
   it('should throw for a value case mark of a reserved value', () => {
     const value = [{ key: 'raw', main: 'https://example.com/raw/{+path}/feed.xml' }]
     const throwing = () => defineTable(value, { lenient: { valueCase: ['path'] } })

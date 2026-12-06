@@ -1523,14 +1523,25 @@ export const compileTemplate = ({
     const isStrict = encoding === 'strict'
     const encodeQueryItem: MapText = (value) => spellQueryValue(value, 'query', encoding)
     const encodeName: MapText = (value) => spellQueryValue(value, 'queryName', encoding)
+    // A query value as its raw value writes it, where that raw value decodes to the value.
+    const encodeQueryItemOf = (name: string): MapText => {
+      const rawValue = rawValues[toBareName(name)]
+      const rawText = isString(rawValue) ? rawValue : undefined
+
+      return (value) => toQueryText(spellWrittenValue(value, 'query', encoding, rawText))
+    }
     let isMoved = false
     // A query value or flag name filled: each value in its slot, and the fixed text around it.
     const fillQueryValue = (
       text: string,
-      encodeItem: MapText,
+      encodeItemOf: (name: string) => MapText,
       encodeFixedText: MapText,
     ): string => {
-      return mapTemplate(text, (name) => encodeSlot(values[name], encodeItem), encodeFixedText)
+      return mapTemplate(
+        text,
+        (name) => encodeSlot(values[name], encodeItemOf(name)),
+        encodeFixedText,
+      )
     }
     const fillPlaceholders = (text: string, part: TextPart): string => {
       return text.replace(placeholderRegex, (_placeholder, name: string) => {
@@ -1594,7 +1605,7 @@ export const compileTemplate = ({
       }
 
       const encodeFixedText: MapText = (fixed) => spellQueryText(fixed, 'query', encoding)
-      const text = fillQueryValue(own.rawValue, encodeQueryItem, encodeFixedText)
+      const text = fillQueryValue(own.rawValue, encodeQueryItemOf, encodeFixedText)
 
       pairs.push(appendValue(ownPair, text))
     }
@@ -1613,7 +1624,9 @@ export const compileTemplate = ({
     for (const flag of nameFlags) {
       const encodeFixedText: MapText = (fixed) => spellQueryText(fixed, 'queryName', encoding)
 
-      pairs.push(toWrittenPair(fillQueryValue(flag.rawText, encodeFlagValue, encodeFixedText)))
+      pairs.push(
+        toWrittenPair(fillQueryValue(flag.rawText, () => encodeFlagValue, encodeFixedText)),
+      )
     }
 
     if (hasFlagSlash) {
@@ -1628,7 +1641,7 @@ export const compileTemplate = ({
       }
 
       const writtenName = encodeName(name)
-      const writtenValue = encodeSlot(value, encodeQueryItem)
+      const writtenValue = encodeSlot(value, encodeQueryItemOf(name))
 
       pairs.push(toPair(`${writtenName}=${writtenValue}`))
     }

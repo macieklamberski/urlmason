@@ -272,9 +272,9 @@ export const spellUrlValue = (
     .join('+')
 }
 
-// A value spelled as the URL it was read from wrote it, so a raw path or fragment `+` stays raw.
-// A spelling that decodes to another value, a query, where a raw `+` is a space, and a strict
-// build spell the value as `spellValue` does.
+// A value spelled as the URL it was read from wrote it, so a raw path or fragment `+` stays raw
+// and an escaped `%` stays escaped. A query reads a raw `+` as a space. A spelling that decodes to
+// another value and a strict build spell the value as `spellValue` does.
 export const spellWrittenValue = (
   value: string,
   part: SpelledPart,
@@ -284,8 +284,7 @@ export const spellWrittenValue = (
   const isWritten =
     encoding === 'pretty' &&
     rawValue !== undefined &&
-    !isQueryPart(part) &&
-    decodePercent(rawValue) === value
+    decodePercent(isQueryPart(part) ? toSpacedText(rawValue) : rawValue) === value
 
   return isWritten ? spellUrlValue(rawValue, part) : spellValue(value, part, encoding)
 }
