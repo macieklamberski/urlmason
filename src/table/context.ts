@@ -242,6 +242,9 @@ export type TableInput<Row> = {
   originNames?: Array<Array<OriginNames>>
   // The rows' templates, parsed already, by row and template.
   parsedRows?: Array<Array<ParsedTemplate>>
+  // Templates another table compiled already, by parsed template, which a template compiled here
+  // joins. That table has the same options, checks and host names.
+  compiledTemplates?: Map<ParsedTemplate, RowTemplate>
 }
 
 // A table's rows, templates and checks, and the reads of it its builds use.
