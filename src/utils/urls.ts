@@ -59,13 +59,13 @@ export const toShapePlaceholder = (_: string, name: string): string => {
 }
 
 export const toTableUrl = (url: URL): TableUrl => {
-  const path = url.pathname
+  const { hostname, pathname: path } = url
 
   return {
     url,
-    hostname: url.hostname,
+    hostname,
     path,
-    hostPath: `${url.hostname}${decodePath(path)}`.replace(trailingSlashRegex, ''),
+    hostPath: `${hostname}${decodePath(path)}`.replace(trailingSlashRegex, ''),
     isSlashed: path.endsWith('/'),
   }
 }
@@ -120,7 +120,13 @@ const toReadTableUrl = (url: string): ReadTableUrl => {
   }
 
   // Node 22 keeps a `^` in a path, which newer parsers and a pretty build write as `%5E`.
-  parsedUrl.pathname = encodeParserText(parsedUrl.pathname, 'path')
+  // Setting the path parses it again, so a path with nothing to escape is left as parsed.
+  const parsedPath = parsedUrl.pathname
+  const pathname = encodeParserText(parsedPath, 'path')
+
+  if (pathname !== parsedPath) {
+    parsedUrl.pathname = pathname
+  }
 
   return { url, tableUrl: toTableUrl(parsedUrl) }
 }

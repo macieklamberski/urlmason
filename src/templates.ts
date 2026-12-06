@@ -4,7 +4,6 @@ import {
   decodePath,
   decodePercent,
   execOn,
-  getQueryParamValues,
   isHttpUrl,
   isNullish,
   isObject,
@@ -996,6 +995,19 @@ export const compileTemplate = ({
 
     return isQueryPart(part) ? toQueryText(spelled) : spelled
   }
+  // Fixed query text is spelled alike on every build, so it is spelled once per part and encoding.
+  const spelledFixedTexts = new Map<string, string>()
+  const spellFixedQueryText = (text: string, part: QueryPart, encoding: UrlEncoding): string => {
+    const key = `${part} ${encoding} ${text}`
+    let spelled = spelledFixedTexts.get(key)
+
+    if (spelled === undefined) {
+      spelled = spellQueryText(text, part, encoding)
+      spelledFixedTexts.set(key, spelled)
+    }
+
+    return spelled
+  }
   const encodeFixedQueryText: MapText = (text) => spellQueryText(text, 'query')
   const encodeFixedQueryName: MapText = (text) => spellQueryText(text, 'queryName')
   // A pair that opens with `amp;` or `%23038;` reads as one behind `&amp;` under the entity mark.
@@ -1377,16 +1389,37 @@ export const compileTemplate = ({
     })
   }
 
+  const lowercaseTakenNames = new Set(takenNames.map((name) => name.toLowerCase()))
+
+  // The values the URL gives each name the template takes, by the name in lowercase, read in one
+  // pass over the query.
+  const readTakenValues = (searchParams: URLSearchParams): Map<string, Array<string>> => {
+    const takenValues = new Map<string, Array<string>>()
+
+    for (const [name, value] of searchParams) {
+      const lowercaseName = name.toLowerCase()
+
+      if (!lowercaseTakenNames.has(lowercaseName)) {
+        continue
+      }
+
+      const list = takenValues.get(lowercaseName)
+
+      if (!list) {
+        takenValues.set(lowercaseName, [value])
+
+        continue
+      }
+
+      list.push(value)
+    }
+
+    return takenValues
+  }
+
   // A name the template takes has one value, so a URL that gives it two reads nothing.
-  const hasOneValue = (
-    searchParams: URLSearchParams,
-    name: string,
-    copyRead: CopyRead,
-  ): boolean => {
-    const [first, ...rest] = getQueryParamValues(searchParams, name, {
-      preserveEmptyValues: true,
-      trimValues: false,
-    })
+  const hasOneValue = (values: Array<string>, name: string, copyRead: CopyRead): boolean => {
+    const [first, ...rest] = values
 
     return rest.every((value) => isSameCopy(name, first, value, copyRead))
   }
@@ -1396,7 +1429,13 @@ export const compileTemplate = ({
     const matches: Required<Pick<ReadMatches, 'params' | 'flags'>> = { params: {}, flags: [] }
     const copyRead: CopyRead = { isCaseBlind: false }
 
-    if (!takenNames.every((name) => hasOneValue(getSearchParams(), name, copyRead))) {
+    const takenValues =
+      takenNames.length > 0 ? readTakenValues(getSearchParams()) : new Map<string, Array<string>>()
+    const getTakenValues = (name: string): Array<string> => {
+      return takenValues.get(name.toLowerCase()) ?? []
+    }
+
+    if (!takenNames.every((name) => hasOneValue(getTakenValues(name), name, copyRead))) {
       return
     }
 
@@ -1412,10 +1451,8 @@ export const compileTemplate = ({
 
     // A query value keeps its spaces, as a path and a fragment do, so it reads back as built.
     for (const { name, isFlag, regex } of params) {
-      const [value] = getQueryParamValues(getSearchParams(), name, {
-        preserveEmptyValues: isFlag,
-        trimValues: false,
-      })
+      // An empty value is no value, unless the name is a flag.
+      const value = isFlag ? getTakenValues(name)[0] : getTakenValues(name).find((text) => text)
 
       if (value === undefined) {
         return
@@ -1430,7 +1467,11 @@ export const compileTemplate = ({
       setKey(matches.params, name, queryMatch)
     }
 
-    const flagNames = [...getSearchParams()].map(([name, value]) => (value ? undefined : name))
+    // A template with no flag takes no pair as one, so its query is left unread for flags.
+    const flagNames =
+      nameFlags.length > 0
+        ? [...getSearchParams()].map(([name, value]) => (value ? undefined : name))
+        : []
     const flagIndexes = claimFlags(flagNames, values)
 
     for (const [flagIndex, { regex }] of nameFlags.entries()) {
@@ -1465,10 +1506,7 @@ export const compileTemplate = ({
     // An optional name written with no value, as `?x` or `?x=`, is an empty value, which a build
     // writes as `x=`, as RFC 6570 writes it.
     for (const name of parsed.optionalNames) {
-      const [value] = getQueryParamValues(getSearchParams(), name, {
-        preserveEmptyValues: true,
-        trimValues: false,
-      })
+      const [value] = getTakenValues(name)
 
       if (value !== undefined) {
         setKey(values, name, value)
@@ -1516,6 +1554,8 @@ export const compileTemplate = ({
     return values
   }
 
+  // A host with no placeholder is spelled alike on every build.
+  const fixedAsciiHost = host.includes('{') ? undefined : toAsciiHost(host)
   const writtenPath = encodeLiteral(path, 'path')
   const strictPath = encodeLiteral(path, 'path', 'strict')
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
@@ -1609,7 +1649,7 @@ export const compileTemplate = ({
         continue
       }
 
-      const encodeFixedText: MapText = (fixed) => spellQueryText(fixed, 'query', encoding)
+      const encodeFixedText: MapText = (fixed) => spellFixedQueryText(fixed, 'query', encoding)
       const text = fillQueryValue(own.rawValue, encodeQueryItemOf, encodeFixedText)
 
       pairs.push(appendValue(ownPair, text))
@@ -1627,7 +1667,7 @@ export const compileTemplate = ({
     }
 
     for (const flag of nameFlags) {
-      const encodeFixedText: MapText = (fixed) => spellQueryText(fixed, 'queryName', encoding)
+      const encodeFixedText: MapText = (fixed) => spellFixedQueryText(fixed, 'queryName', encoding)
 
       pairs.push(
         toWrittenPair(fillQueryValue(flag.rawText, () => encodeFlagValue, encodeFixedText)),
@@ -1686,7 +1726,7 @@ export const compileTemplate = ({
     }
 
     // A host reads in any case and a parser spells it in punycode, so a value is written so too.
-    const filledHost = toAsciiHost(givenHost)
+    const filledHost = fixedAsciiHost ?? toAsciiHost(givenHost)
 
     // A parser writes a scheme in lowercase.
     const filledScheme = fillOrigin(scheme).toLowerCase()
