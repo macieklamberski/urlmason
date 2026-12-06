@@ -1205,7 +1205,7 @@ const createTable = <const Row extends UrlRow>({
     valueCase: Array.isArray(options.lenient?.valueCase)
       ? [...options.lenient.valueCase]
       : undefined,
-    textCase: options.lenient?.textCase ?? options.lenient?.fixedCase,
+    textCase: options.lenient?.textCase,
   }
   const parsedRows = rows.map((row) => [row.main, ...(row.aliases ?? [])].map(parseTemplate))
   const givenHostNames = [

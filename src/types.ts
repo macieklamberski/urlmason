@@ -7,8 +7,6 @@ export type UrlLenient = {
   // The text of the templates outside placeholders, path, query names and fixed values, read in
   // any letter case. The main URL writes it as the template does.
   textCase?: boolean | undefined
-  /** @deprecated Use `textCase`. */
-  fixedCase?: boolean | undefined
   // A URL with or without a trailing slash, where the template's path ends in fixed text or one
   // value. The main URL writes the slash the template does.
   trailingSlash?: boolean | undefined
