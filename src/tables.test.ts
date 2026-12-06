@@ -302,6 +302,7 @@ describe('defineTable', () => {
 
   const keyMains = defineTable(
     [
+      { key: 'other', main: 'https://embed.example.com/gb/podcast/{gbId}' },
       {
         key: 'podcast',
         main: 'https://embed.example.com/{locale}/podcast/{id}',
@@ -312,7 +313,6 @@ describe('defineTable', () => {
         main: 'https://embed.example.com/us/podcast/{id}',
         aliases: ['https://example.com/podcast/id{id}'],
       },
-      { key: 'other', main: 'https://embed.example.com/gb/podcast/{gbId}' },
     ],
     { checks: { id: digitsRegex, gbId: digitsRegex } },
   )
@@ -499,12 +499,12 @@ describe('defineTable', () => {
 
   const marked = defineTable(
     [
+      { key: 'search', main: 'https://feeds.example.com/search.rss?q={query}' },
       {
         key: 'posts',
         main: 'https://feeds.example.com/{name}',
         aliases: ['https://example.com/{name}/feed/', 'https://example.com/feed.php?name={name}'],
       },
-      { key: 'search', main: 'https://feeds.example.com/search.rss?q={query}' },
     ],
     { lenient: { valueCase: ['name', 'query'] } },
   )
@@ -550,8 +550,8 @@ describe('defineTable', () => {
 
   const ampersandPairs = defineTable(
     [
-      { key: 'one', main: 'https://example.com/feed?a={a}' },
       { key: 'two', main: 'https://example.com/feed?a={a}&b={b}' },
+      { key: 'one', main: 'https://example.com/feed?a={a}' },
     ],
     { lenient: { ampersandEntity: true } },
   )
@@ -567,8 +567,8 @@ describe('defineTable', () => {
 
   const ampersandItems = defineTable(
     [
-      { key: 'list', main: 'https://example.com/list' },
       { key: 'item', main: 'https://example.com/list?id={id}' },
+      { key: 'list', main: 'https://example.com/list' },
     ],
     {
       checks: { id: (value) => digitsRegex.test(value) },
@@ -667,8 +667,8 @@ describe('defineTable', () => {
   )
 
   const uncheckedNameFlags = defineTable([
-    { key: 'home', main: 'https://example.com/spip.php' },
     { key: 'article', main: 'https://example.com/spip.php?article{id}' },
+    { key: 'home', main: 'https://example.com/spip.php' },
     { key: 'compare', main: 'https://example.com/compare.php?item{first}&item{second}' },
   ])
 
@@ -861,18 +861,18 @@ describe('defineTable', () => {
     { hosts: { tenant: ['example.org'] } },
   )
 
-  const fixedBehindValue = defineTable(
+  const fixedBeforeValue = defineTable(
     [
-      { key: 'item', main: 'https://example.com/{id}' },
       { key: 'posts', main: 'https://example.com/posts' },
+      { key: 'item', main: 'https://example.com/{id}' },
     ],
     { checks: { id: digitsRegex } },
   )
 
-  const rootFixedBehindValue = defineTable(
+  const rootFixedBeforeValue = defineTable(
     [
-      { key: 'item', main: '{scheme}://{host}/{id}' },
       { key: 'posts', main: '{scheme}://{host}/posts' },
+      { key: 'item', main: '{scheme}://{host}/{id}' },
     ],
     { checks: { id: digitsRegex } },
   )
@@ -1060,12 +1060,12 @@ describe('defineTable', () => {
 
   const snapshots = defineTable(
     [
+      { key: 'status', main: 'https://archive.example.com/web/{time}/status' },
       {
         key: 'snapshot',
         main: 'https://archive.example.com/web/{time}/{+url}',
         aliases: ['https://old.example.com/wayback/{time}/{+url}'],
       },
-      { key: 'status', main: 'https://archive.example.com/web/{time}/status' },
       { key: 'reader', main: 'https://reader.example.com/{+url}' },
       { key: 'proxy', main: '{scheme}://{host}{/base*}/proxy/{+url}' },
     ],
@@ -1185,9 +1185,9 @@ describe('defineTable', () => {
   ])
 
   const openPages = defineTable([
-    { key: 'user', main: 'https://example.com/{owner}{/tail*}' },
-    { key: 'repo', main: 'https://example.com/{owner}/{repo}{/tail*}' },
     { key: 'releases', main: 'https://example.com/{owner}/{repo}/releases' },
+    { key: 'repo', main: 'https://example.com/{owner}/{repo}{/tail*}' },
+    { key: 'user', main: 'https://example.com/{owner}{/tail*}' },
   ])
 
   const checkedOpenPages = defineTable(
@@ -1219,8 +1219,8 @@ describe('defineTable', () => {
   )
 
   const openBoards = defineTable([
-    { key: 'page', main: '{scheme}://{host}{/base*}{/tail*}' },
     { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}' },
+    { key: 'page', main: '{scheme}://{host}{/base*}{/tail*}' },
   ])
 
   const mixedBoards = defineTable([
@@ -1925,10 +1925,10 @@ describe('defineTable', () => {
       expect(table.readUrl('https://a.example.com/feed?alt=atom+')).toBeUndefined()
     })
 
-    it('should read a URL by a template without an open end before one a reserved value ends', () => {
+    it('should read a URL by a template without an open end written before one a reserved value ends', () => {
       const table = defineTable([
-        { key: 'page', main: 'https://example.com/{+path}' },
         { key: 'post', main: 'https://example.com/{id}' },
+        { key: 'page', main: 'https://example.com/{+path}' },
       ])
       const value = 'https://example.com/about'
       const expected = 'post'
@@ -1937,10 +1937,10 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a URL by fixed text before a reserved value at the same depth', () => {
+    it('should read a URL by fixed text written before a reserved value at the same depth', () => {
       const table = defineTable([
-        { key: 'section', main: 'https://example.com/{section}/{+path}' },
         { key: 'docs', main: 'https://example.com/docs{/tail*}' },
+        { key: 'section', main: 'https://example.com/{section}/{+path}' },
       ])
       const value = 'https://example.com/docs/intro'
       const expected = 'docs'
@@ -1949,13 +1949,13 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a URL by a fixed query value before a value in its place', () => {
+    it('should read a URL by the first row that takes it, before a stricter row written behind it', () => {
       const table = defineTable([
         { key: 'feed', main: 'https://example.com/feed?format={format}' },
         { key: 'rss', main: 'https://example.com/feed?format=rss' },
       ])
       const value = 'https://example.com/feed?format=rss'
-      const expected = 'rss'
+      const expected = 'feed'
       const match = table.readUrl(value)
 
       expect(match?.key).toBe(expected)
@@ -2041,7 +2041,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('channel', value)).toBe(expected)
     })
 
-    it('should build nothing for an alias whose URL its main reads as other values', () => {
+    it('should build an alias whose URL its looser main also reads, by the alias read first in its row', () => {
       const table = defineTable(
         [
           { key: 'feed', main: 'https://example.com/news/{id}' },
@@ -2054,8 +2054,9 @@ describe('defineTable', () => {
         { isFallThrough: true },
       )
       const value = { raw: 'news/5' }
+      const expected = 'https://example.com/legacy/news/5'
 
-      expect(table.buildUrl('page', value)).toBeUndefined()
+      expect(table.buildUrl('page', value)).toBe(expected)
     })
 
     it('should build a build-only row whose URL a row of another key reads', () => {
@@ -4115,8 +4116,8 @@ describe('defineTable', () => {
         hostVersions,
         tenantBehindHost,
         slashTwins,
-        fixedBehindValue,
-        rootFixedBehindValue,
+        fixedBeforeValue,
+        rootFixedBeforeValue,
         tailFeeds,
         checkedByRegex,
         movedFormat,
@@ -5657,10 +5658,10 @@ describe('defineTable', () => {
   })
 
   describe('with a value in the name of a flag', () => {
-    it('should read a row with a flag before a row of fewer names', () => {
+    it('should read a row with a flag written before a row of fewer names', () => {
       const table = defineTable([
-        { key: 'search', main: 'https://example.com/feeds{?query*}' },
         { key: 'item', main: 'https://example.com/feed{suffix}?{id}' },
+        { key: 'search', main: 'https://example.com/feeds{?query*}' },
       ])
       const value = 'https://example.com/feeds?5'
       const expected = 'item'
@@ -5819,7 +5820,7 @@ describe('defineTable', () => {
       expect(nameFlags.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read a row with a flag before an earlier row without one', () => {
+    it('should read a row with a flag written before a row without one', () => {
       const value = 'https://example.com/spip.php?article12'
       const expected = 'article'
       const match = uncheckedNameFlags.readUrl(value)
@@ -11846,18 +11847,18 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a row of fixed text behind a row with a checked value in its place', () => {
+    it('should read a row of fixed text written before a row with a checked value in its place', () => {
       const value = 'https://example.com/posts'
       const expected = 'posts'
-      const match = fixedBehindValue.readUrl(value)
+      const match = fixedBeforeValue.readUrl(value)
 
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a row of fixed text behind a row with a checked value on any host', () => {
+    it('should read a row of fixed text written before a row with a checked value on any host', () => {
       const value = 'https://example.org/posts'
       const expected = 'posts'
-      const match = rootFixedBehindValue.readUrl(value, anyHostOptions)
+      const match = rootFixedBeforeValue.readUrl(value, anyHostOptions)
 
       expect(match?.key).toBe(expected)
     })
@@ -12526,7 +12527,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a row without the value before the one with it', () => {
+    it('should read a row without the value written before the one with it', () => {
       const value = 'https://archive.example.com/web/2020/status'
       const expected = 'status'
       const match = snapshots.readUrl(value)
@@ -13607,10 +13608,10 @@ describe('defineTable', () => {
       expect(rawValues).toEqual(expected)
     })
 
-    it('should read a URL with a fragment by a row that writes one before a row that takes any', () => {
+    it('should read a URL with a fragment by a row that writes one written before a row that takes any', () => {
       const table = defineTable([
-        { key: 'page', main: 'https://example.com/posts' },
         { key: 'section', main: 'https://example.com/posts{#section}' },
+        { key: 'page', main: 'https://example.com/posts' },
       ])
       const value = 'https://example.com/posts#top'
       const expected = 'section'
@@ -13900,7 +13901,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a URL a row without a tail takes as that row, written behind the open one', () => {
+    it('should read a URL a row without a tail takes as that row, written before the open one', () => {
       const value = 'https://example.com/acme/app/releases'
       const expected = 'releases'
       const match = openPages.readUrl(value)
@@ -13908,7 +13909,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a URL two open rows take as the deeper one, written behind the other', () => {
+    it('should read a URL two open rows take as the one written first', () => {
       const value = 'https://example.com/acme/app/issues'
       const expected = 'repo'
       const match = openPages.readUrl(value)
@@ -14490,7 +14491,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a row with fixed text under a longer root before a row of an open tail alone', () => {
+    it('should read a row with fixed text under a longer root written before a row of an open tail alone', () => {
       const value = 'https://example.org/community/viewtopic.php?t=5'
       const expected = 'topic'
       const match = openBoards.readUrl(value, anyHostOptions)
@@ -15827,10 +15828,12 @@ describe('defineTable', () => {
         expect(sameShapeProfiles.readUrl(value)).toBeUndefined()
       })
 
-      it('should return undefined for a refused value beside an earlier row of one depth', () => {
+      it('should read a URL by an earlier row before the check of a later row refuses it', () => {
         const value = 'https://example.com/editorial/some-article'
+        const expected = 'editorial'
+        const match = sameShapeProfiles.readUrl(value)
 
-        expect(sameShapeProfiles.readUrl(value)).toBeUndefined()
+        expect(match?.key).toBe(expected)
       })
 
       it('should return undefined for a parameter value no row of the key lists', () => {
@@ -16498,9 +16501,9 @@ describe('findHiddenRows', () => {
     expect(hiddenRows[0]?.url).toBe(expected)
   })
 
-  it('should return a hidden row written before the row whose check hides it', () => {
+  it('should return a row written behind the row whose check hides it', () => {
     const value = defineTable([directRow, trackRow], trackOptions)
-    const expected = 'direct'
+    const expected = 'track'
     const hiddenRows = findHiddenRows(value)
 
     expect(hiddenRows[0]?.hiddenRow.key).toBe(expected)
@@ -16554,7 +16557,7 @@ describe('findHiddenRows', () => {
       ],
       trackOptions,
     )
-    const expected = ['track', 'go']
+    const expected = ['track', 'direct']
     const hiddenRows = findHiddenRows(value)
 
     expect(hiddenRows.map((hiddenRow) => hiddenRow.key)).toEqual(expected)

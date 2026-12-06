@@ -527,8 +527,8 @@ export const readByRow = (
 
   const spec = buildCase.specs[buildCase.index] as RowSpec
 
-  // Under `isFallThrough` a row's main URL reads ahead of its aliases, so it can take an alias
-  // URL: README, "A table with isFallThrough reads its rows in the order written".
+  // An earlier row can take the URL, and a stricter template of the row can read it as other
+  // values, so each template of the row reads it alone.
   for (const template of [row.main, ...(row.aliases ?? [])]) {
     const alone: PropertyRow = { id: row.id, key: row.key, main: template }
     const options = toOptions(buildCase.configuration, [spec], [alone])

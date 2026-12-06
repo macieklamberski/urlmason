@@ -1200,9 +1200,9 @@ describe('defineTable', () => {
     describe('typed values', () => {
       const table = defineTable([
         { key: 'docs', main: 'https://example.com/docs{/path*}' },
-        { key: 'repo', main: 'https://example.com/{owner}{/tail*}' },
         { key: 'search', main: 'https://example.com/search{?q}' },
         { key: 'feed', main: 'https://example.com/feed?alt=rss{&page,limit}' },
+        { key: 'repo', main: 'https://example.com/{owner}{/tail*}' },
         { key: 'proxy', main: 'https://proxy.example.com/{+url}' },
         { key: 'guide', main: 'https://guide.example.com/{page}{#section}' },
         { key: 'find', main: 'https://find.example.com/{?q,query*}' },
