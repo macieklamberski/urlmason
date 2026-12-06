@@ -738,11 +738,6 @@ describe('defineTable', () => {
     { lenient: { textCase: true } },
   )
 
-  const deprecatedFixedCased = defineTable(
-    [{ key: 'posts', main: 'https://example.com/{id}/rss.aspx' }],
-    { lenient: { fixedCase: true } },
-  )
-
   const semicolonPassedQueries = defineTable(
     [{ key: 'search', main: 'https://example.com/search{?query*}' }],
     { lenient: { semicolonSeparator: true } },
@@ -6462,13 +6457,6 @@ describe('defineTable', () => {
       const expected = 'https://example.com/app#!/caf%C3%A9/lunch'
 
       expect(menus.getMainUrl(value)).toBe(expected)
-    })
-
-    it('should read fixed text in any case under the deprecated fixed case mark', () => {
-      const value = 'https://example.com/3751/Rss.aspx'
-      const expected = 'https://example.com/3751/rss.aspx'
-
-      expect(deprecatedFixedCased.getMainUrl(value)).toBe(expected)
     })
 
     it('should write fixed text of a path in the case of its template', () => {
