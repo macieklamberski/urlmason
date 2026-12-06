@@ -253,14 +253,14 @@ const pages = defineTable(
 )
 ```
 
-Rows are read most specific first, and a build goes through a key's rows in order and writes the first URL the values fill: a row's main URL, then its aliases, then the next row.
+Rows are read in the order written, and the first row that reads a URL wins. So a stricter row goes above a looser one that would read its URLs too, as `/feed?format=rss` above `/feed?format={format}`. A build goes through a key's rows in order and writes the first URL the values fill: a row's main URL, then its aliases, then the next row.
 
 A row holds its `key`, its `main` URL and its `aliases`. `isBuildOnly` marks a row the table builds and never reads, and a row can add [its own `checks`](#row-checks-and-pattern-rules) beside the table's. Two rows can share a key, such as the Atom and the RSS feed of one blog. `variant` tells a row from another of its key with the same placeholders, and a build picks it through `select`, as `(row) => row.variant === 'rss'`. A row may carry fields of its own, such as a `format`, which `select` and a read's `row` see. `table.rows` holds a copy of each row, for code that walks a whole table.
 
 <details>
-<summary>How rows are ranked</summary>
+<summary>How the templates of a row are ranked</summary>
 
-A template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count. Then one that writes a fragment, then the one with more fixed text in its host, path and values, so `/posts` before `/{id}`, then the earlier row. The scheme and the parameter names don't count, since a read takes either scheme and a parameter by its name. [`isFallThrough`](#query-parameters-and-fall-through) sets this order aside.
+Inside a row, a template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count. Then one that writes a fragment, then the one with more fixed text in its host, path and values, so `/posts` before `/{id}`. The scheme and the parameter names don't count, since a read takes either scheme and a parameter by its name. So an alias that spells a URL more strictly than its main URL reads it first, whatever order the row lists them in.
 
 </details>
 
@@ -470,7 +470,7 @@ const table = defineTable(rows, {
   isQueryKept: false,
   // A rewrite keeps no fragment the row does not write.
   isFragmentKept: false,
-  // A row that refuses a URL passes it to the next row, read in the order written.
+  // A row that refuses a URL passes it to the next row.
   isFallThrough: true,
 })
 ```
@@ -482,7 +482,7 @@ const table = defineTable(rows, {
 
 `isFragmentKept` is `true` when left out, so a rewrite keeps a fragment its row does not write. With `false`, `https://example.com/embed/a1b2c3#t=24` under `https://example.com/embed/{id}` gives `https://example.com/embed/a1b2c3`, while a row that writes `{#section}` or a fixed `#!/` keeps writing it. A URL whose fragment the main URL drops is still an exact match, as one whose query parameters it drops is.
 
-`isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A value of such a parameter that no row lists reads nothing, so beside `/feed?alt=rss` and `/{page}`, `/feed?alt=atom` is no page named `feed`. A table with `isFallThrough` reads its rows in the order written. Without it, a URL a check refuses goes on only to rows of the same shape and to the other templates of its row that name every value the check refused, which the check sees again. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
+`isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A value of such a parameter that no row lists reads nothing, so beside `/feed?alt=rss` and `/{page}`, `/feed?alt=atom` is no page named `feed`. Without it, a URL a check refuses goes on only to rows of the same shape and to the other templates of its row that name every value the check refused, which the check sees again. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
 
 </details>
 
@@ -505,7 +505,7 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 
 Under `trailingSlash` and `slashRun` together, a run of slashes at the end of a path reads as the template's trailing slash or none, so `/feed//` reads as `/feed` and `getMainUrl` writes `/feed`. Under `trailingSlash`, a row reads the other slash in its turn, so `/feed/rss/` reads `/feed/rss` before a later `/feed{/path*}` does. Only a template of its shape that writes the URL's slash goes ahead of it, as `/p{id}/` does for `/p1/` behind `/p{id}`.
 
-Every mark lets a template read a URL in its turn, so a more specific template that reads it under the mark goes ahead of a less specific one that reads it as written, an alias of the same row included. Under `slashRun`, an alias `/legacy/{+raw}` reads `//legacy/x` as `x`, the way it reads `/legacy/x`, before its main `/{+raw}` can read it as `/legacy/x`.
+Every mark lets a template read a URL in its turn, so a template that reads it under the mark goes ahead of a later one that reads it as written, an alias of the same row included. Under `slashRun`, an alias `/legacy/{+raw}` reads `//legacy/x` as `x`, the way it reads `/legacy/x`, before its main `/{+raw}` can read it as `/legacy/x`.
 
 A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`.
 
@@ -570,7 +570,7 @@ The last label is filled only from a domain `hosts.tenant` lists: the page's hos
 
 ### `findHiddenRows(table)`
 
-Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
+Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a later row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
 
 ## Thanks
 

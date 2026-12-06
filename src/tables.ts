@@ -1259,11 +1259,15 @@ const createTable = <const Row extends UrlRow>({
     caseNames: lenient.valueCase ?? [],
   }
 
-  // A template without an open end is read before one with it, and of two with one the deeper
-  // first. Then the one that writes more query parameters and flags, then one with a fragment,
-  // then the one with more fixed text, then the earlier row.
+  // Rows are read in the order written. Inside a row, a template without an open end is read
+  // before one with it, and of two with one the deeper first. Then the one that writes more query
+  // parameters and flags, then one with a fragment, then the one with more fixed text.
   const claimed = compiled.filter((candidate) => !rows[candidate.rowIndex].isBuildOnly)
-  const bySpecificity = [...claimed].sort((left, right) => {
+  const inReadOrder = [...claimed].sort((left, right) => {
+    if (left.rowIndex !== right.rowIndex) {
+      return left.rowIndex - right.rowIndex
+    }
+
     if (left.openDepth !== right.openDepth) {
       return right.openDepth - left.openDepth
     }
@@ -1283,8 +1287,6 @@ const createTable = <const Row extends UrlRow>({
     // Fixed text is read before a placeholder that takes it, as `/posts` before `/{id}`.
     return right.fixedTextLength - left.fixedTextLength
   })
-  // A table that passes a refused URL on reads its rows in the order written.
-  const inReadOrder = options.isFallThrough ? claimed : bySpecificity
   // The hosts any row takes.
   const hostHints = claimed.map((candidate) => candidate.hostHint)
   const hostNames = new Set(hostHints.flatMap((hint) => hint?.names ?? []))
@@ -1510,8 +1512,8 @@ export const defineTable = <const Row extends UrlRow>(
   return parts.table
 }
 
-// The rows of a table a check refusal hides, each with a URL that shows it: a row of another
-// shape takes the URL first and its check refuses it, so a table without `isFallThrough` never
+// The rows of a table a check refusal hides, each with a URL that shows it: an earlier row of
+// another shape takes the URL and its check refuses it, so a table without `isFallThrough` never
 // tries the row. A test asserts there are none.
 export const findHiddenRows = <Key extends string, Row>(
   table: UrlTable<Key, Row>,
