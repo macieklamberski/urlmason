@@ -2101,6 +2101,20 @@ describe('defineTable', () => {
       expect(table.buildUrl('page', value)).toBe(expected)
     })
 
+    it('should skip a main URL another template of its row reads as other values', () => {
+      const table = defineTable([
+        {
+          key: 'raw',
+          main: 'http://example.com/{+raw}',
+          aliases: ['http://example.com/legacy/{+raw}'],
+        },
+      ])
+      const value = { raw: 'legacy/x' }
+      const expected = 'http://example.com/legacy/legacy/x'
+
+      expect(table.buildUrl('raw', value)).toBe(expected)
+    })
+
     it('should build a build-only row whose URL a row of another key reads', () => {
       const table = defineTable([
         { key: 'playlist', main: 'https://example.com/feed?list={listId}' },
