@@ -1662,10 +1662,11 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query name with an empty value as no value', () => {
+    it('should read an optional query name with an empty value as an empty value', () => {
       const value = 'https://example.com/@alice/feed.xml?page='
       const expected: UrlValues = {
         user: 'alice',
+        page: '',
       }
       const match = keptAliases.readUrl(value)
 
@@ -10392,10 +10393,39 @@ describe('defineTable', () => {
       expect(unkeptFeeds.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read no raw value for an optional name given without a value', () => {
+    it('should read an optional name given without a value as an empty value', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
-      const expected: UrlRawValues = {}
+      const expected: UrlValues = {
+        page: '',
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should build an empty optional value with an equals sign, as RFC 6570 writes it', () => {
+      const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
+      const value = { page: '' }
+      const expected = 'https://example.com/posts?page='
+
+      expect(table.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should keep an optional name given without a value as written in the main URL', () => {
+      const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
+      const value = 'https://example.com/posts?page'
+      const expected = 'https://example.com/posts?page'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read an empty raw value for an optional name given without a value', () => {
+      const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
+      const value = 'https://example.com/posts?page'
+      const expected: UrlRawValues = {
+        page: '',
+      }
       const match = table.readUrl(value)
 
       expect(match?.rawValues).toEqual(expected)

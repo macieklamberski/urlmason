@@ -1462,8 +1462,13 @@ export const compileTemplate = ({
       return
     }
 
+    // An optional name written with no value, as `?x` or `?x=`, is an empty value, which a build
+    // writes as `x=`, as RFC 6570 writes it.
     for (const name of parsed.optionalNames) {
-      const [value] = getQueryParamValues(getSearchParams(), name, { trimValues: false })
+      const [value] = getQueryParamValues(getSearchParams(), name, {
+        preserveEmptyValues: true,
+        trimValues: false,
+      })
 
       if (value !== undefined) {
         setKey(values, name, value)
