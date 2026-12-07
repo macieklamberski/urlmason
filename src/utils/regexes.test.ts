@@ -291,7 +291,7 @@ describe('toCaseFreeLiteralSource', () => {
     const sourceRegex = new RegExp(`^${toCaseFreeLiteralSource('μ')}$`)
     const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code))
 
-    expect(ascii.filter((character) => sourceRegex.test(character))).toEqual([])
+    expect(ascii.filter((character) => sourceRegex.test(character))).toHaveLength(0)
   })
 
   it('should keep a letter whose capital is two letters as written', () => {
