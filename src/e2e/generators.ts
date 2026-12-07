@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { decodePercent, isPresent, isString } from 'trousse'
-import { defineTable } from '../tables.js'
+import { defineTable, validateTable } from '../tables.js'
 import type {
   UrlBuildOptions,
   UrlEncoding,
@@ -272,7 +272,11 @@ export const tryDefineTable = (
   options: UrlTableOptions,
 ): PropertyTable | undefined => {
   try {
-    return defineTable(rows, options)
+    const table = defineTable(rows, options)
+
+    validateTable(table)
+
+    return table
   } catch {}
 }
 

@@ -8,7 +8,7 @@ import {
   isString,
   parseUrl,
 } from 'trousse'
-import { defineTable, findHiddenRows } from './tables.js'
+import { defineTable, findHiddenRows, validateTable } from './tables.js'
 import type {
   UrlBuildOptions,
   UrlEncoding,
@@ -303,9 +303,21 @@ describe('defineTable', () => {
     })
   })
 
+  it('should throw for a broken template on the first read, not on definition', () => {
+    const table = defineTable([{ key: 'raw', main: 'https://example.com/raw/{+path}/feed.xml' }], {
+      lenient: { valueCase: ['path'] },
+    })
+    const value = 'https://example.com/raw/a/feed.xml'
+    const throwing = () => table.readUrl(value)
+
+    expect(throwing).toThrow(
+      'The valueCase mark names path, a value a template reads as written with {+path} or {#path}',
+    )
+  })
+
   it('should throw for a value case mark of a reserved value', () => {
     const value = [{ key: 'raw', main: 'https://example.com/raw/{+path}/feed.xml' }]
-    const throwing = () => defineTable(value, { lenient: { valueCase: ['path'] } })
+    const throwing = () => validateTable(defineTable(value, { lenient: { valueCase: ['path'] } }))
 
     expect(throwing).toThrow(
       'The valueCase mark names path, a value a template reads as written with {+path} or {#path}',
@@ -1544,6 +1556,23 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.key).toBe(expected)
+    })
+
+    it('should read a URL as the same row after an alias of a given row is edited', () => {
+      const rows = [
+        {
+          key: 'posts',
+          main: 'https://example.com/{user}/feed',
+          aliases: ['https://example.com/{user}/rss'],
+        },
+      ]
+      const table = defineTable(rows)
+      const value = 'https://example.com/alice/rss'
+      const expected = 'https://example.com/alice/feed'
+
+      rows[0].aliases[0] = 'https://example.com/{user}/atom'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
 
     it('should lowercase a value after the case list of the table options is emptied', () => {
@@ -4836,9 +4865,11 @@ describe('defineTable', () => {
 
     it('should throw for a value the mark of the table names', () => {
       const throwing = () => {
-        return defineTable([{ key: 'board', main: 'https://example.com/{board}_by_{user}' }], {
-          lenient: { valueCase: ['user'] },
-        })
+        return validateTable(
+          defineTable([{ key: 'board', main: 'https://example.com/{board}_by_{user}' }], {
+            lenient: { valueCase: ['user'] },
+          }),
+        )
       }
 
       expect(throwing).toThrow(
@@ -6789,7 +6820,8 @@ describe('defineTable', () => {
 
     it('should throw for a row that writes ; in its own query', () => {
       const value = [{ key: 'board', main: 'https://example.com/index.php?action=.xml;type=rss2' }]
-      const throwing = () => defineTable(value, { lenient: { semicolonSeparator: true } })
+      const throwing = () =>
+        validateTable(defineTable(value, { lenient: { semicolonSeparator: true } }))
 
       expect(throwing).toThrow(
         'The board row writes ; in its query, which semicolonSeparator reads as a separator',
@@ -6864,9 +6896,11 @@ describe('defineTable', () => {
 
     it('should throw for a name that starts with amp; behind another parameter', () => {
       const throwing = () => {
-        return defineTable([{ key: 'list', main: 'https://example.com/list.rss?a=1&amp;x=1' }], {
-          lenient: { ampersandEntity: true },
-        })
+        return validateTable(
+          defineTable([{ key: 'list', main: 'https://example.com/list.rss?a=1&amp;x=1' }], {
+            lenient: { ampersandEntity: true },
+          }),
+        )
       }
 
       expect(throwing).toThrow(
@@ -10168,9 +10202,11 @@ describe('defineTable', () => {
 
     it('should throw for a tenant domain slot of any name with no tenant domains', () => {
       const throwing = () => {
-        return defineTable([{ key: 'feed', main: 'https://{sub}.{host}/feed' }], {
-          hosts: { exact: ['example.com'] },
-        })
+        return validateTable(
+          defineTable([{ key: 'feed', main: 'https://{sub}.{host}/feed' }], {
+            hosts: { exact: ['example.com'] },
+          }),
+        )
       }
 
       expect(throwing).toThrow('No hosts for the feed row')
@@ -12325,9 +12361,11 @@ describe('defineTable', () => {
 
     it('should throw for a pattern with the g flag', () => {
       const throwing = () => {
-        return defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
-          checks: { id: globalDigitsRegex },
-        })
+        return validateTable(
+          defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
+            checks: { id: globalDigitsRegex },
+          }),
+        )
       }
 
       expect(throwing).toThrow(
@@ -12337,9 +12375,11 @@ describe('defineTable', () => {
 
     it('should throw for a pattern without anchors', () => {
       const throwing = () => {
-        return defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
-          checks: { id: unanchoredDigitsRegex },
-        })
+        return validateTable(
+          defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
+            checks: { id: unanchoredDigitsRegex },
+          }),
+        )
       }
 
       expect(throwing).toThrow(
@@ -12349,9 +12389,11 @@ describe('defineTable', () => {
 
     it('should throw for a pattern ending in an escaped dollar', () => {
       const throwing = () => {
-        return defineTable([{ key: 'item', main: 'https://example.com/{a}-{b}' }], {
-          checks: { a: escapedDollarDigitsRegex },
-        })
+        return validateTable(
+          defineTable([{ key: 'item', main: 'https://example.com/{a}-{b}' }], {
+            checks: { a: escapedDollarDigitsRegex },
+          }),
+        )
       }
 
       expect(throwing).toThrow(
@@ -12361,9 +12403,11 @@ describe('defineTable', () => {
 
     it('should throw for a pattern with a backreference', () => {
       const throwing = () => {
-        return defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
-          checks: { id: doubledDigitRegex },
-        })
+        return validateTable(
+          defineTable([{ key: 'item', main: 'https://example.com/items/{id}' }], {
+            checks: { id: doubledDigitRegex },
+          }),
+        )
       }
 
       expect(throwing).toThrow(
@@ -13146,7 +13190,7 @@ describe('defineTable', () => {
 
     it('should throw for a list and a value behind it with a check on neither', () => {
       const value = [{ key: 'image', main: 'https://cdn.example.com{/options*}/{+source}' }]
-      const throwing = () => defineTable(value)
+      const throwing = () => validateTable(defineTable(value))
 
       expect(throwing).toThrow(
         'The image row writes options in front of source with a check on neither, so the two are split by a guess',
@@ -14100,7 +14144,9 @@ describe('defineTable', () => {
 
     it('should throw for an open tail in front of another segment', () => {
       const throwing = () => {
-        return defineTable([{ key: 'repo', main: 'https://example.com/{owner}{/tail*}/issues' }])
+        return validateTable(
+          defineTable([{ key: 'repo', main: 'https://example.com/{owner}{/tail*}/issues' }]),
+        )
       }
 
       expect(throwing).toThrow(
@@ -14110,7 +14156,9 @@ describe('defineTable', () => {
 
     it('should throw for an open tail in a path with a value of several segments', () => {
       const throwing = () => {
-        return defineTable([{ key: 'docs', main: 'https://example.com/docs{/page*}/edit{/tail*}' }])
+        return validateTable(
+          defineTable([{ key: 'docs', main: 'https://example.com/docs{/page*}/edit{/tail*}' }]),
+        )
       }
 
       expect(throwing).toThrow(
@@ -14120,10 +14168,12 @@ describe('defineTable', () => {
 
     it('should throw for a name written as a list in one row and as one value in another', () => {
       const throwing = () => {
-        return defineTable([
-          { key: 'events', main: 'https://example.com{/path*}/RSS' },
-          { key: 'page', main: 'https://example.com/page/{path}/RSS' },
-        ])
+        return validateTable(
+          defineTable([
+            { key: 'events', main: 'https://example.com{/path*}/RSS' },
+            { key: 'page', main: 'https://example.com/page/{path}/RSS' },
+          ]),
+        )
       }
 
       expect(throwing).toThrow(
@@ -16384,9 +16434,11 @@ describe('defineTable', () => {
   describe('with a template or a check the table refuses', () => {
     it('should take a check of the table of a value no template writes', () => {
       const throwing = () => {
-        return defineTable([{ key: 'feed', main: 'https://example.com/feed{?page}' }], {
-          checks: { id: digitsRegex },
-        })
+        return validateTable(
+          defineTable([{ key: 'feed', main: 'https://example.com/feed{?page}' }], {
+            checks: { id: digitsRegex },
+          }),
+        )
       }
 
       expect(throwing).not.toThrow()
@@ -16394,13 +16446,15 @@ describe('defineTable', () => {
 
     it('should throw for a check of a row of a value none of its templates writes', () => {
       const throwing = () => {
-        return defineTable([
-          {
-            key: 'docs',
-            main: 'https://example.com/{locale}/docs',
-            checks: { lang: digitsRegex },
-          },
-        ])
+        return validateTable(
+          defineTable([
+            {
+              key: 'docs',
+              main: 'https://example.com/{locale}/docs',
+              checks: { lang: digitsRegex },
+            },
+          ]),
+        )
       }
 
       expect(throwing).toThrow('The docs row checks lang, a value none of its templates writes')
@@ -16408,21 +16462,23 @@ describe('defineTable', () => {
 
     it('should take a check of a row of its open tail, base and passed query', () => {
       const throwing = () => {
-        return defineTable([
-          {
-            key: 'page',
-            main: '{scheme}://{host}{/base*}/wiki{/tail*}',
-            checks: {
-              tail: (tail) => !tail.includes('admin'),
-              base: (base) => !base.includes('archive'),
+        return validateTable(
+          defineTable([
+            {
+              key: 'page',
+              main: '{scheme}://{host}{/base*}/wiki{/tail*}',
+              checks: {
+                tail: (tail) => !tail.includes('admin'),
+                base: (base) => !base.includes('archive'),
+              },
             },
-          },
-          {
-            key: 'search',
-            main: 'https://example.com/search{?q,query*}',
-            checks: { query: () => true },
-          },
-        ])
+            {
+              key: 'search',
+              main: 'https://example.com/search{?q,query*}',
+              checks: { query: () => true },
+            },
+          ]),
+        )
       }
 
       expect(throwing).not.toThrow()

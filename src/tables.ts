@@ -1519,8 +1519,11 @@ const createTable = <const Row extends UrlRow>({
   }
 }
 
-// The finder of each table's hidden rows, run only when asked, since it reads a URL per template.
-const hiddenRowFinders = new WeakMap<object, () => Array<UrlHiddenRow<unknown>>>()
+// The build of each table, run on its first read or build.
+const tableBuilds = new WeakMap<
+  object,
+  () => { findHiddenRows: () => Array<UrlHiddenRow<unknown>> }
+>()
 
 // One table of URLs, keyed by what each row is. `buildUrl` writes a row's URL from the values a
 // page gave, `buildUrls` lists every spelling of it, `readUrl` takes a URL back to its row and
@@ -1529,13 +1532,53 @@ export const defineTable = <const Row extends UrlRow>(
   givenRows: Array<Row>,
   options: UrlTableOptions = {},
 ): UrlTable<Row['key'], Row> => {
-  const parts = createTable({ rows: givenRows, options })
+  // Copied now, so an edit of a row or an option given before the first read changes no read.
+  const rows = givenRows.map((row) => copyRow(row))
+  const tableOptions: UrlTableOptions = {
+    ...options,
+    hosts: options.hosts && {
+      exact: options.hosts.exact && [...options.hosts.exact],
+      tenant: options.hosts.tenant && [...options.hosts.tenant],
+      subdomain: options.hosts.subdomain && [...options.hosts.subdomain],
+    },
+    checks: options.checks && { ...options.checks },
+    lenient: options.lenient && {
+      ...options.lenient,
+      valueCase: Array.isArray(options.lenient.valueCase)
+        ? [...options.lenient.valueCase]
+        : options.lenient.valueCase,
+    },
+  }
+  // A table is built on its first read or build, as most of a catalog's tables are never used.
+  let parts: TableParts<Row['key'], Row> | undefined
+  const getParts = (): TableParts<Row['key'], Row> => {
+    if (!parts) {
+      parts = createTable({ rows, options: tableOptions })
+      validateCheckNames(parts.checkNames)
+    }
 
-  validateCheckNames(parts.checkNames)
+    return parts
+  }
+  const getTable = (): UrlTable<Row['key'], Row> => getParts().table
+  const table: UrlTable<Row['key'], Row> = {
+    rows: rows.map(copyRow),
+    buildUrl: (key, values, buildOptions) => getTable().buildUrl(key, values, buildOptions),
+    buildUrls: (key, values, buildOptions) => getTable().buildUrls(key, values, buildOptions),
+    readUrl: (url, readOptions) => getTable().readUrl(url, readOptions),
+    getMainUrl: (url, mainOptions) => getTable().getMainUrl(url, mainOptions),
+    isOwnHost: (url) => getTable().isOwnHost(url),
+    forSite: (url) => getTable().forSite(url),
+  }
 
-  hiddenRowFinders.set(parts.table, parts.findHiddenRows)
+  tableBuilds.set(table, getParts)
 
-  return parts.table
+  return table
+}
+
+// Builds a table now and throws what its first read or build would, so an author finds a broken
+// template or check without reading a URL. A test runs it on every table it defines.
+export const validateTable = <Key extends string, Row>(table: UrlTable<Key, Row>): void => {
+  tableBuilds.get(table)?.()
 }
 
 // The rows of a table a check refusal hides, each with a URL that shows it: an earlier row of
@@ -1544,8 +1587,9 @@ export const defineTable = <const Row extends UrlRow>(
 export const findHiddenRows = <Key extends string, Row>(
   table: UrlTable<Key, Row>,
 ): Array<UrlHiddenRow<Row>> => {
-  // A table is keyed to the finder of its own rows.
-  const hiddenRows = hiddenRowFinders.get(table)?.() as Array<UrlHiddenRow<Row>> | undefined
+  const hiddenRows = tableBuilds.get(table)?.().findHiddenRows() as
+    | Array<UrlHiddenRow<Row>>
+    | undefined
 
   return hiddenRows ?? []
 }

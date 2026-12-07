@@ -3,7 +3,7 @@ import extendedTests from 'uritemplate-test/extended-tests.json' with { type: 'j
 import negativeTests from 'uritemplate-test/negative-tests.json' with { type: 'json' }
 import specExamples from 'uritemplate-test/spec-examples.json' with { type: 'json' }
 import { parseTemplate as parseOracleTemplate } from 'url-template'
-import { defineTable } from './tables.js'
+import { defineTable, validateTable } from './tables.js'
 import type { UrlWriteOptions } from './types.js'
 
 type SuiteGroup = {
@@ -119,7 +119,7 @@ describe('defineTable', () => {
   })
 
   it.each(refusedCases)('should refuse %s, whose operator no table takes', (name) => {
-    const throwing = () => defineTable([{ key: 'case', main: cases[name].template }])
+    const throwing = () => validateTable(defineTable([{ key: 'case', main: cases[name].template }]))
 
     expect(throwing).toThrow()
   })
