@@ -1,4 +1,3 @@
-import { setDefaultTimeout } from 'bun:test'
 import { make } from 'covertable'
 import type fc from 'fast-check'
 import type { UrlEncoding } from '../types.js'
@@ -29,10 +28,6 @@ export const encodings: Array<UrlEncoding> = ['pretty', 'strict']
 // Raise for a longer run, as `PROPERTY_RUNS=3000 bun test src/e2e`.
 // biome-ignore lint/style/noProcessEnv: The run count is the one setting of the property suite.
 export const numRuns = Number(process.env.PROPERTY_RUNS ?? 300)
-
-// A property's time grows with its run count, and a CI runner takes several times as long as a
-// laptop, so each test gets 60 ms a case in place of bun's fixed 5 seconds.
-setDefaultTimeout(numRuns * 60)
 
 // A fixed seed, so a run and its failure replay the same on CI. `random` explores new cases.
 // biome-ignore lint/style/noProcessEnv: The seed is the other setting of the property suite.

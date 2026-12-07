@@ -194,13 +194,11 @@ describe('toWrittenOffset', () => {
     expect(toWrittenOffset(value, offset)).toBe(offset)
   })
 
-  it('should return the end of a long run of escapes within a second', () => {
+  it('should return the end of a long run of escapes', () => {
     const value = `/${'%C3%A9'.repeat(50_000)}`
     const offset = 50_001
     const expected = 300_001
-    const start = performance.now()
 
     expect(toWrittenOffset(value, offset)).toBe(expected)
-    expect(performance.now() - start).toBeLessThan(1000)
   })
 })

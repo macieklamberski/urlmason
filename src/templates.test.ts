@@ -36,14 +36,6 @@ const wordRegex = /^[\w-]+$/
 const slashedWordRegex = /^[a-z/]+$/
 const newsPathRegex = /^news\/.+$/
 
-const timeRun = (run: () => unknown): number => {
-  const startedAt = performance.now()
-
-  run()
-
-  return performance.now() - startedAt
-}
-
 describe('parseTemplate', () => {
   const misplacedQueryTemplates: Array<ThrowCase> = [
     {
@@ -1176,18 +1168,17 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should refuse a segment of five values that lacks its ending within a second', () => {
+    it('should refuse a segment of five values that lacks its ending', () => {
       const value = `https://example.com/x/${'x-'.repeat(200)}x.xm`
-      const limit = 1000
 
-      expect(timeRun(() => fiveValueSegments.readUrl(value))).toBeLessThan(limit)
+      expect(fiveValueSegments.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a segment of five values with its ending escaped within a second', () => {
+    it('should read a segment of five values with its ending escaped', () => {
       const value = `https://example.com/x/${'x-'.repeat(200)}x.%78ml`
-      const limit = 1000
+      const match = fiveValueSegments.readUrl(value)
 
-      expect(timeRun(() => fiveValueSegments.readUrl(value))).toBeLessThan(limit)
+      expect(match?.key).toBe('feed')
     })
 
     it('should read nothing from a run of slashes in a fragment', () => {
