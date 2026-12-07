@@ -2115,6 +2115,32 @@ describe('defineTable', () => {
       expect(table.buildUrl('raw', value)).toBe(expected)
     })
 
+    it('should build nothing for a URL another key reads with www added', () => {
+      const table = defineTable(
+        [
+          { key: 'feed', main: 'https://www.example.com/feed' },
+          { key: 'page', main: 'https://example.com/{page}' },
+        ],
+        { lenient: { hostWww: true } },
+      )
+      const value = { page: 'feed' }
+
+      expect(table.buildUrl('page', value)).toBeUndefined()
+    })
+
+    it('should build nothing for a URL another key reads with a trailing slash', () => {
+      const table = defineTable(
+        [
+          { key: 'feed', main: 'https://example.com/feed/' },
+          { key: 'page', main: 'https://example.com/{page}' },
+        ],
+        { lenient: { trailingSlash: true } },
+      )
+      const value = { page: 'feed' }
+
+      expect(table.buildUrl('page', value)).toBeUndefined()
+    })
+
     it('should build a build-only row whose URL a row of another key reads', () => {
       const table = defineTable([
         { key: 'playlist', main: 'https://example.com/feed?list={listId}' },
