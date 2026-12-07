@@ -47,6 +47,7 @@ type RootUrlsOptions = {
   rowStandIns: Array<Array<StandIn>>
   isBaseNeeded: boolean
   takesTemplate: (parsed: ParsedTemplate) => boolean
+  compiledByHostNames: Map<string, Map<ParsedTemplate, RowTemplate>>
 }
 
 // A template whose host is one placeholder, on the stand-in origin, and the names of the
@@ -449,6 +450,7 @@ export const createReads = <Row extends UrlRow>(
     rowStandIns,
     isBaseNeeded,
     takesTemplate,
+    compiledByHostNames,
   }: RootUrlsOptions): RootTable | undefined => {
     const rootRows: Array<RootRow> = []
     const rootNames: Array<Array<OriginNames>> = []
@@ -475,11 +477,23 @@ export const createReads = <Row extends UrlRow>(
       return
     }
 
+    // The host names pick the checks that drop a port, which a template reads values with, so
+    // only the stand-in tables with the same ones share templates.
+    const hostNames = new Set(rootNames.flat().map((names) => names.hostName))
+    const hostNamesKey = JSON.stringify([...hostNames])
+    let compiledTemplates = compiledByHostNames.get(hostNamesKey)
+
+    if (!compiledTemplates) {
+      compiledTemplates = new Map()
+      compiledByHostNames.set(hostNamesKey, compiledTemplates)
+    }
+
     return context.createTable({
       rows: rootRows,
       options: { ...context.options, hosts: undefined },
       originNames: rootNames,
       parsedRows: rootParsedRows,
+      compiledTemplates,
     })
   }
 
@@ -489,15 +503,33 @@ export const createReads = <Row extends UrlRow>(
   const getRootTables = (): RootTables => {
     if (!rootTables) {
       const rowStandIns = toRowStandIns()
+      // The four tables take one stand-in template alike, so it is compiled once.
+      const compiledByHostNames = new Map<string, Map<ParsedTemplate, RowTemplate>>()
 
       rootTables = {
-        all: defineRootUrls({ rowStandIns, isBaseNeeded: false, takesTemplate: () => true }),
-        fixed: defineRootUrls({ rowStandIns, isBaseNeeded: false, takesTemplate: hasFixedPath }),
-        based: defineRootUrls({ rowStandIns, isBaseNeeded: true, takesTemplate: () => true }),
+        all: defineRootUrls({
+          rowStandIns,
+          isBaseNeeded: false,
+          takesTemplate: () => true,
+          compiledByHostNames,
+        }),
+        fixed: defineRootUrls({
+          rowStandIns,
+          isBaseNeeded: false,
+          takesTemplate: hasFixedPath,
+          compiledByHostNames,
+        }),
+        based: defineRootUrls({
+          rowStandIns,
+          isBaseNeeded: true,
+          takesTemplate: () => true,
+          compiledByHostNames,
+        }),
         basedFixed: defineRootUrls({
           rowStandIns,
           isBaseNeeded: true,
           takesTemplate: hasFixedPath,
+          compiledByHostNames,
         }),
       }
     }

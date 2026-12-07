@@ -1190,6 +1190,7 @@ const createTable = <const Row extends UrlRow>({
   options: givenOptions = {},
   originNames = [],
   parsedRows: givenParsedRows,
+  compiledTemplates,
 }: TableInput<Row>): TableParts<Row['key'], Row> => {
   type Key = Row['key']
 
@@ -1219,17 +1220,30 @@ const createTable = <const Row extends UrlRow>({
   const rowChecks = rows.map((row) => toCheckFunctions(row.checks, wholeHostNames))
   const compiledRows = rows.map((row, rowIndex) => {
     return parsedRows[rowIndex].map((parsed, index) => {
-      return compileRowTemplate({
+      const isAlias = index > 0
+      const compiled = compiledTemplates?.get(parsed)
+
+      // A template reads its row index and alias flag nowhere, so another table's carries this
+      // table's.
+      if (compiled) {
+        return { ...compiled, rowIndex, isAlias }
+      }
+
+      const template = compileRowTemplate({
         built: parsed,
         row,
         rowIndex,
-        isAlias: index > 0,
+        isAlias,
         options,
         checks,
         rowChecks: rowChecks[rowIndex],
         lenient,
         originNames: originNames[rowIndex]?.[index],
       })
+
+      compiledTemplates?.set(parsed, template)
+
+      return template
     })
   })
   const compiled = compiledRows.flat()

@@ -2045,6 +2045,19 @@ describe('defineTable', () => {
 
       expect(table.readUrl(value)).toBeUndefined()
     })
+
+    it('should read nothing on a base where a host value with a port fails its check', () => {
+      const table = defineTable(
+        [
+          { key: 'x', main: 'https://{host}{/base*}/p/{domain}' },
+          { key: 'y', main: 'https://{domain}/y' },
+        ],
+        { checks: { domain: lettersRegex } },
+      )
+      const value = 'https://example.com/blog/p/a:8080'
+
+      expect(table.readUrl(value, { base: '/blog' })).toBeUndefined()
+    })
   })
 
   describe('buildUrl', () => {
