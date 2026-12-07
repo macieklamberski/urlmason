@@ -9,7 +9,7 @@
         "covertable": "3.4.0",
         "fast-check": "4.11.0",
         "kvalita": "^1.46.1",
-        "trousse": "3.21.0",
+        "trousse": "3.21.1",
         "tsdown": "0.23.8",
         "uritemplate-test": "github:uri-templates/uritemplate-test#4171dac22aa6",
         "url-template": "github:bramstein/url-template#e5edf15bfc86",
@@ -699,7 +699,7 @@
 
     "traverse": ["traverse@0.6.8", "", {}, "sha512-aXJDbk6SnumuaZSANd21XAo15ucCDE38H4fkqiGsc3MhCK+wOlZvLP9cB/TvpHT0mOyWgC4Z8EwRlzqYSUzdsA=="],
 
-    "trousse": ["trousse@3.21.0", "", { "dependencies": { "entities": "^9.0.0" } }, "sha512-bNqXAQUKDCpvwpBLEQI9SWS2TrbjP6yxDZdirVfaSG2QdbuvRXqTgPFvjh/u+5ejqMnSCy5UsKyFjNcOY5w0sg=="],
+    "trousse": ["trousse@3.21.1", "", { "dependencies": { "entities": "^9.0.0" } }, "sha512-NPTc1gnZ5iz0diroQ+4KgiQ7gGLbD/MczOUqXrXTNyHHKhSIRCDnjn1oD9TGGWcZiLrRnTtXG7Kod1mok3a/+w=="],
 
     "tsdown": ["tsdown@0.23.8", "", { "dependencies": { "cac": "^7.1.1", "defu": "^6.1.7", "empathic": "^2.1.0", "hookable": "^6.1.2", "import-without-cache": "^0.4.1", "obug": "^3.0.0", "picomatch": "^4.0.7", "rolldown": "~1.3.4", "rolldown-plugin-dts": "^0.30.3", "tinyexec": "^1.4.0", "tinyglobby": "^0.2.17", "tinyps": "^0.5.2", "unconfig-core": "^7.5.0", "verkit": "^0.5.0" }, "peerDependencies": { "@arethetypeswrong/core": "^0.18.1", "@tsdown/css": "0.23.8", "@tsdown/exe": "0.23.8", "@vitejs/devtools": "*", "publint": "^0.3.8", "tsx": "*", "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0", "unplugin-unused": ">=0.5.0", "unrun": "*" }, "optionalPeers": ["@arethetypeswrong/core", "@tsdown/css", "@tsdown/exe", "@vitejs/devtools", "publint", "tsx", "typescript", "unplugin-unused", "unrun"], "bin": { "tsdown": "./dist/run.mjs" } }, "sha512-f8KCYyJhd1fV2tPVGbPCbWGOLtnOiAntgfQoK1e7nWnuY4MpudJB4JTPzQ4mA7ANcDs/vTCQfQXJWieZ5MVxeQ=="],
 
