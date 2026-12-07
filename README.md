@@ -227,14 +227,14 @@ A placeholder's job in the scheme, the host and the query comes from where it si
 <details>
 <summary>Values, lists and maps</summary>
 
-A value may be a string, a list or a map. A list in a slot of one value is written as its items joined by commas, and a map as its names and values joined by commas, as RFC 6570 writes them. A name keeps one shape everywhere in a table, one value, a list or a map, so `{/path*}` in one row and `{path}` or `{?path}` in another throw when the table is built, since values read from the first would build the second joined. A row reads a URL only when every value passes its checks, and builds a URL only from values that do.
+A value may be a string, a list or a map. A list in a slot of one value is written as its items joined by commas, and a map as its names and values joined by commas, as RFC 6570 writes them. A name keeps one shape everywhere in a table, one value, a list or a map, so `{/path*}` in one row and `{path}` or `{?path}` in another throw when the table is defined, since values read from the first would build the second joined. A row reads a URL only when every value passes its checks, and builds a URL only from values that do.
 
 </details>
 
 <details>
 <summary>Templates refused at define time</summary>
 
-A template a table could not read back throws when the table is built. Two values with no fixed text between them, as `{first}{second}`, have no place where one ends, so they throw, while `{slug}-{id}` and a value in front of a list, as `{user}{/tail*}`, read fine. Two lists with only values between them, as `{/a*}/{v}{/b*}`, throw for the same reason, while `{/base*}{/path*}` reads fine. A list in the query, a fixed `.` or `..` segment, a port or a user in the host, a host label that holds a value beside text outside ASCII, a brace outside a placeholder, and a name every object holds, as `{constructor}`, throw too. A brace meant as fixed text is written escaped, as `%7B` and `%7D`, and builds as [the encoding](#encoding) writes it in that part, so a pretty build of `?q=%7Bid%7D` is `?q={id}`. `{+name}` throws in the host or the query, beside `{/tail*}`, and beside a list other than `{/base*}` or one right in front of it, and `{/tail*}` throws in a path with a list other than `{/base*}`. `{/base*}` behind a host other than one placeholder throws, and so does a host of several labels that ends in a placeholder, on a table without `hosts.tenant`.
+A template a table could not read back throws when the table is defined. Two values with no fixed text between them, as `{first}{second}`, have no place where one ends, so they throw, while `{slug}-{id}` and a value in front of a list, as `{user}{/tail*}`, read fine. Two lists with only values between them, as `{/a*}/{v}{/b*}`, throw for the same reason, while `{/base*}{/path*}` reads fine. A list in the query, a fixed `.` or `..` segment, a port or a user in the host, a host label that holds a value beside text outside ASCII, a brace outside a placeholder, and a name every object holds, as `{constructor}`, throw too. A brace meant as fixed text is written escaped, as `%7B` and `%7D`, and builds as [the encoding](#encoding) writes it in that part, so a pretty build of `?q=%7Bid%7D` is `?q={id}`. `{+name}` throws in the host or the query, beside `{/tail*}`, and beside a list other than `{/base*}` or one right in front of it, and `{/tail*}` throws in a path with a list other than `{/base*}`. `{/base*}` behind a host other than one placeholder throws, and so does a host of several labels that ends in a placeholder, on a table without `hosts.tenant`.
 
 </details>
 
@@ -298,7 +298,7 @@ A list that only says yes or no to a value belongs here, in the table. A list th
 <details>
 <summary><a id="row-checks-and-pattern-rules"></a>Row checks and pattern rules</summary>
 
-A row can add its own `checks` beside the table's, and a function there also gets the row's other values, as `(date, { host }) => …`. A value the URL or the build leaves out, such as an optional query name, is missing there. A row check or a value case mark that names a value none of the templates writes throws when the table is built, while the table's checks may name more, so one set of checks can serve several tables. A pattern throws unless it's anchored at both ends with no `g` or `y` flag, and so does one with a backreference or a named group, since it is joined with the table's other patterns. A value that shares a path segment with another stays in that segment even where its pattern takes a slash, as `^\S+$` for `{slug}` of `{slug}-{id}`, under the [`slashRun` mark](#definetablerows-options) too.
+A row can add its own `checks` beside the table's, and a function there also gets the row's other values, as `(date, { host }) => …`. A value the URL or the build leaves out, such as an optional query name, is missing there. A row check or a value case mark that names a value none of the templates writes throws when the table is defined, while the table's checks may name more, so one set of checks can serve several tables. A pattern throws unless it's anchored at both ends with no `g` or `y` flag, and so does one with a backreference or a named group, since it is joined with the table's other patterns. A value that shares a path segment with another stays in that segment even where its pattern takes a slash, as `^\S+$` for `{slug}` of `{slug}-{id}`, under the [`slashRun` mark](#definetablerows-options) too.
 
 A pattern also decides where values that share a part of the URL split, as `{name}-{id}`, and keeps its letter case there. With `name` checked by `/^[a-z-]+$/` and `id` by `/^[A-Z0-9-]+$/`, `/my-post-AB-12` reads `my-post` and `AB-12`, under `textCase` too. A pattern with the `i` flag splits in either case. A template that splits by such a pattern spelling a letter and by one without the flag splits every part in either case.
 
@@ -441,7 +441,7 @@ A map that holds a name the template writes itself, or one a flag in it takes, b
 
 ### `defineTable(rows, options?)`
 
-Returns a table that compiles its rows on its first read or build, so a module of many tables loads fast and pays only for the ones it uses. A template it can't read throws there, or earlier from [`validateTable`](#validatetabletable), so a table that builds reads without throwing, and builds without throwing for a key it holds.
+Checks the rows and returns a table. A template it can't read throws here, so a table that defines reads without throwing, and builds without throwing for a key it holds. The templates compile on the table's first read or build, so a module of many tables loads fast and pays only for the ones it uses.
 
 ```typescript
 const table = defineTable(rows, {
@@ -507,7 +507,7 @@ Under `trailingSlash` and `slashRun` together, a run of slashes at the end of a 
 
 Every mark lets a template read a URL in its turn, so a template that reads it under the mark goes ahead of a later one that reads it as written, an alias of the same row included. Under `slashRun`, an alias `/legacy/{+raw}` reads `//legacy/x` as `x`, the way it reads `/legacy/x`, before its main `/{+raw}` can read it as `/legacy/x`.
 
-A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is built, and so does a row that writes `;` in its query under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`.
+A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`.
 
 </details>
 
@@ -568,17 +568,9 @@ The last label is filled only from a domain `hosts.tenant` lists: the page's hos
 
 </details>
 
-### `validateTable(table)`
-
-Builds a table now and throws what its first read or build would. A test runs it on every table it defines, so a broken template fails the tests and not the first read in production. It and `findHiddenRows` take a wrapper that spreads the table into its own object, as `{ ...table, getPageUrl }`, as the table.
-
-```typescript
-expect(() => validateTable(table)).not.toThrow()
-```
-
 ### `findHiddenRows(table)`
 
-Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a later row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
+Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a later row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It takes a wrapper that spreads the table into its own object, as `{ ...table, getPageUrl }`, as the table. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
 
 ## Thanks
 
