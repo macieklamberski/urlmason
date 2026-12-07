@@ -271,6 +271,8 @@ export type TableContext<Row extends UrlRow> = {
     origin?: ReadOrigin,
     isPassedOn?: boolean,
   ) => TakenTemplate | undefined
+  // Whether none of the templates reads the URL, so no read finds one of them for it.
+  isReadByNone: (url: string, templates: Array<RowTemplate>) => boolean
   isSameRead: (
     template: RowTemplate,
     name: string,

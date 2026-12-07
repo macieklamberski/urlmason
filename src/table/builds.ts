@@ -61,6 +61,28 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     )
   }
 
+  // The templates whose read of a URL the candidate built leaves it out: another of its row, and
+  // one of another key and another shape. Found on the first build by the candidate.
+  const otherFeedTemplates = new Map<RowTemplate, Array<RowTemplate>>()
+  const getOtherFeedTemplates = (candidate: RowTemplate): Array<RowTemplate> => {
+    const known = otherFeedTemplates.get(candidate)
+
+    if (known) {
+      return known
+    }
+
+    const templates = context.inReadOrder.filter((template) => {
+      return (
+        template !== candidate &&
+        (template.rowIndex === candidate.rowIndex || isOtherKey(template, candidate))
+      )
+    })
+
+    otherFeedTemplates.set(candidate, templates)
+
+    return templates
+  }
+
   // A URL another key reads by a template of another shape names something else, as a page `feed`
   // beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs, a row of the
   // same key reads the same feed in another spelling, a build-only row writes URLs other rows read
@@ -72,7 +94,10 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     url: string,
     params: UrlValues | undefined,
   ): boolean => {
-    if (context.rows[candidate.rowIndex].isBuildOnly) {
+    if (
+      context.rows[candidate.rowIndex].isBuildOnly ||
+      context.isReadByNone(url, getOtherFeedTemplates(candidate))
+    ) {
       return false
     }
 

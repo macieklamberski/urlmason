@@ -31,7 +31,7 @@ export type TableMains = {
 }
 
 export const createMains = <Row extends UrlRow>(
-  context: Omit<TableContext<Row>, 'isSameRead'> & {
+  context: Omit<TableContext<Row>, 'isReadByNone' | 'isSameRead'> & {
     readRawParams: (found: FoundTemplate) => RawRead | undefined
   },
 ): TableMains => {
