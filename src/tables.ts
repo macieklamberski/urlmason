@@ -1189,6 +1189,7 @@ const createTable = <const Row extends UrlRow>({
   rows: givenRows,
   options: givenOptions = {},
   originNames = [],
+  parsedRows: givenParsedRows,
 }: TableInput<Row>): TableParts<Row['key'], Row> => {
   type Key = Row['key']
 
@@ -1207,7 +1208,8 @@ const createTable = <const Row extends UrlRow>({
       : undefined,
     textCase: options.lenient?.textCase,
   }
-  const parsedRows = rows.map((row) => [row.main, ...(row.aliases ?? [])].map(parseTemplate))
+  const parsedRows =
+    givenParsedRows ?? rows.map((row) => [row.main, ...(row.aliases ?? [])].map(parseTemplate))
   const givenHostNames = [
     ...parsedRows.flat().map((parsed) => parsed.jobs.hostName),
     ...originNames.flat().map((names) => names.hostName),

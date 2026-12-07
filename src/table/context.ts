@@ -240,6 +240,8 @@ export type TableInput<Row> = {
   options?: UrlTableOptions
   // The names of each row's templates a stand-in table was made from, by row and template.
   originNames?: Array<Array<OriginNames>>
+  // The rows' templates, parsed already, by row and template.
+  parsedRows?: Array<Array<ParsedTemplate>>
 }
 
 // A table's rows, templates and checks, and the reads of it its builds use.

@@ -40,12 +40,16 @@ const pairSeparatorRegex = /=(.*)/s
 const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
 
 export const cutHref = (url: URL): HrefParts => {
-  const [beforeHash] = url.href.split('#', 1)
-  const [base] = beforeHash.split('?', 1)
+  const { href } = url
+  const hashIndex = href.indexOf('#')
+  const hashStart = hashIndex === -1 ? href.length : hashIndex
+  const searchIndex = href.indexOf('?')
+  // A `?` behind the `#` is the fragment's.
+  const searchStart = searchIndex === -1 || searchIndex > hashStart ? hashStart : searchIndex
 
   return {
-    search: beforeHash.slice(base.length),
-    hash: url.href.slice(beforeHash.length),
+    search: href.slice(searchStart, hashStart),
+    hash: href.slice(hashStart),
   }
 }
 

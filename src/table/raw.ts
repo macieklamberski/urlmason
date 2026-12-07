@@ -102,6 +102,10 @@ export const createRawReads = (context: RawContext): RawReads => {
   // The text a match ran on and its values, in lowercase where the read holds them in lowercase,
   // and with `%7C` as `|` where the pipe escape mark covers them.
   const respellValues = (match: WrittenMatch, lowercaseNames: Array<string>) => {
+    if (lowercaseNames.length === 0 && pipeNames.length === 0) {
+      return { text: match.input, groups: match.groups }
+    }
+
     const groups = { ...match.groups }
     let text = match.input
     // From the last value back, since a value written shorter moves every range behind it.
@@ -178,13 +182,18 @@ export const createRawReads = (context: RawContext): RawReads => {
     endNames = [],
   }: WrittenPart): WrittenMatch | undefined => {
     const written: WrittenMatch = { input: text, groups: {}, ranges: {} }
-    const ranges = Object.entries(match.indices?.groups ?? {})
-      .filter(([group, range]) => {
-        const captured = getCaptured(group)
+    const indices = match.indices?.groups ?? {}
+    const ranges: Array<[string, [number, number]]> = []
 
-        return range !== undefined && captured.part === part && captured.name !== openTailName
-      })
-      .sort(([, left], [, right]) => left[0] - right[0])
+    for (const [group, range] of Object.entries(indices)) {
+      const captured = getCaptured(group)
+
+      if (range !== undefined && captured.part === part && captured.name !== openTailName) {
+        ranges.push([group, range])
+      }
+    }
+
+    ranges.sort(([, left], [, right]) => left[0] - right[0])
     const rest = [...(pieces ?? [])]
     let fixed = rest.shift() ?? ''
     let cursor = start
@@ -250,7 +259,7 @@ export const createRawReads = (context: RawContext): RawReads => {
     // A `+` in a query value is a space, as the decoded read takes it.
     const pairs = isLoose
       ? givenPairs.map((pair) => {
-          if (pair.rawValue === undefined) {
+          if (!pair.rawValue?.includes('+')) {
             return pair
           }
 
@@ -291,10 +300,9 @@ export const createRawReads = (context: RawContext): RawReads => {
 
       return written === undefined ? undefined : hostname.length + written
     }
-    const tailRange = findTailRange(hostMatch)
     // An open template's path ends where its decoded match ends, in front of the tail.
     const pathEnd = isOpen
-      ? toPathOffset((tailRange?.[0] ?? hostMatch.input.length + 1) - 1)
+      ? toPathOffset((findTailRange(hostMatch)?.[0] ?? hostMatch.input.length + 1) - 1)
       : hostPathText.length
     // A template with no path is a site, which a URL names with or without the slash of its root.
     const end = !path && pathEnd !== undefined ? hostname.length : pathEnd
@@ -346,8 +354,10 @@ export const createRawReads = (context: RawContext): RawReads => {
     // A parameter given twice or in another spelling than the row's, as another case, is read
     // differently from server to server. `id%FF` and `id%EF%BF%BD` are one name to a server that
     // reads an escape no UTF-8 holds as U+FFFD.
+    const decodedNames = pairs.map((pair) => toDecodedText(pair.name))
     const isGivenOnce = (name: string, spellings: Array<string>): boolean => {
-      const named = pairs.filter((pair) => isNameOf(toDecodedText(pair.name), toDecodedText(name)))
+      const decodedName = toDecodedText(name)
+      const named = pairs.filter((_, index) => isNameOf(decodedNames[index], decodedName))
 
       const isSpelled = (pair: QueryPair): boolean => {
         const rawName = toFolded(toUpperCaseEscapes(pair.rawName))

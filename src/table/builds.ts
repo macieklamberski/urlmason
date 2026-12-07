@@ -1,10 +1,10 @@
-import { isPresent, isString, setKey, t } from 'trousse'
+import { isString, setKey, t } from 'trousse'
 import locales from '../locales.json' with { type: 'json' }
 import type { UrlBuildOptions, UrlHiddenRow, UrlRow, UrlValue, UrlValues } from '../types.js'
 import { isMultiSegment, toBareName } from '../utils/placeholders.js'
 import { copyRow } from '../utils/rows.js'
 import { readTableUrl, type SiteOrigin } from '../utils/urls.js'
-import type { RowTemplate, TableContext } from './context.js'
+import type { BuiltUrl, RowTemplate, TableContext } from './context.js'
 
 // A URL one template's check refuses and another template reads, by a template of each.
 type HiddenRead = {
@@ -53,16 +53,59 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     })
   }
 
-  // The URLs each row of the key builds, each listed once, or undefined where a template refuses a
-  // value for the key. Every template is asked, so a value a template refuses never builds another
-  // template with no place for it, as the home feed for a page that fails its check.
-  const buildRowUrls = (
+  // A template of another key and another shape, whose URLs name something else.
+  const isOtherKey = (template: RowTemplate, candidate: RowTemplate): boolean => {
+    return (
+      context.rows[template.rowIndex].key !== context.rows[candidate.rowIndex].key &&
+      template.shape !== candidate.shape
+    )
+  }
+
+  // A URL another key reads by a template of another shape names something else, as a page `feed`
+  // beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs, a row of the
+  // same key reads the same feed in another spelling, a build-only row writes URLs other rows read
+  // by design, and a URL no row reads, as on a host only an any-host read takes, still builds.
+  // Another template of the row reads it as the same values, so an alias whose URL a main
+  // `/{+raw}` read first as `legacy/…` builds nothing.
+  const isOtherFeedUrl = (
+    candidate: RowTemplate,
+    url: string,
+    params: UrlValues | undefined,
+  ): boolean => {
+    if (context.rows[candidate.rowIndex].isBuildOnly) {
+      return false
+    }
+
+    const found = context.readTemplate(url)
+
+    if (found === undefined || found.template === candidate) {
+      return false
+    }
+
+    if (found.template.rowIndex !== candidate.rowIndex) {
+      return isOtherKey(found.template, candidate)
+    }
+
+    return candidate.names.map(toBareName).some((name) => {
+      const value = params?.[name]
+
+      return (
+        value !== undefined && !context.isSameRead(found.template, name, found.params[name], value)
+      )
+    })
+  }
+
+  // The URLs of the first row of the key that builds one, each once, or none where any template
+  // refuses a value, so a page that fails its check never builds the home feed. Only the URLs a
+  // caller takes are read back, the first one for a single build.
+  const buildFirstRowUrls = (
     key: string,
     params: UrlValues | undefined,
     buildOptions: UrlBuildOptions<Row> | undefined,
-    site?: SiteOrigin,
-  ): Array<Array<string>> | undefined => {
-    const rowUrls: Array<Array<string>> = []
+    site: SiteOrigin | undefined,
+    isFirstUrlOnly: boolean,
+  ): Array<string> => {
+    const rowBuilds: Array<Array<{ candidate: RowTemplate; build: BuiltUrl }>> = []
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
       const builds = templates.map((candidate) => {
@@ -73,54 +116,46 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
           buildOptions?.rawValues,
         )
 
-        // A URL another key reads by a template of another shape names something else, as a page
-        // `feed` beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs,
-        // a row of the same key reads the same feed in another spelling, a build-only row writes
-        // URLs other rows read by design, and a URL no row reads, as on a host only an any-host
-        // read takes, still builds. Another template of the row reads it as the same values, so an
-        // alias whose URL a main `/{+raw}` read first as `legacy/…` builds nothing.
-        const found =
-          build.url === undefined || context.rows[candidate.rowIndex].isBuildOnly
-            ? undefined
-            : context.readTemplate(build.url)
-        const isOtherKey = (template: RowTemplate): boolean => {
-          return context.rows[template.rowIndex].key !== key && template.shape !== candidate.shape
-        }
-        const isReadOtherwise = (template: RowTemplate, readParams: Record<string, UrlValue>) => {
-          return candidate.names.map(toBareName).some((name) => {
-            const value = params?.[name]
-
-            return (
-              value !== undefined && !context.isSameRead(template, name, readParams[name], value)
-            )
-          })
-        }
-        const isOtherFeed =
-          found !== undefined &&
-          found.template !== candidate &&
-          (found.template.rowIndex === candidate.rowIndex
-            ? isReadOtherwise(found.template, found.params)
-            : isOtherKey(found.template))
-
-        if (isOtherFeed) {
-          return {}
-        }
-
-        return build
+        return { candidate, build }
       })
 
-      if (builds.some((build) => build.refusal === 'table')) {
-        return
+      // A value one template refuses builds nothing, so the later rows need not be built.
+      if (builds.some(({ build }) => build.refusal === 'table')) {
+        return []
       }
 
-      const urls = builds.some((build) => build.refusal === 'row')
-        ? []
-        : builds.map((build) => build.url)
-
-      rowUrls.push([...new Set(urls.filter(isPresent))])
+      rowBuilds.push(builds)
     }
 
-    return rowUrls
+    for (const builds of rowBuilds) {
+      if (builds.some(({ build }) => build.refusal === 'row')) {
+        continue
+      }
+
+      const urls: Array<string> = []
+
+      for (const { candidate, build } of builds) {
+        if (
+          build.url === undefined ||
+          urls.includes(build.url) ||
+          isOtherFeedUrl(candidate, build.url, params)
+        ) {
+          continue
+        }
+
+        urls.push(build.url)
+
+        if (isFirstUrlOnly) {
+          return urls
+        }
+      }
+
+      if (urls.length > 0) {
+        return urls
+      }
+    }
+
+    return []
   }
 
   // A key with several shapes builds the first one whose placeholders the values fill.
@@ -130,7 +165,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     buildOptions?: UrlBuildOptions<Row>,
     site?: SiteOrigin,
   ): string | undefined => {
-    return buildRowUrls(key, params, buildOptions, site)?.flat()[0]
+    return buildFirstRowUrls(key, params, buildOptions, site, true)[0]
   }
 
   // Every URL the values fill of the first row of the key that builds one.
@@ -140,7 +175,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     buildOptions?: UrlBuildOptions<Row>,
     site?: SiteOrigin,
   ): Array<string> => {
-    return buildRowUrls(key, params, buildOptions, site)?.find((urls) => urls.length > 0) ?? []
+    return buildFirstRowUrls(key, params, buildOptions, site, false)
   }
 
   // The template's URL built from the sample values, the first of each kind its checks pass, with

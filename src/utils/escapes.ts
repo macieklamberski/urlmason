@@ -362,6 +362,11 @@ export type FixedSpelling = {
 // template's escape of a character a path holds no other way, only as written, while a stray `%`
 // reads as the `%25` the template writes for it.
 export const isSpelledAs = (text: string, fixed: string, spelling: FixedSpelling): boolean => {
+  // Text written as the template writes it spells it, which most text a read meets is.
+  if (text === fixed) {
+    return true
+  }
+
   const { isCaseFree, isFlagFolded, isLoose, isRun, isSlashEscapable } = spelling
   const toUnits = (value: string): Array<string> => {
     const folded = isFlagFolded ? toFoldedEscapes(value) : value

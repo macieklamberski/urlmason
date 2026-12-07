@@ -44,8 +44,18 @@ import { type ValueContext, valueSteps } from './values.js'
 // The rows a stand-in table reads: with a base only, or every one, and of those the ones a
 // template takes.
 type RootUrlsOptions = {
+  rowStandIns: Array<Array<StandIn>>
   isBaseNeeded: boolean
   takesTemplate: (parsed: ParsedTemplate) => boolean
+}
+
+// A template whose host is one placeholder, on the stand-in origin, and the names of the
+// template it was made from.
+type StandIn = {
+  parsed: ParsedTemplate
+  names: OriginNames
+  hasBase: boolean
+  isMain: boolean
 }
 
 const takenVerdicts: Array<GateVerdict> = ['taken', 'markTaken']
@@ -363,22 +373,12 @@ export const createReads = <Row extends UrlRow>(
   // A kind of row the table has none of gets no table, and a read skips it.
   type RootTables = Record<'all' | 'fixed' | 'based' | 'basedFixed', RootTable | undefined>
 
-  // The rows whose host is one placeholder as rows on one fixed host, which stands for whatever
-  // host and base a URL is read under. Every other part of a read is the one a table on a fixed
-  // host does.
-  const defineRootUrls = ({
-    isBaseNeeded,
-    takesTemplate,
-  }: RootUrlsOptions): RootTable | undefined => {
-    const rootRows: Array<RootRow> = []
-    const rootNames: Array<Array<OriginNames>> = []
+  // Each row's templates whose host is one placeholder, parsed once for the four stand-in tables.
+  const toRowStandIns = (): Array<Array<StandIn>> => {
+    return context.parsedRows.map((parsedTemplates) => {
+      const standIns: Array<StandIn> = []
 
-    for (const [rootRowIndex, row] of context.rows.entries()) {
-      const standIns: Array<string> = []
-      const standInNames: Array<OriginNames> = []
-      let isMainRead = false
-
-      for (const [index, parsed] of context.parsedRows[rootRowIndex].entries()) {
+      for (const [index, parsed] of parsedTemplates.entries()) {
         const { schemeName, hostName } = parsed.jobs
 
         if (hostName === undefined) {
@@ -389,26 +389,46 @@ export const createReads = <Row extends UrlRow>(
         const rest = parsed.text.slice(`${parsed.scheme}://${parsed.host}`.length)
         const hasBase = rest.startsWith(basePlaceholder)
         const standInRest = hasBase ? rest.slice(basePlaceholder.length) : rest
-        const standIn = parseTemplate(`${standInOrigin}${standInRest}`)
 
-        if ((isBaseNeeded && !hasBase) || !takesTemplate(standIn)) {
-          continue
-        }
-
-        standIns.push(standIn.text)
-        standInNames.push({ schemeName, hostName })
-
-        if (index === 0) {
-          isMainRead = true
-        }
+        standIns.push({
+          parsed: parseTemplate(`${standInOrigin}${standInRest}`),
+          names: { schemeName, hostName },
+          hasBase,
+          isMain: index === 0,
+        })
       }
 
-      const [main, ...aliases] = standIns
+      return standIns
+    })
+  }
 
-      if (main !== undefined) {
-        rootRows.push({ ...row, key: row.key, main, aliases, rootRowIndex, isMainRead })
-        rootNames.push(standInNames)
+  // The rows whose host is one placeholder as rows on one fixed host, which stands for whatever
+  // host and base a URL is read under. Every other part of a read is the one a table on a fixed
+  // host does.
+  const defineRootUrls = ({
+    rowStandIns,
+    isBaseNeeded,
+    takesTemplate,
+  }: RootUrlsOptions): RootTable | undefined => {
+    const rootRows: Array<RootRow> = []
+    const rootNames: Array<Array<OriginNames>> = []
+    const rootParsedRows: Array<Array<ParsedTemplate>> = []
+
+    for (const [rootRowIndex, row] of context.rows.entries()) {
+      const standIns = rowStandIns[rootRowIndex].filter((standIn) => {
+        return (!isBaseNeeded || standIn.hasBase) && takesTemplate(standIn.parsed)
+      })
+      const [main, ...aliases] = standIns.map((standIn) => standIn.parsed.text)
+
+      if (main === undefined) {
+        continue
       }
+
+      const isMainRead = standIns[0].isMain
+
+      rootRows.push({ ...row, key: row.key, main, aliases, rootRowIndex, isMainRead })
+      rootNames.push(standIns.map((standIn) => standIn.names))
+      rootParsedRows.push(standIns.map((standIn) => standIn.parsed))
     }
 
     if (rootRows.length === 0) {
@@ -419,6 +439,7 @@ export const createReads = <Row extends UrlRow>(
       rows: rootRows,
       options: { ...context.options, hosts: undefined },
       originNames: rootNames,
+      parsedRows: rootParsedRows,
     })
   }
 
@@ -427,11 +448,17 @@ export const createReads = <Row extends UrlRow>(
 
   const getRootTables = (): RootTables => {
     if (!rootTables) {
+      const rowStandIns = toRowStandIns()
+
       rootTables = {
-        all: defineRootUrls({ isBaseNeeded: false, takesTemplate: () => true }),
-        fixed: defineRootUrls({ isBaseNeeded: false, takesTemplate: hasFixedPath }),
-        based: defineRootUrls({ isBaseNeeded: true, takesTemplate: () => true }),
-        basedFixed: defineRootUrls({ isBaseNeeded: true, takesTemplate: hasFixedPath }),
+        all: defineRootUrls({ rowStandIns, isBaseNeeded: false, takesTemplate: () => true }),
+        fixed: defineRootUrls({ rowStandIns, isBaseNeeded: false, takesTemplate: hasFixedPath }),
+        based: defineRootUrls({ rowStandIns, isBaseNeeded: true, takesTemplate: () => true }),
+        basedFixed: defineRootUrls({
+          rowStandIns,
+          isBaseNeeded: true,
+          takesTemplate: hasFixedPath,
+        }),
       }
     }
 
