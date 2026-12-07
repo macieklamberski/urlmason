@@ -315,6 +315,21 @@ describe('defineTable', () => {
     )
   })
 
+  it('should throw from validateTable for a wrapper that spreads the table into its own object', () => {
+    const table = defineTable([{ key: 'raw', main: 'https://example.com/raw/{+path}/feed.xml' }], {
+      lenient: { valueCase: ['path'] },
+    })
+    const value = {
+      ...table,
+      platform: 'example',
+    }
+    const throwing = () => validateTable(value)
+
+    expect(throwing).toThrow(
+      'The valueCase mark names path, a value a template reads as written with {+path} or {#path}',
+    )
+  })
+
   it('should throw for a value case mark of a reserved value', () => {
     const value = [{ key: 'raw', main: 'https://example.com/raw/{+path}/feed.xml' }]
     const throwing = () => validateTable(defineTable(value, { lenient: { valueCase: ['path'] } }))
@@ -16511,6 +16526,17 @@ describe('findHiddenRows', () => {
     expect(findHiddenRows(value)).toEqual(expected)
   })
 
+  it('should return the hidden rows of a wrapper that spreads the table into its own object', () => {
+    const table = defineTable([trackRow, directRow], trackOptions)
+    const value = {
+      ...table,
+      platform: 'example',
+    }
+    const expected = 1
+
+    expect(findHiddenRows(value).length).toBe(expected)
+  })
+
   it('should return a pair of rows once where they meet on several hosts', () => {
     const value = defineTable(
       [
@@ -16756,7 +16782,19 @@ describe('findHiddenRows', () => {
   })
 
   it('should return no row for a table defineTable did not make', () => {
-    const value = { ...defineTable([trackRow, directRow], trackOptions) }
+    const { rows, buildUrl, buildUrls, readUrl, getMainUrl, isOwnHost, forSite } = defineTable(
+      [trackRow, directRow],
+      trackOptions,
+    )
+    const value = {
+      rows,
+      buildUrl,
+      buildUrls,
+      readUrl,
+      getMainUrl,
+      isOwnHost,
+      forSite,
+    }
 
     expect(findHiddenRows(value)).toEqual([])
   })

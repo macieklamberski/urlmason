@@ -570,7 +570,7 @@ The last label is filled only from a domain `hosts.tenant` lists: the page's hos
 
 ### `validateTable(table)`
 
-Builds a table now and throws what its first read or build would. A test runs it on every table it defines, so a broken template fails the tests and not the first read in production.
+Builds a table now and throws what its first read or build would. A test runs it on every table it defines, so a broken template fails the tests and not the first read in production. It and `findHiddenRows` take a wrapper that spreads the table into its own object, as `{ ...table, getPageUrl }`, as the table.
 
 ```typescript
 expect(() => validateTable(table)).not.toThrow()

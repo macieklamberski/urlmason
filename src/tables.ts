@@ -1519,11 +1519,15 @@ const createTable = <const Row extends UrlRow>({
   }
 }
 
-// The build of each table, run on its first read or build.
-const tableBuilds = new WeakMap<
-  object,
-  () => { findHiddenRows: () => Array<UrlHiddenRow<unknown>> }
->()
+// The build of a table, run on its first read or build. A symbol key holds it, so a wrapper that
+// spreads the table into its own object keeps it.
+const tableBuild = Symbol('tableBuild')
+
+type TableBuild = () => { findHiddenRows: () => Array<UrlHiddenRow<unknown>> }
+
+const getTableBuild = (table: object): TableBuild | undefined => {
+  return (table as { [tableBuild]?: TableBuild })[tableBuild]
+}
 
 // One table of URLs, keyed by what each row is. `buildUrl` writes a row's URL from the values a
 // page gave, `buildUrls` lists every spelling of it, `readUrl` takes a URL back to its row and
@@ -1560,7 +1564,8 @@ export const defineTable = <const Row extends UrlRow>(
     return parts
   }
   const getTable = (): UrlTable<Row['key'], Row> => getParts().table
-  const table: UrlTable<Row['key'], Row> = {
+  const table: UrlTable<Row['key'], Row> & { [tableBuild]: TableBuild } = {
+    [tableBuild]: getParts,
     rows: rows.map(copyRow),
     buildUrl: (key, values, buildOptions) => getTable().buildUrl(key, values, buildOptions),
     buildUrls: (key, values, buildOptions) => getTable().buildUrls(key, values, buildOptions),
@@ -1570,15 +1575,13 @@ export const defineTable = <const Row extends UrlRow>(
     forSite: (url) => getTable().forSite(url),
   }
 
-  tableBuilds.set(table, getParts)
-
   return table
 }
 
 // Builds a table now and throws what its first read or build would, so an author finds a broken
 // template or check without reading a URL. A test runs it on every table it defines.
 export const validateTable = <Key extends string, Row>(table: UrlTable<Key, Row>): void => {
-  tableBuilds.get(table)?.()
+  getTableBuild(table)?.()
 }
 
 // The rows of a table a check refusal hides, each with a URL that shows it: an earlier row of
@@ -1587,7 +1590,7 @@ export const validateTable = <Key extends string, Row>(table: UrlTable<Key, Row>
 export const findHiddenRows = <Key extends string, Row>(
   table: UrlTable<Key, Row>,
 ): Array<UrlHiddenRow<Row>> => {
-  const hiddenRows = tableBuilds.get(table)?.().findHiddenRows() as
+  const hiddenRows = getTableBuild(table)?.().findHiddenRows() as
     | Array<UrlHiddenRow<Row>>
     | undefined
 
