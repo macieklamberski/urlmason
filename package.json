@@ -43,7 +43,7 @@
     "covertable": "3.4.0",
     "fast-check": "4.11.0",
     "kvalita": "^1.47.2",
-    "trousse": "3.21.0",
+    "trousse": "3.21.1",
     "tsdown": "0.23.8",
     "uritemplate-test": "github:uri-templates/uritemplate-test#4171dac22aa6",
     "url-template": "github:bramstein/url-template#e5edf15bfc86"
