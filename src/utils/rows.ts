@@ -12,5 +12,9 @@ export const copyRow = <Row extends UrlRow>(row: Row): Row => {
     copy.lenient = { ...row.lenient }
   }
 
+  if (row.aliases) {
+    copy.aliases = [...row.aliases]
+  }
+
   return copy
 }

@@ -441,7 +441,7 @@ A map that holds a name the template writes itself, or one a flag in it takes, b
 
 ### `defineTable(rows, options?)`
 
-Compiles the rows and returns a table. A template it can't read throws here, so a table that defines reads without throwing, and builds without throwing for a key it holds.
+Checks the rows and returns a table. A template it can't read throws here, so a table that defines reads without throwing, and builds without throwing for a key it holds. The templates compile on the table's first read or build, so a module of many tables loads fast and pays only for the ones it uses.
 
 ```typescript
 const table = defineTable(rows, {
@@ -570,7 +570,7 @@ The last label is filled only from a domain `hosts.tenant` lists: the page's hos
 
 ### `findHiddenRows(table)`
 
-Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a later row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
+Returns the rows a check refusal hides in a table without `isFallThrough`: a row takes a URL first and its check refuses it, so a later row of another shape that reads it is never tried. Each entry holds the `key`, the refusing `row` and its `template`, the `hiddenRow` and its `hiddenTemplate`, and the `url` that shows it, one per pair of rows. It takes a wrapper that spreads the table into its own object, as `{ ...table, getPageUrl }`, as the table. It reads one URL built from sample values per template, so it can miss a hidden row, and it runs only when called, so a test asserts `expect(findHiddenRows(table)).toEqual([])`.
 
 ## Thanks
 

@@ -1546,6 +1546,23 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
+    it('should read a URL as the same row after an alias of a given row is edited', () => {
+      const rows = [
+        {
+          key: 'posts',
+          main: 'https://example.com/{user}/feed',
+          aliases: ['https://example.com/{user}/rss'],
+        },
+      ]
+      const table = defineTable(rows)
+      const value = 'https://example.com/alice/rss'
+      const expected = 'https://example.com/alice/feed'
+
+      rows[0].aliases[0] = 'https://example.com/{user}/atom'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should lowercase a value after the case list of the table options is emptied', () => {
       const lenient = { valueCase: ['user'] }
       const table = defineTable([{ key: 'posts', main: 'https://example.com/{user}/feed' }], {
@@ -16455,6 +16472,17 @@ describe('findHiddenRows', () => {
     expect(findHiddenRows(value)).toEqual(expected)
   })
 
+  it('should return the hidden rows of a wrapper that spreads the table into its own object', () => {
+    const table = defineTable([trackRow, directRow], trackOptions)
+    const value = {
+      ...table,
+      platform: 'example',
+    }
+    const expected = 1
+
+    expect(findHiddenRows(value).length).toBe(expected)
+  })
+
   it('should return a pair of rows once where they meet on several hosts', () => {
     const value = defineTable(
       [
@@ -16700,7 +16728,19 @@ describe('findHiddenRows', () => {
   })
 
   it('should return no row for a table defineTable did not make', () => {
-    const value = { ...defineTable([trackRow, directRow], trackOptions) }
+    const { rows, buildUrl, buildUrls, readUrl, getMainUrl, isOwnHost, forSite } = defineTable(
+      [trackRow, directRow],
+      trackOptions,
+    )
+    const value = {
+      rows,
+      buildUrl,
+      buildUrls,
+      readUrl,
+      getMainUrl,
+      isOwnHost,
+      forSite,
+    }
 
     expect(findHiddenRows(value)).toEqual([])
   })

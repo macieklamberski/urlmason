@@ -186,10 +186,63 @@ const toAsciiHosts = (hosts: UrlHosts | undefined): UrlHosts | undefined => {
   }
 }
 
+// A table reads a URL on its own hosts, where the base is empty, so its rows read without it.
+const toOwnTemplate = (built: ParsedTemplate): ParsedTemplate => {
+  if (!built.path.startsWith(basePlaceholder)) {
+    return built
+  }
+
+  return {
+    ...built,
+    text: built.text.replace(basePlaceholder, ''),
+    path: built.path.slice(basePlaceholder.length),
+    names: built.names.filter((name) => name !== 'base*'),
+  }
+}
+
+// The names a template's checks and marks may name, and the values it reads as written.
+type TemplateNames = {
+  checkNames: Array<string>
+  reservedNames: Array<string>
+}
+
+const toTemplateNames = (built: ParsedTemplate): TemplateNames => {
+  const parsed = toOwnTemplate(built)
+
+  return {
+    checkNames: [
+      ...built.names.map(toBareName),
+      ...parsed.optionalNames,
+      ...(parsed.passedName === undefined ? [] : [parsed.passedName]),
+      ...(parsed.isOpen ? [openTailName] : []),
+    ],
+    reservedNames: [...parsed.reservedNames, ...parsed.fragmentReservedNames],
+  }
+}
+
+// The rules a template of a row breaks under the table's checks and marks, which throw.
+const validateRowTemplate = ({
+  built,
+  row: { key },
+  options,
+  checks,
+  rowChecks,
+  lenient,
+}: Omit<RowTemplateOptions, 'rowIndex' | 'isAlias' | 'originNames'>): void => {
+  const parsed = toOwnTemplate(built)
+
+  validateListSplit(key, parsed.listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
+  validateEntityNames(key, parsed, lenient?.ampersandEntity === true)
+  validateSemicolons(key, parsed.search, lenient)
+  validateTenantHost(key, parsed.jobs.parentName, options.hosts?.tenant?.length ?? 0)
+  validateOpenTail(key, parsed)
+  validateCaseMark(key, parsed, lenient)
+}
+
 // A template as two functions: the values of a URL it takes, and its URL for a page's values.
 const compileRowTemplate = ({
   built,
-  row: { key, checks: givenRowChecks, lenient: rowLenient },
+  row,
   rowIndex,
   isAlias,
   options,
@@ -198,29 +251,18 @@ const compileRowTemplate = ({
   lenient,
   originNames,
 }: RowTemplateOptions): RowTemplate => {
-  const hasAmpersandMark = lenient?.ampersandEntity === true
+  validateRowTemplate({ built, row, options, checks, rowChecks, lenient })
+
+  const { checks: givenRowChecks, lenient: rowLenient } = row
   const hasBase = built.path.startsWith(basePlaceholder)
-  // A table reads a URL on its own hosts, where the base is empty, so its rows read without it.
-  const parsed: ParsedTemplate = hasBase
-    ? {
-        ...built,
-        text: built.text.replace(basePlaceholder, ''),
-        path: built.path.slice(basePlaceholder.length),
-        names: built.names.filter((name) => name !== 'base*'),
-      }
-    : built
+  const parsed = toOwnTemplate(built)
   const { scheme, host, path, isOpen, jobs, reservedNames, restName, listSplit } = parsed
   const isSlashRun = (rowLenient?.slashRun ?? lenient?.slashRun) === true
-
-  validateListSplit(key, listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
 
   // A reserved value that ends a template takes whatever follows, as an open tail does.
   const isOpenEnded = isOpen || restName !== undefined
 
   const ownNames = parsed.params.map((param) => param.name)
-
-  validateEntityNames(key, parsed, hasAmpersandMark)
-  validateSemicolons(key, parsed.search, lenient)
 
   const hosts = options.hosts?.exact ?? []
   const tenantDomains = (options.hosts?.tenant ?? []).map((domain) => toEntrySource(domain))
@@ -232,10 +274,6 @@ const compileRowTemplate = ({
   const hasHosts = hosts.length > 0 || tenantDomains.length > 0 || subdomains.length > 0
   const hostEntries = [...hosts, ...(options.hosts?.tenant ?? []), ...subdomains]
   const hasHostCheck = hostEntries.some(isTestedEntry)
-
-  validateTenantHost(key, jobs.parentName, tenantDomains.length)
-  validateOpenTail(key, parsed)
-  validateCaseMark(key, parsed, lenient)
 
   // Two values in one part of the URL: one whose check is a pattern is read by that pattern. The
   // twin of a decoded read is matched case-sensitively, so a pattern with the `i` flag that spells a
@@ -417,7 +455,7 @@ const compileRowTemplate = ({
   const isSlashFree =
     hasSlash !== undefined && (rowLenient?.trailingSlash ?? lenient?.trailingSlash) === true
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
-  const everyReservedName = [...reservedNames, ...parsed.fragmentReservedNames]
+  const everyReservedName = toTemplateNames(built).reservedNames
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
   // A flag's value sits in its name, so it is spelled as a name.
   const flagValueNames = new Set(parsed.nameFlags.flatMap(toPlaceholderNames))
@@ -951,12 +989,7 @@ const compileRowTemplate = ({
   }
 
   const hostNames = toPlaceholderNames(host)
-  const checkNames = [
-    ...built.names.map(toBareName),
-    ...parsed.optionalNames,
-    ...(parsed.passedName === undefined ? [] : [parsed.passedName]),
-    ...(isOpen ? [openTailName] : []),
-  ]
+  const { checkNames } = toTemplateNames(built)
 
   // Whether a value reads back as it was built: decoded, a reserved value as a pretty build writes
   // it, a host value in any case and in punycode, and a passed query that is no map as the one pair
@@ -1185,6 +1218,98 @@ const compileRowTemplate = ({
   }
 }
 
+// A row's templates, parsed: its main URL, then its aliases.
+const parseRow = (row: UrlRow): Array<ParsedTemplate> => {
+  return [row.main, ...(row.aliases ?? [])].map(parseTemplate)
+}
+
+// The table's marks as a read takes them. A value case mark in another form than a list, as
+// `valueCase: true` past the types, is no mark.
+const toTableLenient = (options: UrlTableOptions): UrlLenient => {
+  return {
+    ...options.lenient,
+    valueCase: Array.isArray(options.lenient?.valueCase)
+      ? [...options.lenient.valueCase]
+      : undefined,
+    textCase: options.lenient?.textCase,
+  }
+}
+
+// The checks of the table and of each row, which see the names that hold a whole host.
+type TableChecks = {
+  checks: Record<string, CheckFunction>
+  rowChecks: Array<Record<string, RowCheckFunction>>
+}
+
+const toTableChecks = (
+  rows: Array<UrlRow>,
+  options: UrlTableOptions,
+  parsedRows: Array<Array<ParsedTemplate>>,
+  originNames: Array<Array<OriginNames>> = [],
+): TableChecks => {
+  const givenHostNames = [
+    ...parsedRows.flat().map((parsed) => parsed.jobs.hostName),
+    ...originNames.flat().map((names) => names.hostName),
+  ]
+  const wholeHostNames = [...new Set(givenHostNames.filter(isPresent))]
+
+  return {
+    checks: toCheckFunctions(options.checks, wholeHostNames),
+    rowChecks: rows.map((row) => toCheckFunctions(row.checks, wholeHostNames)),
+  }
+}
+
+// The names each template and row may name in its checks and marks.
+const toCheckNames = (
+  rows: Array<UrlRow>,
+  templates: Array<{ rowIndex: number; checkNames: Array<string>; reservedNames: Array<string> }>,
+  lenient: UrlLenient,
+): CheckNames => {
+  return {
+    templates: templates.map((template) => ({
+      key: rows[template.rowIndex].key,
+      rowIndex: template.rowIndex,
+      names: template.checkNames,
+      reservedNames: template.reservedNames,
+    })),
+    // A check left undefined gives no name.
+    rowCheckNames: rows.map((row) => {
+      const givenChecks = row.checks ?? {}
+
+      return Object.keys(givenChecks).filter((name) => givenChecks[name] !== undefined)
+    }),
+    caseNames: lenient.valueCase ?? [],
+  }
+}
+
+// Every rule the rows break under the options throws, without compiling a template, so a table
+// that defines reads and builds without throwing.
+const validateTableRows = (
+  rows: Array<UrlRow>,
+  options: UrlTableOptions,
+  parsedRows: Array<Array<ParsedTemplate>>,
+): void => {
+  const lenient = toTableLenient(options)
+  const { checks, rowChecks } = toTableChecks(rows, options, parsedRows)
+  const templates = rows.flatMap((row, rowIndex) => {
+    return parsedRows[rowIndex].map((built) => {
+      validateRowTemplate({ built, row, options, checks, rowChecks: rowChecks[rowIndex], lenient })
+
+      return { rowIndex, built, ...toTemplateNames(built) }
+    })
+  })
+
+  validateListNames(
+    templates.map(({ rowIndex, built }) => ({
+      key: rows[rowIndex].key,
+      names: built.names,
+      optionalNames: built.optionalNames,
+      passedName: built.passedName,
+    })),
+  )
+  validateCheckNames(toCheckNames(rows, templates, lenient))
+}
+
 const createTable = <const Row extends UrlRow>({
   rows: givenRows,
   options: givenOptions = {},
@@ -1201,23 +1326,9 @@ const createTable = <const Row extends UrlRow>({
     hosts: toAsciiHosts(givenOptions.hosts),
   }
 
-  // A value case mark in another form than a list, as `valueCase: true` past the types, is no mark.
-  const lenient: UrlLenient = {
-    ...options.lenient,
-    valueCase: Array.isArray(options.lenient?.valueCase)
-      ? [...options.lenient.valueCase]
-      : undefined,
-    textCase: options.lenient?.textCase,
-  }
-  const parsedRows =
-    givenParsedRows ?? rows.map((row) => [row.main, ...(row.aliases ?? [])].map(parseTemplate))
-  const givenHostNames = [
-    ...parsedRows.flat().map((parsed) => parsed.jobs.hostName),
-    ...originNames.flat().map((names) => names.hostName),
-  ]
-  const wholeHostNames = [...new Set(givenHostNames.filter(isPresent))]
-  const checks = toCheckFunctions(options.checks, wholeHostNames)
-  const rowChecks = rows.map((row) => toCheckFunctions(row.checks, wholeHostNames))
+  const lenient = toTableLenient(options)
+  const parsedRows = givenParsedRows ?? rows.map(parseRow)
+  const { checks, rowChecks } = toTableChecks(rows, options, parsedRows, originNames)
   const compiledRows = rows.map((row, rowIndex) => {
     return parsedRows[rowIndex].map((parsed, index) => {
       const isAlias = index > 0
@@ -1259,21 +1370,15 @@ const createTable = <const Row extends UrlRow>({
 
   validateListNames(namedTemplates)
 
-  const checkNames: CheckNames = {
-    templates: compiled.map((template) => ({
-      key: rows[template.rowIndex].key,
+  const checkNames = toCheckNames(
+    rows,
+    compiled.map((template) => ({
       rowIndex: template.rowIndex,
-      names: template.checkNames,
+      checkNames: template.checkNames,
       reservedNames: template.reservedValueNames,
     })),
-    // A check left undefined gives no name.
-    rowCheckNames: rows.map((row) => {
-      const givenChecks = row.checks ?? {}
-
-      return Object.keys(givenChecks).filter((name) => givenChecks[name] !== undefined)
-    }),
-    caseNames: lenient.valueCase ?? [],
-  }
+    lenient,
+  )
 
   // Rows are read in the order written. Inside a row, a template without an open end is read
   // before one with it, and of two with one the deeper first. Then the one that writes more query
@@ -1519,8 +1624,15 @@ const createTable = <const Row extends UrlRow>({
   }
 }
 
-// The finder of each table's hidden rows, run only when asked, since it reads a URL per template.
-const hiddenRowFinders = new WeakMap<object, () => Array<UrlHiddenRow<unknown>>>()
+// The build of a table, run on its first read or build. A symbol key holds it, so a wrapper that
+// spreads the table into its own object keeps it.
+const tableBuild = Symbol('tableBuild')
+
+type TableBuild = () => { findHiddenRows: () => Array<UrlHiddenRow<unknown>> }
+
+const getTableBuild = (table: object): TableBuild | undefined => {
+  return (table as { [tableBuild]?: TableBuild })[tableBuild]
+}
 
 // One table of URLs, keyed by what each row is. `buildUrl` writes a row's URL from the values a
 // page gave, `buildUrls` lists every spelling of it, `readUrl` takes a URL back to its row and
@@ -1529,13 +1641,50 @@ export const defineTable = <const Row extends UrlRow>(
   givenRows: Array<Row>,
   options: UrlTableOptions = {},
 ): UrlTable<Row['key'], Row> => {
-  const parts = createTable({ rows: givenRows, options })
+  // Copied now, so an edit of a row or an option given before the first read changes no read.
+  const rows = givenRows.map((row) => copyRow(row))
+  const tableOptions: UrlTableOptions = {
+    ...options,
+    hosts: options.hosts && {
+      exact: options.hosts.exact && [...options.hosts.exact],
+      tenant: options.hosts.tenant && [...options.hosts.tenant],
+      subdomain: options.hosts.subdomain && [...options.hosts.subdomain],
+    },
+    checks: options.checks && { ...options.checks },
+    lenient: options.lenient && {
+      ...options.lenient,
+      valueCase: Array.isArray(options.lenient.valueCase)
+        ? [...options.lenient.valueCase]
+        : options.lenient.valueCase,
+    },
+  }
+  const parsedRows = rows.map(parseRow)
 
-  validateCheckNames(parts.checkNames)
+  validateTableRows(rows, tableOptions, parsedRows)
 
-  hiddenRowFinders.set(parts.table, parts.findHiddenRows)
+  // The templates are compiled on the first read or build, as most of a catalog's tables are never
+  // used.
+  let parts: TableParts<Row['key'], Row> | undefined
+  const getParts = (): TableParts<Row['key'], Row> => {
+    if (!parts) {
+      parts = createTable({ rows, options: tableOptions, parsedRows })
+    }
 
-  return parts.table
+    return parts
+  }
+  const getTable = (): UrlTable<Row['key'], Row> => getParts().table
+  const table: UrlTable<Row['key'], Row> & { [tableBuild]: TableBuild } = {
+    [tableBuild]: getParts,
+    rows: rows.map(copyRow),
+    buildUrl: (key, values, buildOptions) => getTable().buildUrl(key, values, buildOptions),
+    buildUrls: (key, values, buildOptions) => getTable().buildUrls(key, values, buildOptions),
+    readUrl: (url, readOptions) => getTable().readUrl(url, readOptions),
+    getMainUrl: (url, mainOptions) => getTable().getMainUrl(url, mainOptions),
+    isOwnHost: (url) => getTable().isOwnHost(url),
+    forSite: (url) => getTable().forSite(url),
+  }
+
+  return table
 }
 
 // The rows of a table a check refusal hides, each with a URL that shows it: an earlier row of
@@ -1544,8 +1693,9 @@ export const defineTable = <const Row extends UrlRow>(
 export const findHiddenRows = <Key extends string, Row>(
   table: UrlTable<Key, Row>,
 ): Array<UrlHiddenRow<Row>> => {
-  // A table is keyed to the finder of its own rows.
-  const hiddenRows = hiddenRowFinders.get(table)?.() as Array<UrlHiddenRow<Row>> | undefined
+  const hiddenRows = getTableBuild(table)?.().findHiddenRows() as
+    | Array<UrlHiddenRow<Row>>
+    | undefined
 
   return hiddenRows ?? []
 }
