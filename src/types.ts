@@ -265,6 +265,11 @@ export type UrlMainOptions = UrlWriteOptions & UrlReadOptions
 export type UrlTable<Key extends string, Row> = {
   // A copy of each row given, for a caller that walks every row of a table.
   rows: Array<Row>
+  // The hosts the table reads: each host a row writes, or for a host with a placeholder the
+  // domain of its fixed labels, as `example.com` of `{user}.example.com`, then every entry `hosts`
+  // lists, a pattern and a function as given. A host the table reads is one of the strings or ends
+  // in one after a dot, or a pattern or function takes it.
+  hosts: Array<string | RegExp | UrlHostCheck>
   buildUrl: (key: Key, values?: UrlValues, options?: UrlBuildOptions<Row>) => string | undefined
   buildUrls: (key: Key, values?: UrlValues, options?: UrlBuildOptions<Row>) => Array<string>
   readUrl: (url: string, options?: UrlReadOptions) => UrlMatch<Key, Row> | undefined
