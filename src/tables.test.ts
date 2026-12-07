@@ -2471,7 +2471,7 @@ describe('defineTable', () => {
       ])
       const value = { id: '..' }
 
-      expect(table.buildUrls('post', value)).toEqual([])
+      expect(table.buildUrls('post', value)).toHaveLength(0)
     })
 
     it('should build no URL of the key for a value one of its URLs does not read back', () => {
@@ -2481,7 +2481,7 @@ describe('defineTable', () => {
       ])
       const value = { target: 'a b' }
 
-      expect(table.buildUrls('go', value)).toEqual([])
+      expect(table.buildUrls('go', value)).toHaveLength(0)
     })
 
     it('should build no URL of the key for a value holding a lone surrogate', () => {
@@ -2491,7 +2491,7 @@ describe('defineTable', () => {
       ])
       const value = { id: '\uD800' }
 
-      expect(table.buildUrls('post', value)).toEqual([])
+      expect(table.buildUrls('post', value)).toHaveLength(0)
     })
 
     it('should list the URLs of the first row of the key that builds one', () => {
@@ -16545,13 +16545,13 @@ describe('findHiddenRows', () => {
       { checks: { code: currencyCodeRegex } },
     )
 
-    expect(findHiddenRows(value)).toEqual([])
+    expect(findHiddenRows(value)).toHaveLength(0)
   })
 
   it('should return no row under isFallThrough', () => {
     const value = defineTable([trackRow, directRow], { ...trackOptions, isFallThrough: true })
 
-    expect(findHiddenRows(value)).toEqual([])
+    expect(findHiddenRows(value)).toHaveLength(0)
   })
 
   it('should return no row where no row of another shape reads a URL a check refuses', () => {
@@ -16563,7 +16563,7 @@ describe('findHiddenRows', () => {
       trackOptions,
     )
 
-    expect(findHiddenRows(value)).toEqual([])
+    expect(findHiddenRows(value)).toHaveLength(0)
   })
 
   it('should return no row where a check throws on a sample value', () => {
@@ -16577,7 +16577,7 @@ describe('findHiddenRows', () => {
       { key: 'feeds', main: 'https://example.com/feeds' },
     ])
 
-    expect(findHiddenRows(value)).toEqual([])
+    expect(findHiddenRows(value)).toHaveLength(0)
   })
 
   it('should return a list a check refusal hides with the sample list its check passes', () => {
@@ -16732,6 +16732,6 @@ describe('findHiddenRows', () => {
       forSite,
     }
 
-    expect(findHiddenRows(value)).toEqual([])
+    expect(findHiddenRows(value)).toHaveLength(0)
   })
 })

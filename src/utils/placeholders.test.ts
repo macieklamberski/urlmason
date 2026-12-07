@@ -27,7 +27,7 @@ describe('toPlaceholderNames', () => {
   it('should return nothing for text without placeholders', () => {
     const value = '/feed.xml'
 
-    expect(toPlaceholderNames(value)).toEqual([])
+    expect(toPlaceholderNames(value)).toHaveLength(0)
   })
 
   it('should return the name of a placeholder next to a closing brace', () => {
@@ -61,7 +61,7 @@ describe('toPlaceholderNames', () => {
   it('should return nothing for an escaped brace', () => {
     const value = '/feed?q=%7Bid%7D'
 
-    expect(toPlaceholderNames(value)).toEqual([])
+    expect(toPlaceholderNames(value)).toHaveLength(0)
   })
 
   it('should return a name that holds a hyphen', () => {
@@ -73,7 +73,7 @@ describe('toPlaceholderNames', () => {
   it('should return nothing for a brace around text that is no name', () => {
     const value = '/feed/{a.b}'
 
-    expect(toPlaceholderNames(value)).toEqual([])
+    expect(toPlaceholderNames(value)).toHaveLength(0)
   })
 })
 
@@ -158,6 +158,6 @@ describe('markEscapedBraces', () => {
 
     const names = toPlaceholderNames(markEscapedBraces(value))
 
-    expect(names).toEqual([])
+    expect(names).toHaveLength(0)
   })
 })
