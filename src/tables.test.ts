@@ -2644,6 +2644,50 @@ describe('defineTable', () => {
     })
   })
 
+  describe('hosts', () => {
+    it('should list the hosts the rows write, then each entry hosts lists, each once', () => {
+      const isTestedHost = (host: string) => host === 'tested.example'
+      const table = defineTable(
+        [
+          { key: 'blog', main: 'https://{user}.example.com/feed' },
+          { key: 'cdn', main: 'https://{region}-cdn.example.net/{id}' },
+          {
+            key: 'fixed',
+            main: 'https://Feeds.example.org/{id}',
+            aliases: ['https://example.org/{id}'],
+          },
+        ],
+        {
+          hosts: {
+            exact: ['example.org', exampleSuffixRegex],
+            subdomain: [isTestedHost],
+            tenant: ['example.com'],
+          },
+        },
+      )
+      const expected = [
+        'example.com',
+        'example.net',
+        'feeds.example.org',
+        'example.org',
+        exampleSuffixRegex,
+        isTestedHost,
+      ]
+
+      expect(table.hosts).toEqual(expected)
+    })
+
+    it('should list no host for a host of one placeholder, a single fixed label or a build-only row', () => {
+      const table = defineTable([
+        { key: 'site', main: '{scheme}://{host}/rss' },
+        { key: 'www', main: 'https://www.{name}.com/rss' },
+        { key: 'built', main: 'https://build.example.io/{id}', isBuildOnly: true },
+      ])
+
+      expect(table.hosts).toEqual([])
+    })
+  })
+
   describe('isOwnHost', () => {
     const ownRows: Array<UrlRow> = [
       { key: 'blog', main: 'https://{user}.example.com/feed' },
@@ -16718,12 +16762,11 @@ describe('findHiddenRows', () => {
   })
 
   it('should return no row for a table defineTable did not make', () => {
-    const { rows, buildUrl, buildUrls, readUrl, getMainUrl, isOwnHost, forSite } = defineTable(
-      [trackRow, directRow],
-      trackOptions,
-    )
+    const { rows, hosts, buildUrl, buildUrls, readUrl, getMainUrl, isOwnHost, forSite } =
+      defineTable([trackRow, directRow], trackOptions)
     const value = {
       rows,
+      hosts,
       buildUrl,
       buildUrls,
       readUrl,

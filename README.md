@@ -553,6 +553,10 @@ Builds every spelling the values fill of the first row that has one: its main UR
 
 Rewrites a URL to its row's main URL, and returns a main URL as itself, written as a URL parser writes it. It returns `undefined` for a URL the table doesn't hold or can't rewrite safely, such as a URL with credentials. A main URL that another row of the key reads first by its own main template, as `/us/podcast/{id}` beside `/{locale}/podcast/{id}`, is written as that row writes it. It takes `isAnyHost` and `base` as `readUrl` does, and writes the main URL on the URL's own scheme, host, port and base, but where the main URL writes a scheme of its own. A row whose main URL writes a host of its own gets none there.
 
+### `table.hosts`
+
+Lists the hosts the table reads, for a caller that matches markup by host, as a selector of embeds. It holds each host a row writes, then every entry `hosts` lists, each once. A host with a placeholder gives the domain of its fixed labels, as `example.com` of `{user}.example.com`, so a host the table reads is one of the strings or ends in one after a dot. A pattern or a function entry is listed as given, for the caller to test a host with or leave out. A host of one placeholder, a host with a single fixed label behind its last placeholder, as `www.{name}.com`, and a build-only row's host list nothing.
+
 ### `table.isOwnHost(url)`
 
 Returns whether a URL is on a host the table reads, whatever its path: a host `hosts` lists or a row writes, with `www` in front where a read takes it. It answers as `readUrl`'s host check does, so the bare tenant domain, as `example.com` for `{user}.example.com`, is no host of the table, since no row reads a URL on it. `www.example.com` is one where `www` can be a tenant, and `www` in front of a tenant label is one only under `tenantWww`. A host of one placeholder, on a table with no `hosts`, a build-only row's host and a URL that doesn't parse all return `false`.

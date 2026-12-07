@@ -1634,6 +1634,31 @@ const getTableBuild = (table: object): TableBuild | undefined => {
   return (table as { [tableBuild]?: TableBuild })[tableBuild]
 }
 
+// The host of each template of a read row, or the domain of the labels behind its last
+// placeholder, then the `hosts` entries. A host of one placeholder, or one with a single label
+// behind it, as `www.{domain}.com`, names no domain.
+const toTableHosts = (
+  rows: Array<UrlRow>,
+  parsedRows: Array<Array<ParsedTemplate>>,
+  hosts: UrlHosts | undefined,
+): UrlTable<string, UrlRow>['hosts'] => {
+  const rowHosts = parsedRows.flatMap((templates, rowIndex) => {
+    if (rows[rowIndex].isBuildOnly) {
+      return []
+    }
+
+    return templates.flatMap(({ host }) => {
+      const labels = host.split('.')
+      const fixedLabels = labels.slice(labels.findLastIndex((label) => label.includes('{')) + 1)
+
+      return fixedLabels.length > 1 ? [fixedLabels.join('.')] : []
+    })
+  })
+  const entries = [...(hosts?.exact ?? []), ...(hosts?.subdomain ?? []), ...(hosts?.tenant ?? [])]
+
+  return [...new Set([...rowHosts, ...entries])]
+}
+
 // One table of URLs, keyed by what each row is. `buildUrl` writes a row's URL from the values a
 // page gave, `buildUrls` lists every spelling of it, `readUrl` takes a URL back to its row and
 // values, and `getMainUrl` writes a URL in its row's main spelling.
@@ -1672,10 +1697,11 @@ export const defineTable = <const Row extends UrlRow>(
 
     return parts
   }
-  const getTable = (): UrlTable<Row['key'], Row> => getParts().table
+  const getTable = () => getParts().table
   const table: UrlTable<Row['key'], Row> & { [tableBuild]: TableBuild } = {
     [tableBuild]: getParts,
     rows: rows.map(copyRow),
+    hosts: toTableHosts(rows, parsedRows, tableOptions.hosts),
     buildUrl: (key, values, buildOptions) => getTable().buildUrl(key, values, buildOptions),
     buildUrls: (key, values, buildOptions) => getTable().buildUrls(key, values, buildOptions),
     readUrl: (url, readOptions) => getTable().readUrl(url, readOptions),

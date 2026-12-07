@@ -221,7 +221,7 @@ export type OriginNames = Pick<TemplateJobs, 'schemeName' | 'hostName'>
 // A table, and the read its any-host reads use: on the stand-in host, under the scheme, host and
 // base the URL is read under.
 export type TableParts<Key extends string, Row> = {
-  table: UrlTable<Key, Row>
+  table: Omit<UrlTable<Key, Row>, 'hosts'>
   readStandIn: (url: string, origin: ReadOrigin) => UrlMatch<Key, Row> | undefined
   // The main URL on the stand-in host of a URL read under the origin.
   getStandInMainUrl: (
