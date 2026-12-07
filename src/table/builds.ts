@@ -53,6 +53,14 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     })
   }
 
+  // A template of another key and another shape, whose URLs name something else.
+  const isOtherKey = (template: RowTemplate, candidate: RowTemplate): boolean => {
+    return (
+      context.rows[template.rowIndex].key !== context.rows[candidate.rowIndex].key &&
+      template.shape !== candidate.shape
+    )
+  }
+
   // A URL another key reads by a template of another shape names something else, as a page `feed`
   // beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs, a row of the
   // same key reads the same feed in another spelling, a build-only row writes URLs other rows read
@@ -60,7 +68,6 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
   // Another template of the row reads it as the same values, so an alias whose URL a main
   // `/{+raw}` read first as `legacy/…` builds nothing.
   const isOtherFeedUrl = (
-    key: string,
     candidate: RowTemplate,
     url: string,
     params: UrlValues | undefined,
@@ -76,10 +83,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     }
 
     if (found.template.rowIndex !== candidate.rowIndex) {
-      return (
-        context.rows[found.template.rowIndex].key !== key &&
-        found.template.shape !== candidate.shape
-      )
+      return isOtherKey(found.template, candidate)
     }
 
     return candidate.names.map(toBareName).some((name) => {
@@ -91,10 +95,9 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     })
   }
 
-  // The URLs of the first row of the key that builds one, each listed once, or none where a
-  // template refuses a value for the key. Every template is asked, so a value a template refuses
-  // never builds another template with no place for it, as the home feed for a page that fails its
-  // check. Only the URLs a caller takes are read back, the first one for a single build.
+  // The URLs of the first row of the key that builds one, each once, or none where any template
+  // refuses a value, so a page that fails its check never builds the home feed. Only the URLs a
+  // caller takes are read back, the first one for a single build.
   const buildFirstRowUrls = (
     key: string,
     params: UrlValues | undefined,
@@ -135,7 +138,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
         if (
           build.url === undefined ||
           urls.includes(build.url) ||
-          isOtherFeedUrl(key, candidate, build.url, params)
+          isOtherFeedUrl(candidate, build.url, params)
         ) {
           continue
         }
