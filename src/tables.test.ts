@@ -2684,7 +2684,7 @@ describe('defineTable', () => {
         { key: 'built', main: 'https://build.example.io/{id}', isBuildOnly: true },
       ])
 
-      expect(table.hosts).toEqual([])
+      expect(table.hosts).toHaveLength(0)
     })
   })
 
