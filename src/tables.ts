@@ -1636,12 +1636,16 @@ const getTableBuild = (table: object): TableBuild | undefined => {
 
 // The host of each template of a read row, or the domain of the labels behind its last
 // placeholder, then the `hosts` entries. A host of one placeholder, or one with a single label
-// behind it, as `www.{domain}.com`, names no domain.
+// behind it, as `www.{domain}.com`, names no domain. Under `hostWww` a `www` host a row writes or
+// `hosts.exact` lists reads without `www` too, so that host is listed beside it. A host without
+// `www` needs no twin, as its `www` host ends in it after a dot.
 const toTableHosts = (
   rows: Array<UrlRow>,
   parsedRows: Array<Array<ParsedTemplate>>,
-  hosts: UrlHosts | undefined,
+  options: UrlTableOptions,
 ): UrlTable<string, UrlRow>['hosts'] => {
+  const { hosts, lenient } = options
+  const fixedHosts: Array<string> = []
   const rowHosts = parsedRows.flatMap((templates, rowIndex) => {
     if (rows[rowIndex].isBuildOnly) {
       return []
@@ -1649,14 +1653,25 @@ const toTableHosts = (
 
     return templates.flatMap(({ host }) => {
       const labels = host.split('.')
-      const fixedLabels = labels.slice(labels.findLastIndex((label) => label.includes('{')) + 1)
+      const lastPlaceholder = labels.findLastIndex((label) => label.includes('{'))
+      const fixedLabels = labels.slice(lastPlaceholder + 1)
+
+      if (lastPlaceholder === -1) {
+        fixedHosts.push(host)
+      }
 
       return fixedLabels.length > 1 ? [fixedLabels.join('.')] : []
     })
   })
   const entries = [...(hosts?.exact ?? []), ...(hosts?.subdomain ?? []), ...(hosts?.tenant ?? [])]
+  const wwwHosts = lenient?.hostWww
+    ? [...fixedHosts, ...(hosts?.exact ?? []).filter(isString)].filter((host) => {
+        return host.startsWith('www.')
+      })
+    : []
+  const bareHosts = wwwHosts.map((host) => host.slice('www.'.length))
 
-  return [...new Set([...rowHosts, ...entries])]
+  return [...new Set([...rowHosts, ...entries, ...bareHosts])]
 }
 
 // One table of URLs, keyed by what each row is. `buildUrl` writes a row's URL from the values a
@@ -1701,7 +1716,7 @@ export const defineTable = <const Row extends UrlRow>(
   const table: UrlTable<Row['key'], Row> & { [tableBuild]: TableBuild } = {
     [tableBuild]: getParts,
     rows: rows.map(copyRow),
-    hosts: toTableHosts(rows, parsedRows, tableOptions.hosts),
+    hosts: toTableHosts(rows, parsedRows, tableOptions),
     buildUrl: (key, values, buildOptions) => getTable().buildUrl(key, values, buildOptions),
     buildUrls: (key, values, buildOptions) => getTable().buildUrls(key, values, buildOptions),
     readUrl: (url, readOptions) => getTable().readUrl(url, readOptions),
