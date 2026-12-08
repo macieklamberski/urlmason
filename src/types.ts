@@ -255,6 +255,9 @@ export type UrlRawValues = Record<string, UrlValue | undefined>
 export type UrlBuildOptions<Row> = UrlWriteOptions & {
   select?: ((row: Row) => boolean) | undefined
   rawValues?: UrlRawValues | undefined
+  // The URL the values were read from. A build its main URL reads as the same values builds that
+  // main URL, so it keeps the query, the fragment and the spelling `getMainUrl` keeps.
+  sourceUrl?: string | undefined
 }
 
 // How a main URL is written, and the hosts its URL is read on, as `readUrl` reads them.

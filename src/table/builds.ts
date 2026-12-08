@@ -1,10 +1,18 @@
 import { isString, setKey, t } from 'trousse'
 import locales from '../locales.json' with { type: 'json' }
-import type { UrlBuildOptions, UrlHiddenRow, UrlRow, UrlValue, UrlValues } from '../types.js'
+import type {
+  UrlBuildOptions,
+  UrlHiddenRow,
+  UrlRow,
+  UrlTable,
+  UrlValue,
+  UrlValues,
+} from '../types.js'
 import { isMultiSegment, toBareName } from '../utils/placeholders.js'
 import { copyRow } from '../utils/rows.js'
 import { readTableUrl, type SiteOrigin } from '../utils/urls.js'
-import type { BuiltUrl, RowTemplate, TableContext } from './context.js'
+import { isSameValue } from '../utils/values.js'
+import type { BuiltUrl, FoundTemplate, RowTemplate, TableContext } from './context.js'
 
 // A URL one template's check refuses and another template reads, by a template of each.
 type HiddenRead = {
@@ -36,9 +44,49 @@ export type TableBuilds<Row extends UrlRow> = {
   findHiddenRows: () => Array<UrlHiddenRow<Row>>
 }
 
-export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): TableBuilds<Row> => {
+export const createBuilds = <Row extends UrlRow>(
+  context: TableContext<Row> & Pick<UrlTable<Row['key'], Row>, 'getMainUrl'>,
+): TableBuilds<Row> => {
   type Key = Row['key']
   type Select = (row: Row) => boolean
+  type SourceMain = { url: string; read: FoundTemplate }
+
+  // The main URL of the URL the values were read from, and its read.
+  const readSourceMain = (
+    buildOptions: UrlBuildOptions<Row> | undefined,
+  ): SourceMain | undefined => {
+    if (buildOptions?.sourceUrl === undefined) {
+      return
+    }
+
+    const url = context.getMainUrl(buildOptions.sourceUrl, { encoding: buildOptions.encoding })
+    const read = url === undefined ? undefined : context.readTemplate(url)
+
+    if (!url || !read) {
+      return
+    }
+
+    return { url, read }
+  }
+
+  // The source's main URL where the built URL reads as it does, by one template as the same
+  // values, so the build keeps what the main URL keeps beyond them.
+  const toSourceMainUrl = (url: string, sourceMain: SourceMain | undefined): string => {
+    const builtRead = sourceMain && context.readTemplate(url)
+
+    if (!sourceMain || builtRead?.template !== sourceMain.read.template) {
+      return url
+    }
+
+    const mainParams = sourceMain.read.params
+    const builtParams = builtRead.params
+    const names = new Set([...Object.keys(mainParams), ...Object.keys(builtParams)])
+    const isSameRead = [...names].every((name) => {
+      return isSameValue(mainParams[name], builtParams[name], (left, right) => left === right)
+    })
+
+    return isSameRead ? sourceMain.url : url
+  }
 
   // The templates of the key's rows in the order written, each row's main URL before its aliases.
   const getRowTemplates = (key: string, select?: Select): Array<Array<RowTemplate>> => {
@@ -152,6 +200,8 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
       rowBuilds.push(builds)
     }
 
+    const sourceMain = readSourceMain(buildOptions)
+
     for (const builds of rowBuilds) {
       if (builds.some(({ build }) => build.refusal === 'row')) {
         continue
@@ -160,15 +210,17 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
       const urls: Array<string> = []
 
       for (const { candidate, build } of builds) {
-        if (
-          build.url === undefined ||
-          urls.includes(build.url) ||
-          isOtherFeedUrl(candidate, build.url, params)
-        ) {
+        if (build.url === undefined || isOtherFeedUrl(candidate, build.url, params)) {
           continue
         }
 
-        urls.push(build.url)
+        const url = toSourceMainUrl(build.url, sourceMain)
+
+        if (urls.includes(url)) {
+          continue
+        }
+
+        urls.push(url)
 
         if (isFirstUrlOnly) {
           return urls

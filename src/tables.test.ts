@@ -8283,6 +8283,104 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with the URL the values were read from', () => {
+    it('should build the fragment the main URL keeps', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }], {
+        isQueryKept: false,
+      })
+      const value = 'https://example.com/embed/a1b2c3#t=24'
+      const expected = 'https://example.com/embed/a1b2c3#t=24'
+      const match = table.readUrl(value)
+      const built = table.buildUrl('video', match?.values, { sourceUrl: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build the parameters the main URL keeps', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }])
+      const value = 'https://example.com/embed/a1b2c3?start=24&autoplay=1'
+      const expected = 'https://example.com/embed/a1b2c3?start=24&autoplay=1'
+      const match = table.readUrl(value)
+      const built = table.buildUrl('video', match?.values, { sourceUrl: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build an optional name written with no equals sign as the URL writes it', () => {
+      const table = defineTable(
+        [{ key: 'stream', main: 'https://example.com/{id}?src=embed{&live}' }],
+        { isQueryKept: false },
+      )
+      const value = 'https://example.com/a1b2c3?src=embed&live'
+      const expected = 'https://example.com/a1b2c3?src=embed&live'
+      const match = table.readUrl(value)
+      const built = table.buildUrl('stream', match?.values, { sourceUrl: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build the slash of an empty path', () => {
+      const table = defineTable([{ key: 'show', main: '{scheme}://{show}.example.com{/tail*}' }], {
+        hosts: { tenant: ['example.com'] },
+      })
+      const value = 'https://alice.example.com/'
+      const expected = 'https://alice.example.com/'
+      const match = table.readUrl(value)
+      const built = table.buildUrl('show', match?.values, { sourceUrl: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build the strict main URL under strict encoding', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }])
+      const value = 'https://example.com/embed/a1b2c3?q=a|b#t=24'
+      const expected = 'https://example.com/embed/a1b2c3?q=a%7Cb#t=24'
+      const match = table.readUrl(value)
+      const built = table.buildUrl('video', match?.values, {
+        sourceUrl: value,
+        encoding: 'strict',
+      })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build changed values as if no URL was given', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }])
+      const value = 'https://example.com/embed/a1b2c3?start=24#t=24'
+      const expected = 'https://example.com/embed/d4e5f6'
+      const built = table.buildUrl('video', { id: 'd4e5f6' }, { sourceUrl: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build the URL of another table as if no URL was given', () => {
+      const pages = defineTable([{ key: 'tag', main: 'https://example.com/tag/{tag}' }])
+      const feeds = defineTable([{ key: 'tag', main: 'https://example.com/tag/{tag}/feed' }])
+      const value = 'https://example.com/tag/news?page=2#top'
+      const expected = 'https://example.com/tag/news/feed'
+      const match = pages.readUrl(value)
+      const built = feeds.buildUrl('tag', match?.values, { sourceUrl: value })
+
+      expect(built).toBe(expected)
+    })
+
+    it('should build the URL of another row of the key as if no URL was given', () => {
+      const table = defineTable([
+        { key: 'feed', main: 'https://example.com/{user}/feed', variant: 'rss' },
+        { key: 'feed', main: 'https://example.com/{user}/atom', variant: 'atom' },
+      ])
+      const value = 'https://example.com/alice/feed#latest'
+      const expected = 'https://example.com/alice/atom'
+      const match = table.readUrl(value)
+      const built = table.buildUrl('feed', match?.values, {
+        sourceUrl: value,
+        select: (row) => row.variant === 'atom',
+      })
+
+      expect(built).toBe(expected)
+    })
+  })
+
   describe('with a parameter name the row writes with an escape', () => {
     const menus = defineTable([{ key: 'menu', main: 'https://example.com/menu?café={id}' }])
 

@@ -480,7 +480,7 @@ const table = defineTable(rows, {
 
 `isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair.
 
-`isFragmentKept` is `true` when left out, so a rewrite keeps a fragment its row does not write. With `false`, `https://example.com/embed/a1b2c3#t=24` under `https://example.com/embed/{id}` gives `https://example.com/embed/a1b2c3`, while a row that writes `{#section}` or a fixed `#!/` keeps writing it. A URL whose fragment the main URL drops is still an exact match, as one whose query parameters it drops is.
+`isFragmentKept` is `true` when left out, so a rewrite keeps a fragment its row does not write. With `false`, `https://example.com/embed/a1b2c3#t=24` under `https://example.com/embed/{id}` gives `https://example.com/embed/a1b2c3`, while a row that writes `{#section}` or a fixed `#!/` keeps writing it. A URL whose fragment the main URL drops is still an exact match, as one whose query parameters it drops is. A build given the URL as `sourceUrl` keeps the fragment and the parameters its main URL keeps, as [`buildUrl`](#tablebuildurlkey-values-options) shows.
 
 `isFallThrough` is for page tables: a row that refuses a URL, by a check or by a parameter that tells rows apart, passes it to the next row that fits, of any shape. A value of such a parameter that no row lists reads nothing, so beside `/feed?alt=rss` and `/{page}`, `/feed?alt=atom` is no page named `feed`. Without it, a URL a check refuses goes on only to rows of the same shape and to the other templates of its row that name every value the check refused, which the check sees again. [`findHiddenRows`](#findhiddenrowstable) finds the rows that hides.
 
@@ -537,6 +537,20 @@ With `{ isAnyHost: true }`, a row whose host is one placeholder reads a URL on a
 ### `table.buildUrl(key, values, options?)`
 
 Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. A value that would move the URL to another path, scheme or host returns `undefined`. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
+
+`{ sourceUrl }` names the URL the values were read from. Where the built URL reads as that URL's main URL does, by the same template and as the same values, the build returns the main URL. So it keeps what `getMainUrl` keeps beyond the values: a fragment and query parameters the row doesn't name, a query name written with no equals sign, as `?live`, and the slash of an empty path. Values changed after the read, another row and another table build as if no URL was given, so a feed built from a page never takes the page's query or fragment.
+
+```typescript
+const players = defineTable([{ key: 'video', main: 'https://example.com/embed/{id}' }])
+const url = 'https://example.com/embed/a1b2c3#t=24'
+const match = players.readUrl(url)
+
+players.buildUrl('video', match?.values, { rawValues: match?.rawValues, sourceUrl: url })
+// 'https://example.com/embed/a1b2c3#t=24'
+
+players.buildUrl('video', match?.values, { rawValues: match?.rawValues })
+// 'https://example.com/embed/a1b2c3'
+```
 
 <details>
 <summary>Values a build refuses</summary>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { encodings, runOptions } from './constants.js'
-import { namedConfigurations, urlCase } from './generators.js'
+import { namedConfigurations, selectRow, urlCase } from './generators.js'
 
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   const configurations = fc.constant(configuration)
@@ -50,6 +50,36 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
         expect(mainMatch?.isExactMatch).toBe(true)
         expect(mainMatch?.key).toBe(isSharedMain ? mainMatch?.key : match?.key)
         expect(mainMatch?.values).toEqual(isNamedAsSource ? match?.values : mainMatch?.values)
+      }
+    })
+
+    fc.assert(property, runOptions)
+  })
+
+  it('should build the main URL from the values a URL reads, given that URL', () => {
+    const property = fc.property(urlCase(configurations), (urlCase) => {
+      const match = urlCase.table.readUrl(urlCase.url)
+
+      fc.pre(match !== undefined)
+
+      for (const encoding of encodings) {
+        const mainUrl = urlCase.table.getMainUrl(urlCase.url, { encoding })
+        const mainMatch = mainUrl === undefined ? undefined : urlCase.table.readUrl(mainUrl)
+
+        // A main URL another row reads first is that row's URL, which a build of the source row
+        // never writes.
+        if (mainMatch?.row.id !== match.row.id) {
+          continue
+        }
+
+        const built = urlCase.table.buildUrl(match.key, match.values, {
+          ...selectRow(match.row.id),
+          rawValues: match.rawValues,
+          sourceUrl: urlCase.url,
+          encoding,
+        })
+
+        expect(built).toBe(mainUrl)
       }
     })
 

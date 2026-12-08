@@ -1583,6 +1583,7 @@ const createTable = <const Row extends UrlRow>({
     readTableTemplate,
     isReadByNone,
     isSameRead,
+    getMainUrl,
   })
 
   // The table for one page: the scheme, a host of one placeholder and the tenant domain under
