@@ -555,7 +555,7 @@ Rewrites a URL to its row's main URL, and returns a main URL as itself, written 
 
 ### `table.hosts`
 
-Lists the hosts the table reads, for a caller that matches markup by host, as a selector of embeds. It holds each host a row writes, then every entry `hosts` lists, each once. A host with a placeholder gives the domain of its fixed labels, as `example.com` of `{user}.example.com`, so a host the table reads is one of the strings or ends in one after a dot. A pattern or a function entry is listed as given, for the caller to test a host with or leave out. A host of one placeholder, a host with a single fixed label behind its last placeholder, as `www.{name}.com`, and a build-only row's host list nothing.
+Lists the hosts the table reads, for a caller that matches markup by host, as a selector of embeds. It holds each host a row writes, then every entry `hosts` lists, each once. A host with a placeholder gives the domain of its fixed labels, as `example.com` of `{user}.example.com`, so a host the table reads is one of the strings or ends in one after a dot. A pattern or a function entry is listed as given, for the caller to test a host with or leave out. A host of one placeholder, a host with a single fixed label behind its last placeholder, as `www.{name}.com`, and a build-only row's host list nothing. Under `hostWww` a `www` host a row writes or `hosts.exact` lists is followed by the host without `www`, as `example.com` after `www.example.com`, since a read takes both.
 
 ### `table.isOwnHost(url)`
 

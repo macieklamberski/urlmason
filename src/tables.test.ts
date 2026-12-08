@@ -2686,6 +2686,56 @@ describe('defineTable', () => {
 
       expect(table.hosts).toHaveLength(0)
     })
+
+    it('should list the host without www beside a www host a row writes under hostWww', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'show',
+            main: 'https://www.example.com/{id}',
+            aliases: ['https://player.example.com/{id}'],
+          },
+        ],
+        { lenient: { hostWww: true } },
+      )
+      const expected = ['www.example.com', 'player.example.com', 'example.com']
+
+      const read = table.readUrl('https://example.com/1')
+
+      expect(table.hosts).toEqual(expected)
+      expect(read?.key).toBe('show')
+    })
+
+    it('should list the host without www beside a www host hosts.exact lists under hostWww', () => {
+      const table = defineTable([{ key: 'site', main: '{scheme}://{host}/rss/{id}' }], {
+        hosts: { exact: ['www.example.org', exampleSuffixRegex] },
+        lenient: { hostWww: true },
+      })
+      const expected = ['www.example.org', exampleSuffixRegex, 'example.org']
+
+      const read = table.readUrl('https://example.org/rss/1')
+
+      expect(table.hosts).toEqual(expected)
+      expect(read?.key).toBe('site')
+    })
+
+    it('should list no twin for a domain behind a placeholder under hostWww', () => {
+      const table = defineTable([{ key: 'blog', main: 'https://{user}.www.example.com/{id}' }], {
+        lenient: { hostWww: true },
+      })
+      const expected = ['www.example.com']
+
+      expect(table.hosts).toEqual(expected)
+      expect(table.readUrl('https://alice.example.com/1')).toBeUndefined()
+    })
+
+    it('should list no host without www when hostWww is off', () => {
+      const table = defineTable([{ key: 'show', main: 'https://www.example.com/{id}' }])
+      const expected = ['www.example.com']
+
+      expect(table.hosts).toEqual(expected)
+      expect(table.readUrl('https://example.com/1')).toBeUndefined()
+    })
   })
 
   describe('isOwnHost', () => {
