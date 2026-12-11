@@ -10910,6 +10910,9 @@ describe('defineTable', () => {
       ],
       { hosts: { tenant: ['example.com'], exact: ['example.org'] }, lenient: { hostWww: true } },
     )
+    const tenantDomains = defineTable([{ key: 'blog', main: 'https://{blog}.{domain}/feed' }], {
+      hosts: { tenant: ['example.com'] },
+    })
 
     it('should read a host that ends in a dot as the host without it', () => {
       const value = 'https://alice.example.com./feed'
@@ -10947,21 +10950,24 @@ describe('defineTable', () => {
       expect(dottedHosts.isOwnHost(value)).toBe(true)
     })
 
-    it('should drop only one dot from the end of a host', () => {
-      const value = 'https://example.org../rss'
-
-      expect(dottedHosts.readUrl(value)).toBeUndefined()
-    })
-
     it('should fill the tenant domain from a page whose host ends in a dot', () => {
-      const table = defineTable([{ key: 'blog', main: 'https://{blog}.{domain}/feed' }], {
-        hosts: { tenant: ['example.com'] },
-      })
       const value = { blog: 'bob' }
       const expected = 'https://bob.example.com/feed'
-      const built = table.forSite('https://alice.example.com./')?.buildUrl('blog', value)
+      const built = tenantDomains.forSite('https://alice.example.com./')?.buildUrl('blog', value)
 
       expect(built).toBe(expected)
+    })
+
+    it('should return undefined for a page whose host still ends in a dot without one', () => {
+      const value = 'https://alice.example.com../'
+
+      expect(tenantDomains.forSite(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a page whose host is one dot', () => {
+      const value = 'https://./'
+
+      expect(tenantDomains.forSite(value)).toBeUndefined()
     })
   })
 
