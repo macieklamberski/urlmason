@@ -2,7 +2,6 @@ import {
   decodeFormPart,
   decodePercent,
   isAnyOf,
-  isHttpUrl,
   isPlainObject,
   isPresent,
   isString,
@@ -17,6 +16,7 @@ import {
   validateCaseMark,
   validateCheckNames,
   validateEntityNames,
+  validateHostEntries,
   validateListNames,
   validateListSplit,
   validateOpenTail,
@@ -116,6 +116,7 @@ import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import {
   joinRegexes,
   readQuery,
+  readTableUrl,
   readWrittenRest,
   type SiteOrigin,
   type TableUrl,
@@ -1589,9 +1590,9 @@ const createTable = <const Row extends UrlRow>({
   // `hosts.tenant` come from the page URL, as `example.co.uk` for `alice.example.co.uk`. A value
   // the caller passes wins, so a caller passes the `base` the page names.
   const forSite: UrlTable<Key, Row>['forSite'] = (url) => {
-    const parsedUrl = parseUrl(url)
+    const parsedUrl = readTableUrl(url)?.url
 
-    if (!parsedUrl || !isHttpUrl(parsedUrl)) {
+    if (!parsedUrl) {
       return
     }
 
@@ -1698,6 +1699,8 @@ export const defineTable = <const Row extends UrlRow>(
         : options.lenient.valueCase,
     },
   }
+  validateHostEntries(tableOptions.hosts)
+
   const parsedRows = rows.map(parseRow)
 
   validateTableRows(rows, tableOptions, parsedRows)

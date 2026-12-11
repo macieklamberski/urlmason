@@ -119,6 +119,16 @@ const toReadTableUrl = (url: string): ReadTableUrl => {
     return { url, tableUrl: undefined }
   }
 
+  // A host may end in the dot of the DNS root, as `example.com.`, which names the same host.
+  if (parsedUrl.hostname.endsWith('.')) {
+    parsedUrl.hostname = parsedUrl.hostname.slice(0, -1)
+  }
+
+  // A host of one dot, or one still ending in a dot, names no host a table reads.
+  if (parsedUrl.hostname.endsWith('.')) {
+    return { url, tableUrl: undefined }
+  }
+
   // Node 22 keeps a `^` in a path, which newer parsers and a pretty build write as `%5E`.
   // Setting the path parses it again, so a path with nothing to escape is left as parsed.
   const parsedPath = parsedUrl.pathname

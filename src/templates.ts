@@ -23,6 +23,7 @@ import {
   validateDotSegments,
   validateExpressions,
   validateFragment,
+  validateHostEnd,
   validateHostLabels,
   validateHostText,
   validateKeywords,
@@ -785,6 +786,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   const host = toAsciiHost(givenHost)
 
   validateHostLabels(template, host)
+  validateHostEnd(template, host)
 
   const jobs = toJobs(scheme, host)
   const reservedNames = [...givenPath.matchAll(reservedRegex)].map(([, name]) => name)

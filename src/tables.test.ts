@@ -10901,6 +10901,130 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a host that ends in a dot', () => {
+    const dottedHosts = defineTable(
+      [
+        { key: 'blog', main: 'https://{user}.example.com/feed' },
+        { key: 'post', main: 'https://www.example.net/p/{id}' },
+        { key: 'site', main: 'https://{host}/rss' },
+      ],
+      { hosts: { tenant: ['example.com'], exact: ['example.org'] }, lenient: { hostWww: true } },
+    )
+    const tenantDomains = defineTable([{ key: 'blog', main: 'https://{blog}.{domain}/feed' }], {
+      hosts: { tenant: ['example.com'] },
+    })
+
+    it('should read a host that ends in a dot as the host without it', () => {
+      const value = 'https://alice.example.com./feed'
+      const expected = { user: 'alice' }
+      const read = dottedHosts.readUrl(value)
+
+      expect(read?.values).toEqual(expected)
+    })
+
+    it('should read a host value without the dot the host ends in', () => {
+      const value = 'https://example.org./rss'
+      const expected = { host: 'example.org' }
+      const read = dottedHosts.readUrl(value)
+
+      expect(read?.values).toEqual(expected)
+    })
+
+    it('should write the main URL of a host that ends in a dot without the dot', () => {
+      const value = 'https://www.example.org./rss'
+      const expected = 'https://example.org/rss'
+
+      expect(dottedHosts.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should rewrite a host that ends in a dot as the host without it', () => {
+      const value = 'https://example.net./p/1'
+      const expected = 'https://www.example.net/p/1'
+
+      expect(dottedHosts.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return true for a host a row takes that ends in a dot', () => {
+      const value = 'https://example.net./p/1'
+
+      expect(dottedHosts.isOwnHost(value)).toBe(true)
+    })
+
+    it('should fill the tenant domain from a page whose host ends in a dot', () => {
+      const value = { blog: 'bob' }
+      const expected = 'https://bob.example.com/feed'
+      const built = tenantDomains.forSite('https://alice.example.com./')?.buildUrl('blog', value)
+
+      expect(built).toBe(expected)
+    })
+
+    it('should return undefined for a page whose host still ends in a dot without one', () => {
+      const value = 'https://alice.example.com../'
+
+      expect(tenantDomains.forSite(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a page whose host is one dot', () => {
+      const value = 'https://./'
+
+      expect(tenantDomains.forSite(value)).toBeUndefined()
+    })
+
+    it('should throw for a main URL whose host ends in a dot', () => {
+      const value: Array<UrlRow> = [{ key: 'post', main: 'https://example.com./x/{id}' }]
+      const expected =
+        'The template https://example.com./x/{id} writes a host that ends in a dot, which no URL reads'
+      const throwing = () => defineTable(value)
+
+      expect(throwing).toThrow(expected)
+    })
+
+    it('should throw for an alias whose host ends in a dot', () => {
+      const value: Array<UrlRow> = [
+        {
+          key: 'post',
+          main: 'https://example.com/x/{id}',
+          aliases: ['https://example.net./x/{id}'],
+        },
+      ]
+      const expected =
+        'The template https://example.net./x/{id} writes a host that ends in a dot, which no URL reads'
+      const throwing = () => defineTable(value)
+
+      expect(throwing).toThrow(expected)
+    })
+
+    it('should throw for an exact host that ends in a dot', () => {
+      const value: UrlHosts = { exact: ['example.org.'] }
+      const expected = 'The hosts.exact entry example.org. ends in a dot, which no URL reads'
+      const throwing = () =>
+        defineTable([{ key: 'site', main: 'https://{host}/rss' }], { hosts: value })
+
+      expect(throwing).toThrow(expected)
+    })
+
+    it('should throw for a tenant domain that ends in a dot', () => {
+      const value: UrlHosts = { tenant: ['example.com.'] }
+      const expected = 'The hosts.tenant entry example.com. ends in a dot, which no URL reads'
+      const throwing = () => {
+        return defineTable([{ key: 'blog', main: 'https://{user}.example.com/feed' }], {
+          hosts: value,
+        })
+      }
+
+      expect(throwing).toThrow(expected)
+    })
+
+    it('should throw for a subdomain host that ends in a dot', () => {
+      const value: UrlHosts = { subdomain: ['example.org.'] }
+      const expected = 'The hosts.subdomain entry example.org. ends in a dot, which no URL reads'
+      const throwing = () =>
+        defineTable([{ key: 'site', main: 'https://{host}/rss' }], { hosts: value })
+
+      expect(throwing).toThrow(expected)
+    })
+  })
+
   describe('with the www matrix', () => {
     type WwwRead = { host?: string; isLenientMatch: boolean; mainUrl?: string }
 
