@@ -10901,6 +10901,70 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a host that ends in a dot', () => {
+    const dottedHosts = defineTable(
+      [
+        { key: 'blog', main: 'https://{user}.example.com/feed' },
+        { key: 'post', main: 'https://www.example.net/p/{id}' },
+        { key: 'site', main: 'https://{host}/rss' },
+      ],
+      { hosts: { tenant: ['example.com'], exact: ['example.org'] }, lenient: { hostWww: true } },
+    )
+
+    it('should read a host that ends in a dot as the host without it', () => {
+      const value = 'https://alice.example.com./feed'
+      const expected = { user: 'alice' }
+      const read = dottedHosts.readUrl(value)
+
+      expect(read?.values).toEqual(expected)
+    })
+
+    it('should read a host value without the dot the host ends in', () => {
+      const value = 'https://example.org./rss'
+      const expected = { host: 'example.org' }
+      const read = dottedHosts.readUrl(value)
+
+      expect(read?.values).toEqual(expected)
+    })
+
+    it('should write the main URL of a host that ends in a dot without the dot', () => {
+      const value = 'https://www.example.org./rss'
+      const expected = 'https://example.org/rss'
+
+      expect(dottedHosts.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should rewrite a host that ends in a dot as the host without it', () => {
+      const value = 'https://example.net./p/1'
+      const expected = 'https://www.example.net/p/1'
+
+      expect(dottedHosts.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should return true for a host a row takes that ends in a dot', () => {
+      const value = 'https://example.net./p/1'
+
+      expect(dottedHosts.isOwnHost(value)).toBe(true)
+    })
+
+    it('should drop only one dot from the end of a host', () => {
+      const value = 'https://example.org../rss'
+
+      expect(dottedHosts.readUrl(value)).toBeUndefined()
+    })
+
+    it('should fill the tenant domain from a page whose host ends in a dot', () => {
+      const table = defineTable([{ key: 'blog', main: 'https://{blog}.{domain}/feed' }], {
+        hosts: { tenant: ['example.com'] },
+      })
+      const value = { blog: 'bob' }
+      const expected = 'https://bob.example.com/feed'
+      const built = table.forSite('https://alice.example.com./')?.buildUrl('blog', value)
+
+      expect(built).toBe(expected)
+    })
+  })
+
   describe('with the www matrix', () => {
     type WwwRead = { host?: string; isLenientMatch: boolean; mainUrl?: string }
 
