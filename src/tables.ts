@@ -705,6 +705,7 @@ const compileRowTemplate = ({
     regex: ReadRegex,
     isHostChecked: boolean,
     base?: UrlValues,
+    isWwwOptional = false,
   ): TemplateRead | undefined => {
     const { url, hostPath } = tableUrl
     const match = regex.exec(hostPath)
@@ -743,7 +744,7 @@ const compileRowTemplate = ({
       const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
       const isListed = isString(parentValue)
         ? isListedIn(parentValue, options.hosts?.tenant)
-        : isListedHost(url.hostname, options, false)
+        : isListedHost(url.hostname, options, isWwwOptional)
 
       if (!isListed) {
         return
@@ -805,7 +806,7 @@ const compileRowTemplate = ({
 
     const regex = (isWwwOptional && optionalWwwReadRegex) || asGivenReadRegex
 
-    return readMatch(tableUrl, regex, true, toOriginValues(origin))
+    return readMatch(tableUrl, regex, true, toOriginValues(origin), isWwwOptional)
   }
 
   const { readRawParams } = createRawReads({

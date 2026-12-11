@@ -209,7 +209,9 @@ export const createReads = <Row extends UrlRow>(
           tableUrl,
           isWwwOptional,
           isMarkNeeded:
-            (isWwwOptional && !template.asGivenRegex.test(tableUrl.hostPath)) ||
+            (isWwwOptional &&
+              (!template.asGivenRegex.test(tableUrl.hostPath) ||
+                !template.takesHost(tableUrl.hostname, false))) ||
             valueRun.marks.length > 0 ||
             read.isCaseBlind ||
             !spelledRead ||

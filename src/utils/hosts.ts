@@ -174,6 +174,7 @@ const readListedHost = (host: string, options: UrlTableOptions, isWwwDropped: bo
   return (
     isListedIn(host, options.hosts?.exact) ||
     (isWwwDropped && isListedIn(bareHost, options.hosts?.exact)) ||
+    (isWwwDropped && !isWwwLabel && isListedIn(`www.${host}`, options.hosts?.exact)) ||
     isTenantHost ||
     getListedDomain(host, options.hosts?.subdomain) !== undefined
   )
