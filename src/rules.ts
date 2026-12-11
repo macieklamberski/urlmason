@@ -1,7 +1,7 @@
-import { setKey, t } from 'trousse'
+import { isString, setKey, t } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
 import { type ListSplit, type ParsedTemplate, toValueParts } from './templates.js'
-import type { UrlLenient } from './types.js'
+import type { UrlHosts, UrlLenient } from './types.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
 import { dotSegmentRegex } from './utils/paths.js'
 import {
@@ -209,6 +209,25 @@ export const validateBasePlacement = (
 export const validateHostText = (template: string, host: string): void => {
   if (hostTextRegex.test(host)) {
     throw new Error(t(locales.errors.hostPortOrUser, { template }))
+  }
+}
+
+// Every URL is read with no dot at the end of its host, so a host that ends in one reads no URL.
+export const validateHostEnd = (template: string, host: string): void => {
+  if (host.endsWith('.')) {
+    throw new Error(t(locales.errors.hostEndDot, { template }))
+  }
+}
+
+// A string entry is matched against a host read with no dot at its end, so one ending in a dot
+// matches none.
+export const validateHostEntries = (hosts: UrlHosts | undefined): void => {
+  for (const [list, entries] of Object.entries(hosts ?? {})) {
+    const host = entries?.filter(isString).find((entry) => entry.endsWith('.'))
+
+    if (host !== undefined) {
+      throw new Error(t(locales.errors.hostEntryEndDot, { list, host }))
+    }
   }
 }
 

@@ -15,6 +15,8 @@ import {
   validateEntityNames,
   validateExpressions,
   validateFragment,
+  validateHostEnd,
+  validateHostEntries,
   validateHostLabels,
   validateHostText,
   validateKeywords,
@@ -36,7 +38,9 @@ import {
   validateTenantHost,
 } from './rules.js'
 import { type ListSplit, parseTemplate } from './templates.js'
-import type { UrlLenient } from './types.js'
+import type { UrlHosts, UrlLenient } from './types.js'
+
+const dottedHostRegex = /^example\.org\.$/
 
 type RefusedCase = {
   value: string
@@ -359,6 +363,43 @@ describe('validateHostText', () => {
   it('should take a host of labels and placeholders', () => {
     const value = 'https://{blog}.example.com/feed'
     const throwing = () => validateHostText(value, '{blog}.example.com')
+
+    expect(throwing).not.toThrow()
+  })
+})
+
+describe('validateHostEnd', () => {
+  it('should throw for a host that ends in a dot', () => {
+    const value = 'https://example.com./{id}'
+    const throwing = () => validateHostEnd(value, 'example.com.')
+
+    expect(throwing).toThrow(
+      'The template https://example.com./{id} writes a host that ends in a dot, which no URL reads',
+    )
+  })
+
+  it('should take a host that ends in a placeholder', () => {
+    const value = 'https://example.{tld}/{id}'
+    const throwing = () => validateHostEnd(value, 'example.{tld}')
+
+    expect(throwing).not.toThrow()
+  })
+})
+
+describe('validateHostEntries', () => {
+  it('should throw for a string entry that ends in a dot', () => {
+    const value: UrlHosts = { exact: ['example.com', 'example.org.'] }
+    const throwing = () => validateHostEntries(value)
+
+    expect(throwing).toThrow('The hosts.exact entry example.org. ends in a dot, which no URL reads')
+  })
+
+  it('should take a pattern and a function beside string entries', () => {
+    const value: UrlHosts = {
+      exact: ['example.com', dottedHostRegex],
+      tenant: [(host) => host.endsWith('.')],
+    }
+    const throwing = () => validateHostEntries(value)
 
     expect(throwing).not.toThrow()
   })

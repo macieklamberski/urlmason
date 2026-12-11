@@ -16,6 +16,7 @@ import {
   validateCaseMark,
   validateCheckNames,
   validateEntityNames,
+  validateHostEntries,
   validateListNames,
   validateListSplit,
   validateOpenTail,
@@ -1698,6 +1699,8 @@ export const defineTable = <const Row extends UrlRow>(
         : options.lenient.valueCase,
     },
   }
+  validateHostEntries(tableOptions.hosts)
+
   const parsedRows = rows.map(parseRow)
 
   validateTableRows(rows, tableOptions, parsedRows)
