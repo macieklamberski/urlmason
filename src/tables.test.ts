@@ -16341,6 +16341,39 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
+    it('should read the host without www of a www host beside a function under hostWww', () => {
+      const value = 'https://example.com/jobs/feed'
+      const table = defineTable([{ key: 'jobs', main: '{scheme}://{host}/jobs/feed' }], {
+        hosts: { exact: [isCheckedDomain, 'www.example.com'] },
+        lenient: { hostWww: true },
+      })
+      const expected = {
+        key: 'jobs',
+        isLenientMatch: true,
+      }
+
+      expect(table.readUrl(value)).toMatchObject(expected)
+    })
+
+    it('should report the host without www of a www host beside a function as own under hostWww', () => {
+      const value = 'https://example.com/anything'
+      const table = defineTable([{ key: 'jobs', main: '{scheme}://{host}/jobs/feed' }], {
+        hosts: { exact: [isCheckedDomain, 'www.example.com'] },
+        lenient: { hostWww: true },
+      })
+
+      expect(table.isOwnHost(value)).toBe(true)
+    })
+
+    it('should return undefined for the host without www of a www host beside a function', () => {
+      const value = 'https://example.com/jobs/feed'
+      const table = defineTable([{ key: 'jobs', main: '{scheme}://{host}/jobs/feed' }], {
+        hosts: { exact: [isCheckedDomain, 'www.example.com'] },
+      })
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should return undefined for a host under an exact host the function accepts', () => {
       const value = 'https://alice.example.de/jobs/feed'
 
