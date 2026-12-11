@@ -16365,6 +16365,20 @@ describe('defineTable', () => {
       expect(table.isOwnHost(value)).toBe(true)
     })
 
+    it('should read the host without www of a www host a function accepts under hostWww', () => {
+      const value = 'https://example.com/jobs/feed'
+      const table = defineTable([{ key: 'jobs', main: '{scheme}://{host}/jobs/feed' }], {
+        hosts: { exact: [(host) => host === 'www.example.com'] },
+        lenient: { hostWww: true },
+      })
+      const expected = {
+        key: 'jobs',
+        isLenientMatch: true,
+      }
+
+      expect(table.readUrl(value)).toMatchObject(expected)
+    })
+
     it('should return undefined for the host without www of a www host beside a function', () => {
       const value = 'https://example.com/jobs/feed'
       const table = defineTable([{ key: 'jobs', main: '{scheme}://{host}/jobs/feed' }], {
