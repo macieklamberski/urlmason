@@ -71,7 +71,8 @@ const hasFixedPath = (parsed: ParsedTemplate): boolean => {
 }
 
 // The longest run of fixed text between the slashes and placeholders of a path, in lowercase, which
-// every URL the template reads holds. None where the path holds no fixed text or a percent escape.
+// every URL the template reads holds. None where the path holds no fixed text or the run holds a
+// percent escape.
 const toFixedPathText = (parsed: ParsedTemplate): string | undefined => {
   let longest = ''
 
@@ -529,7 +530,7 @@ export const createReads = <Row extends UrlRow>(
       const rowStandIns = toRowStandIns()
       const texts = rowStandIns.flat().map((standIn) => toFixedPathText(standIn.parsed))
 
-      fixedPathTexts = texts.every(isPresent) ? texts : undefined
+      fixedPathTexts = texts.every(isPresent) ? [...new Set(texts)] : undefined
       // The four tables take one stand-in template alike, so it is compiled once.
       const compiledByHostNames = new Map<string, Map<ParsedTemplate, RowTemplate>>()
 
@@ -592,6 +593,7 @@ export const createReads = <Row extends UrlRow>(
     if (foldedPath !== undefined && fixedPathTexts?.every((text) => !foldedPath.includes(text))) {
       return
     }
+
     const readBehind = (isFixed: boolean, baseLength: number): RootedRead | undefined => {
       const table =
         baseLength > 1

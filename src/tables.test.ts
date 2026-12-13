@@ -15210,6 +15210,7 @@ describe('defineTable', () => {
 
     it('should read fixed text written with a percent escape', () => {
       const value = 'https://example.org/css/write%2Ecss'
+
       const match = stylesheets.readUrl(value, anyHostOptions)
 
       expect(match?.key).toBe('stylesheet')
