@@ -6076,17 +6076,17 @@ describe('defineTable', () => {
 
     it('should read a flag a build writes with an escaped value as exact', () => {
       const table = defineTable([{ key: 'forum', main: 'https://example.com/f.php?{id}-{title}' }])
-      const url = table.buildUrl('forum', { id: '12', title: 'café au lait' })
-      const match = table.readUrl(url ?? '')
+      const value = table.buildUrl('forum', { id: '12', title: 'café au lait' })
+      const match = table.readUrl(value ?? '')
 
       expect(match?.isExactMatch).toBe(true)
     })
 
     it('should write a flag a build writes with an escaped value as its own main URL', () => {
       const table = defineTable([{ key: 'forum', main: 'https://example.com/f.php?{id}-{title}' }])
-      const url = table.buildUrl('forum', { id: '12', title: 'café au lait' })
+      const value = table.buildUrl('forum', { id: '12', title: 'café au lait' })
 
-      expect(table.getMainUrl(url ?? '')).toBe(url)
+      expect(table.getMainUrl(value ?? '')).toBe(value)
     })
 
     it('should write a flag a strict build escapes in the spelling a pretty build writes', () => {

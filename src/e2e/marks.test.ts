@@ -120,12 +120,12 @@ describe('with the host www mark', () => {
   it('should give the www twin of a fixed or listed host the same main URL', () => {
     const property = fc.property(urlCase(configurations, fixedSpecs), (urlCase) => {
       const row = getRow(urlCase)
-      const url = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
+      const value = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
 
-      fc.pre(urlCase.index === 0 && url !== undefined)
+      fc.pre(urlCase.index === 0 && value !== undefined)
 
-      const mainUrl = urlCase.table.getMainUrl(url)
-      const twin = url.replace('://', '://www.')
+      const mainUrl = urlCase.table.getMainUrl(value)
+      const twin = value.replace('://', '://www.')
 
       expect(urlCase.table.getMainUrl(twin)).toBe(mainUrl)
     })
@@ -141,11 +141,11 @@ describe('with the host www mark', () => {
 
       fc.pre(spec.host.kind === 'tenant')
 
-      const url = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
+      const value = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
 
-      fc.pre(url !== undefined)
+      fc.pre(value !== undefined)
 
-      const twin = url.replace('://', '://www.')
+      const twin = value.replace('://', '://www.')
 
       expect(urlCase.table.readUrl(twin)).toBeUndefined()
       expect(urlCase.table.isOwnHost(twin)).toBe(false)
@@ -161,9 +161,9 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
   it('should give a respelling the mark covers the same main URL', () => {
     const property = fc.property(urlCase(configurations), entityRun, (urlCase, run) => {
       const row = getRow(urlCase)
-      const url = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
+      const value = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
 
-      fc.pre(url !== undefined)
+      fc.pre(value !== undefined)
 
       const spec = urlCase.specs[urlCase.index] as RowSpec
       const lastPart = spec.path.at(-1)?.kind ?? 'fixed'
@@ -179,10 +179,10 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
       // README, "Reserved values".
       fc.pre(!(isQueryMark(mark) && row.main.endsWith('{+raw}')))
 
-      const mainUrl = urlCase.table.getMainUrl(url)
-      const respelled = respellings[mark]?.(url, run) ?? url
+      const mainUrl = urlCase.table.getMainUrl(value)
+      const respelled = respellings[mark]?.(value, run) ?? value
 
-      fc.pre(mainUrl !== undefined && respelled !== url)
+      fc.pre(mainUrl !== undefined && respelled !== value)
 
       const respelledMatch = urlCase.table.readUrl(respelled)
 
