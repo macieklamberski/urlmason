@@ -6,7 +6,7 @@ const exportedTypeRegex = /^export type (\w+)/gm
 const lineCommentRegex = /\/\/.*$/gm
 
 describe('index', () => {
-  const typesSource = readFileSync(join(import.meta.dir, 'types.ts'), 'utf8')
+  const typesSource = readFileSync(join(import.meta.dir, '..', 'types.ts'), 'utf8')
   const indexFile = readFileSync(join(import.meta.dir, 'index.ts'), 'utf8')
   const indexSource = indexFile.replace(lineCommentRegex, '')
   const typeMatches = [...typesSource.matchAll(exportedTypeRegex)]

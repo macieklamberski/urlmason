@@ -1,4 +1,4 @@
-export { defineTable, findHiddenRows } from './tables.js'
+export { defineTable, findHiddenRows } from '../tables.js'
 export type {
   UrlBuildOptions,
   UrlCheck,
@@ -20,4 +20,4 @@ export type {
   UrlValue,
   UrlValues,
   UrlWriteOptions,
-} from './types.js'
+} from '../types.js'
