@@ -1,4 +1,4 @@
-import { decodePath, isAnyOf, omit, parseUrl } from 'trousse'
+import { decodePath, isAnyOf, isPresent, omit, parseUrl } from 'trousse'
 import type { ParsedTemplate } from '../templates.js'
 import { parseTemplate } from '../templates.js'
 import type {
@@ -62,11 +62,30 @@ type StandIn = {
 const takenVerdicts: Array<GateVerdict> = ['taken', 'markTaken']
 
 const fixedPathTextRegex = /[^/]/
+const pathTextSplitRegex = /\{[^}]*\}|\//
 
 // Whether the path behind the base holds fixed text, as `viewtopic.php`, which shows where the
 // base ends. A path of values alone fits behind a base of any length.
 const hasFixedPath = (parsed: ParsedTemplate): boolean => {
   return fixedPathTextRegex.test(parsed.path.replace(placeholderRegex, ''))
+}
+
+// The longest run of fixed text between the slashes and placeholders of a path, in lowercase, which
+// every URL the template reads holds. None where the path holds no fixed text or a percent escape.
+const toFixedPathText = (parsed: ParsedTemplate): string | undefined => {
+  let longest = ''
+
+  for (const text of parsed.path.split(pathTextSplitRegex)) {
+    if (text.length > longest.length) {
+      longest = text
+    }
+  }
+
+  if (!longest || longest.includes('%')) {
+    return
+  }
+
+  return longest.toLowerCase()
 }
 
 // The reads of a table: the template a URL is read by, its raw values, and the reads of its own
@@ -501,10 +520,16 @@ export const createReads = <Row extends UrlRow>(
 
   // Defined on the first any-host read, so a table never read that way compiles no pattern.
   let rootTables: RootTables | undefined
+  // The fixed path text of every stand-in template, one of which a URL holds where any reads it.
+  // Undefined where a template has none, so every URL is read.
+  let fixedPathTexts: Array<string> | undefined
 
   const getRootTables = (): RootTables => {
     if (!rootTables) {
       const rowStandIns = toRowStandIns()
+      const texts = rowStandIns.flat().map((standIn) => toFixedPathText(standIn.parsed))
+
+      fixedPathTexts = texts.every(isPresent) ? texts : undefined
       // The four tables take one stand-in template alike, so it is compiled once.
       const compiledByHostNames = new Map<string, Map<ParsedTemplate, RowTemplate>>()
 
@@ -559,10 +584,14 @@ export const createReads = <Row extends UrlRow>(
       return
     }
 
-    const { segments } = rootedUrl
+    const { segments, foldedPath } = rootedUrl
     const isSlashRun = context.lenient.slashRun === true
     const baseLengths = isSlashRun ? rootedUrl.runBaseLengths : rootedUrl.baseLengths
     const tables = getRootTables()
+
+    if (foldedPath !== undefined && fixedPathTexts?.every((text) => !foldedPath.includes(text))) {
+      return
+    }
     const readBehind = (isFixed: boolean, baseLength: number): RootedRead | undefined => {
       const table =
         baseLength > 1

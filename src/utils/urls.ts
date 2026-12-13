@@ -40,6 +40,8 @@ export type RootedUrl = {
   runBaseLengths: Array<number>
   // Each segment decoded, as a base holds it.
   bases: Array<string>
+  // The path in lowercase, or undefined where it holds a percent escape, which a read may decode.
+  foldedPath: string | undefined
   standInUrls: Array<ReadTableUrl | undefined>
   // The origin behind each base, made on first use.
   origins: Array<ReadOrigin | undefined>
@@ -191,6 +193,7 @@ export const readRootedUrl = (url: string): RootedUrl | undefined => {
     baseLengths,
     runBaseLengths,
     bases: segments.map(decodePercent),
+    foldedPath: parsedUrl.pathname.includes('%') ? undefined : parsedUrl.pathname.toLowerCase(),
     standInUrls: [],
     origins: [],
   }

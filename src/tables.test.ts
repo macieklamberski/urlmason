@@ -15183,6 +15183,81 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with fixed text in the path of every row on any host', () => {
+    const stylesheets = defineTable(
+      [
+        { key: 'stylesheet', main: '{scheme}://{host}{/base*}/css/write.css' },
+        { key: 'asset', main: '{scheme}://{host}/sites/g/files/{bucket}{/tail*}' },
+      ],
+      { lenient: { textCase: true, slashRun: true } },
+    )
+
+    it('should read fixed text written in another case', () => {
+      const value = 'https://example.org/blog/CSS/Write.CSS'
+
+      const match = stylesheets.readUrl(value, anyHostOptions)
+
+      expect(match?.key).toBe('stylesheet')
+    })
+
+    it('should read fixed text behind a run of slashes', () => {
+      const value = 'https://example.org/sites//g/files/abc/logo.png'
+
+      const match = stylesheets.readUrl(value, anyHostOptions)
+
+      expect(match?.key).toBe('asset')
+    })
+
+    it('should read fixed text written with a percent escape', () => {
+      const value = 'https://example.org/css/write%2Ecss'
+      const match = stylesheets.readUrl(value, anyHostOptions)
+
+      expect(match?.key).toBe('stylesheet')
+    })
+
+    it('should return undefined for a URL that holds none of the fixed text', () => {
+      const value = 'https://example.org/blog/feed'
+
+      expect(stylesheets.readUrl(value, anyHostOptions)).toBeUndefined()
+    })
+
+    it('should read a URL with no fixed text by a row of values alone', () => {
+      const table = defineTable([
+        { key: 'stylesheet', main: '{scheme}://{host}/css/write.css' },
+        { key: 'page', main: '{scheme}://{host}/{slug}' },
+      ])
+      const value = 'https://example.org/about'
+
+      const match = table.readUrl(value, anyHostOptions)
+
+      expect(match?.key).toBe('page')
+    })
+
+    it('should read a URL whose fixed text only an alias writes', () => {
+      const table = defineTable([
+        {
+          key: 'stylesheet',
+          main: '{scheme}://{host}/css/write.css',
+          aliases: ['{scheme}://{host}/static/main.css'],
+        },
+      ])
+      const value = 'https://example.org/static/main.css'
+
+      const match = table.readUrl(value, anyHostOptions)
+
+      expect(match?.key).toBe('stylesheet')
+    })
+
+    it('should read fixed text under a base given', () => {
+      const value = 'https://example.org/blog/css/write.css'
+      const options: UrlReadOptions = { base: '/blog' }
+
+      const match = stylesheets.readUrl(value, options)
+
+      expect(match?.key).toBe('stylesheet')
+    })
+  })
+
   describe('with a main URL on any host', () => {
     const profiles = defineTable([
       {

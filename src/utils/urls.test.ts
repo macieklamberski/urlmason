@@ -306,11 +306,28 @@ describe('readRootedUrl', () => {
       baseLengths: [1, 2, 3, 4],
       runBaseLengths: [1, 2, 3, 4],
       bases: ['', 'forum', 'blog', 'feed'],
+      foldedPath: '/forum/blog/feed',
       standInUrls: [],
       origins: [],
     }
 
     expect(readRootedUrl(value)).toEqual(expected)
+  })
+
+  it('should fold the path to lowercase', () => {
+    const value = 'https://example.com/Forum/Feed'
+
+    const rootedUrl = readRootedUrl(value)
+
+    expect(rootedUrl?.foldedPath).toBe('/forum/feed')
+  })
+
+  it('should fold no path that holds a percent escape', () => {
+    const value = 'https://example.com/caf%C3%A9/feed'
+
+    const rootedUrl = readRootedUrl(value)
+
+    expect(rootedUrl?.foldedPath).toBeUndefined()
   })
 
   it('should decode each base', () => {
