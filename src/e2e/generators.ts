@@ -1,5 +1,5 @@
 import fc from 'fast-check'
-import { decodePercent, isPresent, isString } from 'trousse'
+import { decodePercent, isPresent, isString, setKey } from 'trousse'
 import { defineTable } from '../tables.js'
 import type {
   UrlBuildOptions,
@@ -248,7 +248,7 @@ export const toOptions = (
       continue
     }
 
-    lenient[mark as Exclude<keyof UrlLenient, 'valueCase'>] = true
+    setKey(lenient, mark as Exclude<keyof UrlLenient, 'valueCase'>, true)
   }
 
   const valueCase = valueCaseNames.filter((name) => names.includes(name))
@@ -343,7 +343,7 @@ export const valuesFor = (spec: RowSpec): fc.Arbitrary<UrlValues> => {
 
   for (const part of spec.path) {
     if (part.kind === 'value') {
-      values[valueNames[valueIndex] ?? 'a'] = plainValue
+      setKey(values, valueNames[valueIndex] ?? 'a', plainValue)
       valueIndex += 1
     }
 
@@ -411,7 +411,7 @@ export const toReadValues = (buildCase: BuildCase): UrlValues => {
       continue
     }
 
-    values[name] = lowercased.includes(name) && isString(value) ? value.toLowerCase() : value
+    setKey(values, name, lowercased.includes(name) && isString(value) ? value.toLowerCase() : value)
   }
 
   return values
@@ -572,7 +572,7 @@ export const normalizeValues = (values: UrlValues, encoding: UrlEncoding): UrlVa
   const normalized: UrlValues = { ...values }
 
   for (const name of names) {
-    normalized[name] = decodeValue(values[name])
+    setKey(normalized, name, decodeValue(values[name]))
   }
 
   return normalized
