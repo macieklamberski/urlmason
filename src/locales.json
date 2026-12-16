@@ -28,7 +28,10 @@
     "nonAsciiValueLabel": "The template {{template}} writes a host label with a value and text outside ASCII, which no URL reads",
     "dotSegment": "The template {{template}} writes the segment {{segment}}, which a URL parser resolves away",
     "adjacentLists": "The template {{template}} writes {{first}} and {{second}} with no fixed text between them, so the two are split by a guess",
-    "prototypeName": "The template {{template}} writes {{name}}, a name every object already holds"
+    "prototypeName": "The template {{template}} writes {{name}}, a name every object already holds",
+    "invalidDefaults": "The defaults are not a map of values by name",
+    "untypedDefault": "The default of {{name}} is not a value a URL writes",
+    "defaultScheme": "The default of {{name}} fills a scheme with a value other than http or https"
   },
   "nameShapes": {
     "value": "one value",

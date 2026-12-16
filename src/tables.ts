@@ -15,6 +15,7 @@ import {
   type CheckNames,
   validateCaseMark,
   validateCheckNames,
+  validateDefaults,
   validateEntityNames,
   validateHostEntries,
   validateListNames,
@@ -1039,15 +1040,29 @@ const compileRowTemplate = ({
 
   // A template whose placeholders the values do not all fill builds no URL. One it builds reads
   // back the values it was built from, and the checks see them as the URL writes them.
-  const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site, rawValues) => {
+  const getUrl: RowTemplate['getUrl'] = (
+    givenParams,
+    encoding,
+    site,
+    rawValues,
+    defaults,
+    isDefaultPick,
+  ) => {
     const givenValues = givenParams ?? {}
-    // An undefined value the caller passes leaves the one of the page in place.
+    // An undefined value the caller passes leaves the one of the page or the default in place.
     const callerParams = trimObject(givenValues) ?? {}
     const siteParams = site ? omit(toJobValues(jobs, site), Object.keys(callerParams)) : {}
-    const params = site ? { ...siteParams, ...callerParams } : givenValues
+    const ownParams: UrlValues = { ...siteParams, ...callerParams }
+    const filledParams: UrlValues = { ...defaults, ...ownParams }
+    const params = site || defaults ? filledParams : givenValues
 
     if (!checkNames.every((name) => isTypedValue(params[name]))) {
       return { refusal: 'table' }
+    }
+
+    // The values alone pick the template, and the defaults fill what they leave out of it.
+    if (defaults && !isDefaultPick && !getBuiltCompiled().getValues(ownParams)) {
+      return {}
     }
 
     const values = getBuiltCompiled().getValues(params)
@@ -1693,6 +1708,7 @@ export const defineTable = <const Row extends UrlRow>(
       subdomain: options.hosts.subdomain && [...options.hosts.subdomain],
     },
     checks: options.checks && { ...options.checks },
+    defaults: options.defaults && { ...options.defaults },
     lenient: options.lenient && {
       ...options.lenient,
       valueCase: Array.isArray(options.lenient.valueCase)
@@ -1705,6 +1721,7 @@ export const defineTable = <const Row extends UrlRow>(
   const parsedRows = rows.map(parseRow)
 
   validateTableRows(rows, tableOptions, parsedRows)
+  validateDefaults(options.defaults, parsedRows.flat())
 
   // The templates are compiled on the first read or build, as most of a catalog's tables are never
   // used.

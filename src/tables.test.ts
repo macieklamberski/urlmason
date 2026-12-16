@@ -10871,6 +10871,220 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with defaults', () => {
+    const blogs = defineTable(
+      [
+        { key: 'posts', main: '{scheme}://{user}.example.com/rss' },
+        { key: 'posts', main: 'https://example.com/{user}/rss' },
+        { key: 'comments', main: '{scheme}://{user}.example.com/comments' },
+        { key: 'home', main: 'https://example.com/profile?id={user}' },
+      ],
+      {
+        hosts: { exact: ['example.com'], tenant: ['example.com'] },
+        checks: { user: hostLabelRegex },
+        defaults: { scheme: 'https' },
+      },
+    )
+
+    const localized = defineTable([{ key: 'feed', main: '{scheme}://example.com/feed{?lang}' }], {
+      hosts: { exact: ['example.com'] },
+      defaults: {
+        scheme: 'https',
+        lang: 'en',
+      },
+    })
+
+    it('should fill a scheme no value gives', () => {
+      const value = { user: 'alice' }
+      const expected = 'https://alice.example.com/comments'
+
+      expect(blogs.buildUrl('comments', value)).toBe(expected)
+    })
+
+    it('should fill the scheme of a build from the values of a page that writes its own', () => {
+      const value = blogs.readUrl('http://example.com/profile?id=alice')?.values
+      const expected = 'https://alice.example.com/comments'
+
+      expect(blogs.buildUrl('comments', value)).toBe(expected)
+    })
+
+    it('should keep a scheme the caller passes', () => {
+      const value = {
+        user: 'alice',
+        scheme: 'http',
+      }
+      const expected = 'http://alice.example.com/comments'
+
+      expect(blogs.buildUrl('comments', value)).toBe(expected)
+    })
+
+    it('should fill a scheme the caller passes as undefined', () => {
+      const value = {
+        user: 'alice',
+        scheme: undefined,
+      }
+      const expected = 'https://alice.example.com/comments'
+
+      expect(blogs.buildUrl('comments', value)).toBe(expected)
+    })
+
+    it('should keep the scheme of the page of a site', () => {
+      const value = { user: 'alice' }
+      const expected = 'http://alice.example.com/comments'
+      const site = blogs.forSite('http://alice.example.com/')
+
+      expect(site?.buildUrl('comments', value)).toBe(expected)
+    })
+
+    it('should keep the row the values alone build', () => {
+      const value = { user: 'alice' }
+      const expected = 'https://example.com/alice/rss'
+
+      expect(blogs.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should list only the spellings the values alone build', () => {
+      const value = { user: 'alice' }
+      const expected = ['https://example.com/alice/rss']
+
+      expect(blogs.buildUrls('posts', value)).toEqual(expected)
+    })
+
+    it('should list the spellings of a row the default fills', () => {
+      const value = { user: 'alice' }
+      const expected = ['https://alice.example.com/comments']
+
+      expect(blogs.buildUrls('comments', value)).toEqual(expected)
+    })
+
+    it('should build nothing for a value a check refuses', () => {
+      const value = { user: 'al_ice' }
+
+      expect(blogs.buildUrl('comments', value)).toBeUndefined()
+    })
+
+    it('should fill a row behind one whose own check refuses the value', () => {
+      const checkedRows = defineTable(
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/u/{user}/rss',
+            checks: { user: digitsRegex },
+          },
+          { key: 'posts', main: '{scheme}://{user}.example.com/rss' },
+        ],
+        {
+          hosts: { exact: ['example.com'], tenant: ['example.com'] },
+          defaults: { scheme: 'https' },
+        },
+      )
+      const value = { user: 'alice' }
+      const expected = 'https://alice.example.com/rss'
+
+      expect(checkedRows.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should keep the defaults given when the table was defined', () => {
+      const defaults = { scheme: 'https' }
+      const copied = defineTable([{ key: 'posts', main: '{scheme}://{user}.example.com/rss' }], {
+        hosts: { tenant: ['example.com'] },
+        defaults,
+      })
+      const value = { user: 'alice' }
+      const expected = 'https://alice.example.com/rss'
+
+      defaults.scheme = 'http'
+
+      expect(copied.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should throw for a scheme default other than http or https', () => {
+      const value = () => {
+        return defineTable([{ key: 'posts', main: '{scheme}://example.com/rss' }], {
+          defaults: { scheme: 'ftp' },
+        })
+      }
+      const expected = 'The default of scheme fills a scheme with a value other than http or https'
+
+      expect(value).toThrow(expected)
+    })
+
+    it('should throw for a default no URL writes', () => {
+      const value = () => {
+        return defineTable([{ key: 'posts', main: '{scheme}://example.com/rss' }], {
+          // @ts-expect-error: This is for testing purposes.
+          defaults: { user: { name: { first: 'alice' } } },
+        })
+      }
+      const expected = 'The default of user is not a value a URL writes'
+
+      expect(value).toThrow(expected)
+    })
+
+    it('should throw for defaults that are no map', () => {
+      const value = () => {
+        return defineTable([{ key: 'posts', main: '{scheme}://example.com/rss' }], {
+          // @ts-expect-error: This is for testing purposes.
+          defaults: 'https',
+        })
+      }
+      const expected = 'The defaults are not a map of values by name'
+
+      expect(value).toThrow(expected)
+    })
+
+    it('should take a default no template writes', () => {
+      const value = { user: 'alice' }
+      const expected = 'https://example.com/alice/rss'
+      const fixed = defineTable([{ key: 'posts', main: 'https://example.com/{user}/rss' }], {
+        defaults: { scheme: 'https' },
+      })
+
+      expect(fixed.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should fill a value the picked row can leave out', () => {
+      const value = { scheme: 'https' }
+      const expected = 'https://example.com/feed?lang=en'
+
+      expect(localized.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should fill every default where no value is given', () => {
+      const value = {}
+      const expected = 'https://example.com/feed?lang=en'
+
+      expect(localized.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should keep a value the caller passes for one the row can leave out', () => {
+      const value = { lang: 'de' }
+      const expected = 'https://example.com/feed?lang=de'
+
+      expect(localized.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should build nothing where another value is missing', () => {
+      const value = {}
+
+      expect(blogs.buildUrl('comments', value)).toBeUndefined()
+    })
+
+    it('should read no default into the values of a URL', () => {
+      const value = 'https://example.com/profile?id=alice'
+      const expected = { user: 'alice' }
+      const read = blogs.readUrl(value)
+
+      expect(read?.values).toEqual(expected)
+    })
+
+    it('should keep the scheme of a URL in its main URL', () => {
+      const value = 'http://alice.example.com/comments'
+
+      expect(blogs.getMainUrl(value)).toBe(value)
+    })
+  })
+
   describe('with a main URL spelled as a build writes it', () => {
     const semicolonFeeds = defineTable(
       [{ key: 'feed', main: 'https://example.com/feed?a={a}&b={b}' }],

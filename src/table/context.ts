@@ -139,6 +139,9 @@ export type RowTemplate = Pick<
       encoding?: UrlEncoding,
       site?: SiteOrigin,
       rawValues?: UrlRawValues,
+      defaults?: UrlValues,
+      // Whether the defaults may fill a placeholder the template needs, or only one it can leave out.
+      isDefaultPick?: boolean,
     ) => BuiltUrl
     // The template's URL for the values, neither checked nor read back.
     fillUrl: (params: UrlValues) => string | undefined

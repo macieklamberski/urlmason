@@ -19,6 +19,18 @@ const sampleValues = ['1', 'a', 'en']
 const sampleReservedValues = ['https://example.com/a/b', 'a/b']
 const sampleLists = [['a', 'b'], ['1']]
 
+// The URLs a build wrote, and whether a table check refused its values.
+type RowUrls = {
+  urls: Array<string>
+  isRefused: boolean
+}
+
+type RowBuild = { candidate: RowTemplate; build: BuiltUrl }
+
+const isRowRefused = (builds: Array<RowBuild>): boolean => {
+  return builds.some(({ build }) => build.refusal === 'row')
+}
+
 // The URLs a table builds, and the rows a check refusal hides in it.
 export type TableBuilds<Row extends UrlRow> = {
   buildUrl: (
@@ -130,7 +142,27 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     site: SiteOrigin | undefined,
     isFirstUrlOnly: boolean,
   ): Array<string> => {
-    const rowBuilds: Array<Array<{ candidate: RowTemplate; build: BuiltUrl }>> = []
+    const built = buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly, false)
+
+    if (built.urls.length > 0 || built.isRefused || !context.options.defaults) {
+      return built.urls
+    }
+
+    return buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly, true).urls
+  }
+
+  // The values alone pick the row, so a default never moves a build to another one, and the
+  // defaults fill what the values leave out of it. Where no row builds, the defaults pick one too.
+  // A build a table check refused stays refused.
+  const buildRowUrls = (
+    key: string,
+    params: UrlValues | undefined,
+    buildOptions: UrlBuildOptions<Row> | undefined,
+    site: SiteOrigin | undefined,
+    isFirstUrlOnly: boolean,
+    isDefaultPick: boolean,
+  ): RowUrls => {
+    const rowBuilds: Array<Array<RowBuild>> = []
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
       const builds = templates.map((candidate) => {
@@ -139,6 +171,8 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
           buildOptions?.encoding,
           site,
           buildOptions?.rawValues,
+          context.options.defaults,
+          isDefaultPick,
         )
 
         return { candidate, build }
@@ -146,14 +180,14 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
 
       // A value one template refuses builds nothing, so the later rows need not be built.
       if (builds.some(({ build }) => build.refusal === 'table')) {
-        return []
+        return { urls: [], isRefused: true }
       }
 
       rowBuilds.push(builds)
     }
 
     for (const builds of rowBuilds) {
-      if (builds.some(({ build }) => build.refusal === 'row')) {
+      if (isRowRefused(builds)) {
         continue
       }
 
@@ -171,16 +205,16 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
         urls.push(build.url)
 
         if (isFirstUrlOnly) {
-          return urls
+          return { urls, isRefused: false }
         }
       }
 
       if (urls.length > 0) {
-        return urls
+        return { urls, isRefused: false }
       }
     }
 
-    return []
+    return { urls: [], isRefused: false }
   }
 
   // A key with several shapes builds the first one whose placeholders the values fill.
