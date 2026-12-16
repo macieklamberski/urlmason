@@ -1206,6 +1206,12 @@ const compileRowTemplate = ({
     toRawValues,
     hasOtherName,
     spellUrlPair: compiled.spellUrlPair,
+    originValueNames: [
+      jobs.schemeName,
+      jobs.hostName,
+      originNames?.schemeName,
+      originNames?.hostName,
+    ].filter(isPresent),
     getHttpsOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,

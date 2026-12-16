@@ -2948,6 +2948,84 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write the scheme of the URL on an any-host read its alias gives none', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'item',
+            main: '{scheme}://{host}/new/{id}',
+            aliases: ['https://{host}/old/{id}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+      const value = 'https://example.org/old/1'
+      const expected = 'https://example.org/new/1'
+
+      expect(table.getMainUrl(value, { isAnyHost: true })).toBe(expected)
+    })
+
+    it('should write the host of the URL on a main URL its fixed-host alias gives none', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'item',
+            main: 'https://{host}/new/{id}',
+            aliases: ['https://example.com/old/{id}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+      const value = 'https://example.com/old/1'
+      const expected = 'https://example.com/new/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write no main URL on a host of a fixed-host alias the table does not list', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'item',
+            main: 'https://{host}/new/{id}',
+            aliases: ['https://old.example.com/old/{id}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+      const value = 'https://old.example.com/old/1'
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should write a scheme the main URL repeats in its query from a URL that carries it', () => {
+      const table = defineTable([
+        {
+          key: 'item',
+          main: '{scheme}://example.com/new/{id}?s={scheme}',
+          aliases: ['https://example.com/old/{id}'],
+        },
+      ])
+      const value = 'https://example.com/old/1?s=https'
+      const expected = 'https://example.com/new/1?s=https'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write the scheme an alias takes under another name than the main URL', () => {
+      const table = defineTable([
+        {
+          key: 'item',
+          main: '{scheme}://example.com/new/{id}',
+          aliases: ['{protocol}://example.com/old/{id}'],
+        },
+      ])
+      const value = 'http://example.com/old/1'
+      const expected = 'http://example.com/new/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write a value whose name holds a hyphen from a URL in a query value', () => {
       const value = 'https://example.com/embed?url=https://example.com/file/abc?node-id=1:217'
       const expected = 'https://example.com/file/abc?node-id=1:217'

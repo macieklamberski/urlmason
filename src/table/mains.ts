@@ -11,7 +11,7 @@ import {
   writeBase,
   writeQuery,
 } from '../utils/queries.js'
-import { readQuery, readWrittenRest, type TableUrl } from '../utils/urls.js'
+import { readQuery, readWrittenRest, type TableUrl, toUrlJobValues } from '../utils/urls.js'
 import { isSameValue } from '../utils/values.js'
 import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } from './context.js'
 
@@ -52,21 +52,21 @@ export const createMains = <Row extends UrlRow>(
     return isSameValue(value, sourceValue, (left, right) => left === right)
   }
 
-  // A template that writes its scheme itself reads none, so a main URL that takes one as a value
-  // gets the scheme of the URL read.
-  const fillScheme = (template: RowTemplate, url: URL, rawRead: RawRead): RawRead => {
-    const { schemeName } = context.parsedRows[template.rowIndex][0].jobs
-
-    if (schemeName === undefined || rawRead.params[schemeName]) {
-      return rawRead
-    }
-
-    const scheme = url.protocol.slice(0, -1)
+  // A template that writes its scheme or host itself reads none, so a main URL that takes one as
+  // a value gets it from the URL read.
+  const fillOrigin = (template: RowTemplate, url: URL, rawRead: RawRead): RawRead => {
+    const { jobs } = context.parsedRows[template.rowIndex][0]
     const params = { ...rawRead.params }
     const values = { ...rawRead.values }
 
-    setKey(params, schemeName, { value: scheme, part: 'host' })
-    setKey(values, schemeName, scheme)
+    for (const [name, value] of Object.entries(toUrlJobValues(jobs, url))) {
+      if (params[name]) {
+        continue
+      }
+
+      setKey(params, name, { value, part: 'host' })
+      setKey(values, name, value)
+    }
 
     return {
       ...rawRead,
@@ -79,9 +79,10 @@ export const createMains = <Row extends UrlRow>(
   const writeMainUrl = (
     template: RowTemplate,
     tableUrl: TableUrl,
-    rawRead: RawRead,
+    givenRead: RawRead,
   ): string | undefined => {
     const { url } = tableUrl
+    const rawRead = fillOrigin(template, url, givenRead)
     const [main] = context.compiledRows[template.rowIndex]
     // The query and the fragment behind a reserved value are part of it, and stay as written but
     // where the pipe escape mark reads `%7C` as `|`.
@@ -146,7 +147,7 @@ export const createMains = <Row extends UrlRow>(
     const keptPairs = pairs
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
       .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
-    const rawUrl = main.getRawUrl(fillScheme(template, url, rawRead), keptPairs)
+    const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
       return
@@ -307,13 +308,13 @@ export const createMains = <Row extends UrlRow>(
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
     // `{board}_by_{user}`, so the main URL reads under other values.
     const { optionalNames, passedName } = readBack.template
-    const { schemeName } = context.parsedRows[readBack.template.rowIndex][0].jobs
+    const { originValueNames } = readBack.template
     const isReadAsWritten = Object.entries(readBack.params).every(([name, value]) => {
       const sourceValue = source.params[name]
 
-      // A scheme the source template writes itself is no value of its read, and the main URL took
-      // it from the URL.
-      if (sourceValue === undefined && name === schemeName) {
+      // A scheme or host the source template writes itself is no value of its read, and the main
+      // URL took it from the URL.
+      if (sourceValue === undefined && originValueNames.includes(name)) {
         return true
       }
 
