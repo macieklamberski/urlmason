@@ -39,12 +39,12 @@
     "build": "tsdown --entry.index src/exports/index.ts --format esm --dts --clean --unbundle --root src"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.4.5",
     "covertable": "3.4.0",
     "fast-check": "4.11.0",
-    "kvalita": "^1.49.0",
-    "trousse": "^4.5.0",
-    "tsdown": "0.23.8",
+    "kvalita": "^1.53.0",
+    "trousse": "^4.6.1",
+    "tsdown": "0.23.10",
     "uritemplate-test": "github:uri-templates/uritemplate-test#4171dac22aa6",
     "url-template": "github:bramstein/url-template#e5edf15bfc86"
   }
