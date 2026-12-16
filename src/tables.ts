@@ -1039,12 +1039,13 @@ const compileRowTemplate = ({
 
   // A template whose placeholders the values do not all fill builds no URL. One it builds reads
   // back the values it was built from, and the checks see them as the URL writes them.
-  const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site, rawValues) => {
+  const getUrl: RowTemplate['getUrl'] = (givenParams, encoding, site, rawValues, defaults) => {
     const givenValues = givenParams ?? {}
-    // An undefined value the caller passes leaves the one of the page in place.
+    // An undefined value the caller passes leaves the one of the page or the default in place.
     const callerParams = trimObject(givenValues) ?? {}
     const siteParams = site ? omit(toJobValues(jobs, site), Object.keys(callerParams)) : {}
-    const params = site ? { ...siteParams, ...callerParams } : givenValues
+    const filledParams: UrlValues = { ...defaults, ...siteParams, ...callerParams }
+    const params = site || defaults ? filledParams : givenValues
 
     if (!checkNames.every((name) => isTypedValue(params[name]))) {
       return { refusal: 'table' }

@@ -139,6 +139,7 @@ export type RowTemplate = Pick<
       encoding?: UrlEncoding,
       site?: SiteOrigin,
       rawValues?: UrlRawValues,
+      defaults?: UrlValues,
     ) => BuiltUrl
     // The template's URL for the values, neither checked nor read back.
     fillUrl: (params: UrlValues) => string | undefined
