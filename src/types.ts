@@ -87,8 +87,7 @@ export type UrlHosts = {
 export type UrlCheck = ((value: string) => boolean) | RegExp
 
 export type UrlRowCheck =
-  | ((value: string, values: Record<string, string | undefined>) => boolean)
-  | RegExp
+  ((value: string, values: Record<string, string | undefined>) => boolean) | RegExp
 
 export type UrlTableOptions = {
   hosts?: UrlHosts | undefined
