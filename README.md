@@ -477,7 +477,7 @@ const table = defineTable(rows, {
 })
 ```
 
-`defaults` holds a value per placeholder name, for a build whose values would otherwise build no URL. So `{scheme}://{user}.example.com/feed` with `{ user: 'alice' }` builds `https://alice.example.com/feed`. A value the caller passes wins, then one a page gives through [`forSite`](#tableforsiteurl), then the default. A default never moves a build to another row: values that build a URL without it build the same URL with it, and a build a table check refused stays refused. A scheme default other than `http` or `https` throws. A read returns no default, and a main URL keeps the scheme of its URL.
+`defaults` holds a value per placeholder name, for a build whose values would otherwise build no URL. So `{scheme}://{user}.example.com/feed` with `{ user: 'alice' }` builds `https://alice.example.com/feed`. A value the caller passes wins, then one a page gives through [`forSite`](#tableforsiteurl), then the default. The values alone pick the row, so a default never moves a build to another one, and the defaults then fill what the values leave out of it, as `{?lang}`. Where no row builds from the values alone, the defaults pick the row too. A build a table check refused stays refused. A scheme default other than `http` or `https` throws. A read returns no default, and a main URL keeps the scheme of its URL.
 
 <details>
 <summary><a id="query-parameters-and-fall-through"></a>Query parameters and fall-through</summary>
@@ -540,7 +540,7 @@ With `{ isAnyHost: true }`, a row whose host is one placeholder reads a URL on a
 
 ### `table.buildUrl(key, values, options?)`
 
-Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. A value that would move the URL to another path, scheme or host returns `undefined`. Where no row builds, the table's [`defaults`](#definetablerows-options) fill the values and the rows are tried again. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
+Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. A value that would move the URL to another path, scheme or host returns `undefined`. The table's [`defaults`](#definetablerows-options) fill what the values leave out of the row they pick, and pick the row where the values alone build none. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
 
 <details>
 <summary>Values a build refuses</summary>

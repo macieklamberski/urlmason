@@ -142,25 +142,25 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     site: SiteOrigin | undefined,
     isFirstUrlOnly: boolean,
   ): Array<string> => {
-    const built = buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly)
-    const defaults = context.options.defaults
+    const built = buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly, false)
 
-    if (built.urls.length > 0 || built.isRefused || !defaults) {
+    if (built.urls.length > 0 || built.isRefused || !context.options.defaults) {
       return built.urls
     }
 
-    return buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly, defaults).urls
+    return buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly, true).urls
   }
 
-  // The defaults fill a build only when the values alone build no URL, so they never move a build
-  // to another row. A build a table check refused stays refused.
+  // The values alone pick the row, so a default never moves a build to another one, and the
+  // defaults fill what the values leave out of it. Where no row builds, the defaults pick one too.
+  // A build a table check refused stays refused.
   const buildRowUrls = (
     key: string,
     params: UrlValues | undefined,
     buildOptions: UrlBuildOptions<Row> | undefined,
     site: SiteOrigin | undefined,
     isFirstUrlOnly: boolean,
-    defaults?: UrlValues,
+    isDefaultPick: boolean,
   ): RowUrls => {
     const rowBuilds: Array<Array<RowBuild>> = []
 
@@ -171,7 +171,8 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
           buildOptions?.encoding,
           site,
           buildOptions?.rawValues,
-          defaults,
+          context.options.defaults,
+          isDefaultPick,
         )
 
         return { candidate, build }

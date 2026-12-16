@@ -10886,6 +10886,14 @@ describe('defineTable', () => {
       },
     )
 
+    const localized = defineTable([{ key: 'feed', main: '{scheme}://example.com/feed{?lang}' }], {
+      hosts: { exact: ['example.com'] },
+      defaults: {
+        scheme: 'https',
+        lang: 'en',
+      },
+    })
+
     it('should fill a scheme no value gives', () => {
       const value = { user: 'alice' }
       const expected = 'https://alice.example.com/comments'
@@ -11033,6 +11041,27 @@ describe('defineTable', () => {
       })
 
       expect(fixed.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should fill a value the picked row can leave out', () => {
+      const value = { scheme: 'https' }
+      const expected = 'https://example.com/feed?lang=en'
+
+      expect(localized.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should fill every default where no value is given', () => {
+      const value = {}
+      const expected = 'https://example.com/feed?lang=en'
+
+      expect(localized.buildUrl('feed', value)).toBe(expected)
+    })
+
+    it('should keep a value the caller passes for one the row can leave out', () => {
+      const value = { lang: 'de' }
+      const expected = 'https://example.com/feed?lang=de'
+
+      expect(localized.buildUrl('feed', value)).toBe(expected)
     })
 
     it('should build nothing where another value is missing', () => {

@@ -98,9 +98,9 @@ export type UrlTableOptions = {
   // both ends with no `g` or `y` flag, as `{ id: /^\d+$/ }`. A URL whose value fails its check is
   // neither built nor read.
   checks?: Record<string, UrlCheck> | undefined
-  // A value per placeholder name for a build whose values would otherwise build no URL, as
-  // `{ scheme: 'https' }`. A value the caller passes or a page's URL gives wins, and a read never
-  // returns one.
+  // A value per placeholder name for a build that gets none, as `{ scheme: 'https' }`. A value the
+  // caller passes or a page's URL gives wins, the values alone pick the row where they build one,
+  // and a read never returns a default.
   defaults?: UrlValues | undefined
   // Whether a rewrite to the main URL keeps the query parameters a row's main URL does not name.
   // A row that writes `{?a,b}` keeps only those names, and one with a passed query every pair.
