@@ -10955,6 +10955,86 @@ describe('defineTable', () => {
       expect(blogs.buildUrl('comments', value)).toBeUndefined()
     })
 
+    it('should fill a row behind one whose own check refuses the value', () => {
+      const checkedRows = defineTable(
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/u/{user}/rss',
+            checks: { user: digitsRegex },
+          },
+          { key: 'posts', main: '{scheme}://{user}.example.com/rss' },
+        ],
+        {
+          hosts: { exact: ['example.com'], tenant: ['example.com'] },
+          defaults: { scheme: 'https' },
+        },
+      )
+      const value = { user: 'alice' }
+      const expected = 'https://alice.example.com/rss'
+
+      expect(checkedRows.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should keep the defaults given when the table was defined', () => {
+      const defaults = { scheme: 'https' }
+      const copied = defineTable([{ key: 'posts', main: '{scheme}://{user}.example.com/rss' }], {
+        hosts: { tenant: ['example.com'] },
+        defaults,
+      })
+      const value = { user: 'alice' }
+      const expected = 'https://alice.example.com/rss'
+
+      defaults.scheme = 'http'
+
+      expect(copied.buildUrl('posts', value)).toBe(expected)
+    })
+
+    it('should throw for a scheme default other than http or https', () => {
+      const value = () => {
+        return defineTable([{ key: 'posts', main: '{scheme}://example.com/rss' }], {
+          defaults: { scheme: 'ftp' },
+        })
+      }
+      const expected = 'The default of scheme fills a scheme with a value other than http or https'
+
+      expect(value).toThrow(expected)
+    })
+
+    it('should throw for a default no URL writes', () => {
+      const value = () => {
+        return defineTable([{ key: 'posts', main: '{scheme}://example.com/rss' }], {
+          // @ts-expect-error: This is for testing purposes.
+          defaults: { user: { name: { first: 'alice' } } },
+        })
+      }
+      const expected = 'The default of user is not a value a URL writes'
+
+      expect(value).toThrow(expected)
+    })
+
+    it('should throw for defaults that are no map', () => {
+      const value = () => {
+        return defineTable([{ key: 'posts', main: '{scheme}://example.com/rss' }], {
+          // @ts-expect-error: This is for testing purposes.
+          defaults: 'https',
+        })
+      }
+      const expected = 'The defaults are not a map of values by name'
+
+      expect(value).toThrow(expected)
+    })
+
+    it('should take a default no template writes', () => {
+      const value = { user: 'alice' }
+      const expected = 'https://example.com/alice/rss'
+      const fixed = defineTable([{ key: 'posts', main: 'https://example.com/{user}/rss' }], {
+        defaults: { scheme: 'https' },
+      })
+
+      expect(fixed.buildUrl('posts', value)).toBe(expected)
+    })
+
     it('should build nothing where another value is missing', () => {
       const value = {}
 

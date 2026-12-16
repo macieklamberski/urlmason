@@ -15,6 +15,7 @@ import {
   type CheckNames,
   validateCaseMark,
   validateCheckNames,
+  validateDefaults,
   validateEntityNames,
   validateHostEntries,
   validateListNames,
@@ -1694,6 +1695,7 @@ export const defineTable = <const Row extends UrlRow>(
       subdomain: options.hosts.subdomain && [...options.hosts.subdomain],
     },
     checks: options.checks && { ...options.checks },
+    defaults: options.defaults && { ...options.defaults },
     lenient: options.lenient && {
       ...options.lenient,
       valueCase: Array.isArray(options.lenient.valueCase)
@@ -1706,6 +1708,7 @@ export const defineTable = <const Row extends UrlRow>(
   const parsedRows = rows.map(parseRow)
 
   validateTableRows(rows, tableOptions, parsedRows)
+  validateDefaults(options.defaults, parsedRows.flat())
 
   // The templates are compiled on the first read or build, as most of a catalog's tables are never
   // used.

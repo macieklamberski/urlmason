@@ -1,7 +1,7 @@
-import { isString, setKey, t } from 'trousse'
+import { isAnyOf, isPlainObject, isString, setKey, t } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
 import { type ListSplit, type ParsedTemplate, toValueParts } from './templates.js'
-import type { UrlHosts, UrlLenient } from './types.js'
+import type { UrlHosts, UrlLenient, UrlValues } from './types.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
 import { dotSegmentRegex } from './utils/paths.js'
 import {
@@ -16,6 +16,9 @@ import {
 } from './utils/placeholders.js'
 import { isEntityText } from './utils/queries.js'
 import { endAnchorRegex, groupReferenceRegex } from './utils/regexes.js'
+import { isTypedValue } from './utils/values.js'
+
+const defaultSchemes = ['http', 'https']
 
 type ValidateTemplateMatch = (
   template: string,
@@ -227,6 +230,33 @@ export const validateHostEntries = (hosts: UrlHosts | undefined): void => {
 
     if (host !== undefined) {
       throw new Error(t(locales.errors.hostEntryEndDot, { list, host }))
+    }
+  }
+}
+
+// A default a build could never write throws when the table is defined. A name no template writes
+// passes, as one set of defaults may serve many tables.
+export const validateDefaults = (
+  defaults: UrlValues | undefined,
+  templates: Array<ParsedTemplate>,
+): void => {
+  if (defaults === undefined) {
+    return
+  }
+
+  if (!isPlainObject(defaults)) {
+    throw new Error(locales.errors.invalidDefaults)
+  }
+
+  const schemeNames = templates.map((parsed) => parsed.jobs.schemeName)
+
+  for (const [name, value] of Object.entries(defaults)) {
+    if (!isTypedValue(value)) {
+      throw new Error(t(locales.errors.untypedDefault, { name }))
+    }
+
+    if (schemeNames.includes(name) && !(isString(value) && isAnyOf(value, defaultSchemes))) {
+      throw new Error(t(locales.errors.defaultScheme, { name }))
     }
   }
 }

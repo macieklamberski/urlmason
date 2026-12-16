@@ -19,7 +19,7 @@ const sampleValues = ['1', 'a', 'en']
 const sampleReservedValues = ['https://example.com/a/b', 'a/b']
 const sampleLists = [['a', 'b'], ['1']]
 
-// The URLs a build wrote, and whether a check refused its values.
+// The URLs a build wrote, and whether a table check refused its values.
 type RowUrls = {
   urls: Array<string>
   isRefused: boolean
@@ -153,7 +153,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
   }
 
   // The defaults fill a build only when the values alone build no URL, so they never move a build
-  // to another row. A build a check refused stays refused.
+  // to another row. A build a table check refused stays refused.
   const buildRowUrls = (
     key: string,
     params: UrlValues | undefined,
@@ -213,7 +213,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
       }
     }
 
-    return { urls: [], isRefused: rowBuilds.some(isRowRefused) }
+    return { urls: [], isRefused: false }
   }
 
   // A key with several shapes builds the first one whose placeholders the values fill.

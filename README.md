@@ -477,7 +477,7 @@ const table = defineTable(rows, {
 })
 ```
 
-`defaults` holds a value per placeholder name, for a build whose values would otherwise build no URL. So `{scheme}://{user}.example.com/feed` with `{ user: 'alice' }` builds `https://alice.example.com/feed`. A value the caller passes wins, then one a page gives through [`forSite`](#tableforsiteurl), then the default. A default never moves a build to another row: values that build a URL without it build the same URL with it, and a build a check refused stays refused. A read returns no default, and a main URL keeps the scheme of its URL.
+`defaults` holds a value per placeholder name, for a build whose values would otherwise build no URL. So `{scheme}://{user}.example.com/feed` with `{ user: 'alice' }` builds `https://alice.example.com/feed`. A value the caller passes wins, then one a page gives through [`forSite`](#tableforsiteurl), then the default. A default never moves a build to another row: values that build a URL without it build the same URL with it, and a build a table check refused stays refused. A scheme default other than `http` or `https` throws. A read returns no default, and a main URL keeps the scheme of its URL.
 
 <details>
 <summary><a id="query-parameters-and-fall-through"></a>Query parameters and fall-through</summary>
