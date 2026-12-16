@@ -1,4 +1,4 @@
-import { isAnyOf, omit, parseUrl, startsWithAnyOf } from 'trousse'
+import { isAnyOf, omit, parseUrl, setKey, startsWithAnyOf } from 'trousse'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
@@ -50,6 +50,29 @@ export const createMains = <Row extends UrlRow>(
     }
 
     return isSameValue(value, sourceValue, (left, right) => left === right)
+  }
+
+  // A template that writes its scheme itself reads none, so a main URL that takes one as a value
+  // gets the scheme of the URL read.
+  const fillScheme = (template: RowTemplate, url: URL, rawRead: RawRead): RawRead => {
+    const { schemeName } = context.parsedRows[template.rowIndex][0].jobs
+
+    if (schemeName === undefined || rawRead.params[schemeName]) {
+      return rawRead
+    }
+
+    const scheme = url.protocol.slice(0, -1)
+    const params = { ...rawRead.params }
+    const values = { ...rawRead.values }
+
+    setKey(params, schemeName, { value: scheme, part: 'host' })
+    setKey(values, schemeName, scheme)
+
+    return {
+      ...rawRead,
+      params,
+      values,
+    }
   }
 
   // The URL a template read, written as its row's main URL, or undefined where it cannot be.
@@ -123,7 +146,7 @@ export const createMains = <Row extends UrlRow>(
     const keptPairs = pairs
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
       .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
-    const rawUrl = main.getRawUrl(rawRead, keptPairs)
+    const rawUrl = main.getRawUrl(fillScheme(template, url, rawRead), keptPairs)
 
     if (!rawUrl) {
       return
@@ -284,8 +307,15 @@ export const createMains = <Row extends UrlRow>(
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
     // `{board}_by_{user}`, so the main URL reads under other values.
     const { optionalNames, passedName } = readBack.template
+    const { schemeName } = context.parsedRows[readBack.template.rowIndex][0].jobs
     const isReadAsWritten = Object.entries(readBack.params).every(([name, value]) => {
       const sourceValue = source.params[name]
+
+      // A scheme the source template writes itself is no value of its read, and the main URL took
+      // it from the URL.
+      if (sourceValue === undefined && name === schemeName) {
+        return true
+      }
 
       // A pair the source does not name is copied into the main URL as written, as `page=3` from
       // an alias into `{?page}`, so it holds no fixed text of the main URL.

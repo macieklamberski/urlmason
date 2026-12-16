@@ -2889,6 +2889,65 @@ describe('defineTable', () => {
   })
 
   describe('getMainUrl', () => {
+    it('should write the scheme of the URL on a main URL its fixed-scheme alias gives none', () => {
+      const table = defineTable([
+        {
+          key: 'item',
+          main: '{scheme}://example.com/new/{id}',
+          aliases: ['https://example.com/old/{id}'],
+        },
+      ])
+      const value = 'https://example.com/old/1'
+      const expected = 'https://example.com/new/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write http on a main URL from an http URL its fixed-scheme alias reads', () => {
+      const table = defineTable([
+        {
+          key: 'item',
+          main: '{scheme}://example.com/new/{id}',
+          aliases: ['https://example.com/old/{id}'],
+        },
+      ])
+      const value = 'http://example.com/old/1'
+      const expected = 'http://example.com/new/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write the scheme of the URL strictly on a main URL its alias gives none', () => {
+      const table = defineTable([
+        {
+          key: 'item',
+          main: '{scheme}://example.com/new/{id}',
+          aliases: ['https://example.com/old/{id}'],
+        },
+      ])
+      const value = 'https://example.com/old/1'
+      const expected = 'https://example.com/new/1'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should write the scheme of the URL on a main URL of another host placeholder', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'item',
+            main: '{scheme}://{host}/new/{id}',
+            aliases: ['https://{host}/old/{id}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+      const value = 'https://example.com/old/1'
+      const expected = 'https://example.com/new/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write a value whose name holds a hyphen from a URL in a query value', () => {
       const value = 'https://example.com/embed?url=https://example.com/file/abc?node-id=1:217'
       const expected = 'https://example.com/file/abc?node-id=1:217'
