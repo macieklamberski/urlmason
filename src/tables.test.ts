@@ -2518,6 +2518,22 @@ describe('defineTable', () => {
       expect(table.buildUrls('post', value)).toHaveLength(0)
     })
 
+    it('should build no URL of the key for a value a later row refuses by a table check', () => {
+      const table = defineTable(
+        [
+          { key: 'feed', main: 'https://example.com/{user}/feed' },
+          { key: 'feed', main: 'https://example.com/{user}/{format}.xml' },
+        ],
+        { checks: { format: formatRegex } },
+      )
+      const value = {
+        user: 'alice',
+        format: 'json',
+      }
+
+      expect(table.buildUrls('feed', value)).toHaveLength(0)
+    })
+
     it('should list the URLs of the first row of the key that builds one', () => {
       const table = defineTable([
         { key: 'feed', main: 'https://example.com/{user}/feed' },
