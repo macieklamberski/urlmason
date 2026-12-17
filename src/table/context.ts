@@ -25,10 +25,17 @@ import type { QueryPair } from '../utils/queries.js'
 import type { SiteOrigin, TableUrl } from '../utils/urls.js'
 
 // One URL of a row: its main one or an alias.
-export type RowTemplate = Pick<
-  ParsedTemplate,
-  'names' | 'optionalNames' | 'takenNames' | 'restName' | 'passedName'
-> & {
+export type RowTemplate = {
+  // The placeholders but the open tail, a list as `name*`.
+  names: Array<string>
+  // The query names a URL may carry, as `{?max-results,q}` or, behind a query, `{&q}`.
+  optionalNames: Array<string>
+  // The query names a pair is taken under: the template's own and its optional ones.
+  takenNames: Array<string>
+  // The one that ends a template with no query, and takes the rest of a URL, its query included.
+  restName?: string
+  // The pairs no other part of the template names, as `query` of `{?query*}`.
+  passedName?: string
   rowIndex: number
   isAlias: boolean
   // The template as the row writes it.
