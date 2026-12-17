@@ -693,11 +693,6 @@ export const createReads = <Row extends UrlRow>(
     const [main] = context.parsedRows[match.row.rootRowIndex]
     const scheme = main.jobs.schemeName === undefined ? main.scheme.toLowerCase() : origin.scheme
 
-    // An `https` URL is never written down to `http`.
-    if (origin.scheme === 'https' && scheme === 'http') {
-      return
-    }
-
     const base = origin.writtenBase ? `/${origin.writtenBase.join('/')}` : ''
     const rest = standInMainUrl.slice(standInOrigin.length)
     const mainUrl = parseUrl(`${scheme}://${origin.host}${base}${rest}`)?.href
@@ -737,8 +732,10 @@ export const createReads = <Row extends UrlRow>(
     // A value the value case mark lowercased needed the mark, and one already in lowercase did not.
     const isLenientMatch =
       found.isMarkNeeded || found.lowercaseNames.length > 0 || valuesRead?.isRespelled === true
-    const isSchemeRewritten =
-      found.template.isHttpsWritten && found.tableUrl.url.protocol === 'http:'
+    const { fixedScheme } = found.template
+    const { port, protocol } = found.tableUrl.url
+    // A URL with a port keeps its origin in its main URL, the scheme included.
+    const isSchemeRewritten = fixedScheme !== undefined && !port && protocol !== `${fixedScheme}:`
     const rawValues = valuesRead && found.template.toRawValues(valuesRead, origin)
 
     return toMatch({

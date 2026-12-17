@@ -978,13 +978,13 @@ const compileRowTemplate = ({
     }
   }
 
-  const getHttpsOrigin = (rawParams: RawParams): string | undefined => {
-    if (!isAnyOf(scheme, 'https')) {
-      return
-    }
+  const getWrittenOrigin = (rawParams: RawParams): string => {
+    const { schemeName } = jobs
+    const writtenScheme = schemeName === undefined ? scheme : rawParams[schemeName].value
 
-    // It runs on the values this template read itself, so every host placeholder has one.
-    return `https://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
+    // It runs on the values this template read itself, so the scheme and every host placeholder
+    // have one.
+    return `${writtenScheme}://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
   }
 
   const hostNames = toPlaceholderNames(host)
@@ -1152,8 +1152,8 @@ const compileRowTemplate = ({
     toRawValues,
     hasOtherName,
     spellUrlPair: compiled.spellUrlPair,
-    getHttpsOrigin,
-    isHttpsWritten: isAnyOf(scheme, 'https'),
+    getWrittenOrigin,
+    fixedScheme: jobs.schemeName === undefined ? scheme : undefined,
     toRefusal,
     toRefusedNames,
     shape,
@@ -1494,6 +1494,11 @@ const createTable = <const Row extends UrlRow>({
 
     if (!readBack) {
       return
+    }
+
+    // Another row of the key reads the main URL first, so the main URL is the one that row writes.
+    if (readBack.template.rowIndex !== found.template.rowIndex) {
+      return writeOwnMainUrl(mainUrl, writeOptions, origin)
     }
 
     // A strict build writes `caf%E9` and `caf%25E9` alike as `caf%25E9`, both read as one value. A

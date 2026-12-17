@@ -1852,10 +1852,19 @@ describe('defineTable', () => {
       expect(players.readUrl(value)).toMatchObject(expected)
     })
 
-    it('should mark a URL under https on a row that writes http as exact', () => {
+    it('should mark a URL under https on a row that writes http as not exact', () => {
       const value = 'https://example.com/alice/rss.xml'
       const match = spellings.readUrl(value)
 
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should mark a URL with a port as exact under the scheme its row does not write', () => {
+      const table = defineTable([{ key: 'posts', main: 'http://example.com/{username}/feed' }])
+      const value = 'https://example.com:8443/alice/feed'
+      const match = table.readUrl(value)
+
+      expect(table.getMainUrl(value)).toBe(value)
       expect(match?.isExactMatch).toBe(true)
     })
 
@@ -3191,10 +3200,11 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should return an https URL whose main URL writes http as it is', () => {
+    it('should write an https URL under the http its main URL writes', () => {
       const value = 'https://legacy.example.com/feed.xml'
+      const expected = 'http://legacy.example.com/feed.xml'
 
-      expect(spellings.getMainUrl(value)).toBe(value)
+      expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
     it('should return undefined for a www host where www can be a tenant', () => {
@@ -3279,46 +3289,39 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for an https alias of a main URL that writes http', () => {
+    it('should write an https alias as the main URL that writes http', () => {
       const value = 'https://new.example.com/feed'
+      const expected = 'http://legacy.example.com/feed.xml'
 
-      expect(spellings.getMainUrl(value)).toBeUndefined()
+      expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep https in a strict main URL of a template that writes http', () => {
-      const value = 'https://legacy.example.com/feed.xml'
+    it('should write the main URL of a row of the same key that reads it first', () => {
+      const table = defineTable([
+        { key: 'podcast', main: 'http://example.com/us/podcast/{id}' },
+        {
+          key: 'podcast',
+          main: '{scheme}://example.com/{locale}/podcast/{id}',
+          aliases: ['{scheme}://old.example.com/{locale}/{id}'],
+        },
+      ])
+      const value = 'https://old.example.com/us/1'
+      const expected = 'http://example.com/us/podcast/1'
 
-      expect(spellings.getMainUrl(value, strict)).toBe(value)
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write http in a strict main URL of a template that writes http', () => {
+      const value = 'https://legacy.example.com/feed.xml'
+      const expected = 'http://legacy.example.com/feed.xml'
+
+      expect(spellings.getMainUrl(value, strict)).toBe(expected)
     })
 
     it('should keep the port in a strict main URL', () => {
       const value = 'http://feeds.example.com:8080/alice/rss20.xml'
 
       expect(spellings.getMainUrl(value, strict)).toBe(value)
-    })
-
-    const spellingValues = {
-      username: 'alice',
-      blog: 'alice',
-      blogId: '1234',
-      tag: 'news',
-      topic: 'art',
-      issue: '42',
-    }
-    const httpsSources: Array<string> = spellings.rows.flatMap((row) => {
-      const urls = spellings.buildUrls(row.key, spellingValues) ?? []
-
-      return urls.map((url) => url.replace('http:', 'https:'))
-    })
-
-    it.each(httpsSources)('should never write %s down to http', (value) => {
-      const mainUrls = [
-        spellings.getMainUrl(value) ?? '',
-        spellings.getMainUrl(value, strict) ?? '',
-      ]
-      const expected: Array<string> = []
-
-      expect(mainUrls.filter((mainUrl) => mainUrl.startsWith('http:'))).toEqual(expected)
     })
 
     it('should return a main URL that writes http, under http, as it is', () => {
@@ -11661,6 +11664,19 @@ describe('defineTable', () => {
       const httpsRow = defineTable([{ key: 'user', main: 'https://example.com/{user}/feed' }], {
         lenient: { hostWww: true },
       })
+      const schemeRow = defineTable([{ key: 'user', main: '{scheme}://example.com/{user}/feed' }], {
+        lenient: { hostWww: true },
+      })
+      const wwwSchemeRow = defineTable(
+        [{ key: 'user', main: '{scheme}://www.example.com/{user}/feed' }],
+        { lenient: { hostWww: true } },
+      )
+      const wwwHttpRow = defineTable(
+        [{ key: 'user', main: 'http://www.example.com/{user}/feed' }],
+        {
+          lenient: { hostWww: true },
+        },
+      )
 
       it('should write the host of an http row read on http with www', () => {
         const value = 'http://www.example.com/bob/feed'
@@ -11669,9 +11685,9 @@ describe('defineTable', () => {
         expect(httpRow.getMainUrl(value)).toBe(expected)
       })
 
-      it('should write the host of an http row read on https with www', () => {
+      it('should write the host and scheme of an http row read on https with www', () => {
         const value = 'https://www.example.com/bob/feed'
-        const expected = 'https://example.com/bob/feed'
+        const expected = 'http://example.com/bob/feed'
 
         expect(httpRow.getMainUrl(value)).toBe(expected)
       })
@@ -11688,6 +11704,55 @@ describe('defineTable', () => {
         const expected = 'https://example.com/bob/feed'
 
         expect(httpsRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the host of a scheme row read on http with www', () => {
+        const value = 'http://www.example.com/bob/feed'
+        const expected = 'http://example.com/bob/feed'
+
+        expect(schemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the host of a scheme row read on https with www', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected = 'https://example.com/bob/feed'
+
+        expect(schemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www of a scheme row read on http without it', () => {
+        const value = 'http://example.com/bob/feed'
+        const expected = 'http://www.example.com/bob/feed'
+
+        expect(wwwSchemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www of a scheme row read on https without it', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected = 'https://www.example.com/bob/feed'
+
+        expect(wwwSchemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should keep the query as written beside the www of a scheme row', () => {
+        const value = 'https://example.com/bob/feed?b=2&a=1'
+        const expected = 'https://www.example.com/bob/feed?b=2&a=1'
+
+        expect(wwwSchemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www of an http row read on http without it', () => {
+        const value = 'http://example.com/bob/feed'
+        const expected = 'http://www.example.com/bob/feed'
+
+        expect(wwwHttpRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www and scheme of an http row read on https without it', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected = 'http://www.example.com/bob/feed'
+
+        expect(wwwHttpRow.getMainUrl(value)).toBe(expected)
       })
     })
 
@@ -12264,9 +12329,9 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should keep https in the main URL of escaped fixed text of a template that writes http', () => {
+    it('should write http in the main URL of escaped fixed text of a template that writes http', () => {
       const value = 'https://example.com/t%68eme/1/rss'
-      const expected = 'https://example.com/theme/1/rss'
+      const expected = 'http://example.com/theme/1/rss'
 
       expect(insecureEscapedFixed.getMainUrl(value)).toBe(expected)
     })
@@ -15474,13 +15539,14 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value, { base: '/blog' })).toBeUndefined()
     })
 
-    it('should return undefined for an https URL the main URL writes on http', () => {
+    it('should write http for an https URL the main URL writes on http', () => {
       const table = defineTable([
         { key: 'feed', main: 'http://{host}/feed/{id}', aliases: ['https://{host}/f/{id}'] },
       ])
       const value = 'https://example.org/f/1'
+      const expected = 'http://example.org/feed/1'
 
-      expect(table.getMainUrl(value, anyHostOptions)).toBeUndefined()
+      expect(table.getMainUrl(value, anyHostOptions)).toBe(expected)
     })
 
     it('should return undefined for a URL with credentials', () => {

@@ -1,4 +1,4 @@
-import { isAnyOf, omit, parseUrl, startsWithAnyOf } from 'trousse'
+import { isAnyOf, omit, parseUrl } from 'trousse'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
@@ -16,7 +16,6 @@ import { isSameValue } from '../utils/values.js'
 import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } from './context.js'
 
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
-const httpSchemeRegex = /^http:/
 
 // The main URL a table writes for a URL it reads, and the reads that check it.
 export type TableMains = {
@@ -96,7 +95,7 @@ export const createMains = <Row extends UrlRow>(
         pairs.every((pair) => main.spellUrlPair(pair).text === pair.text))
 
     if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
-      const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
+      const origin = url.port ? undefined : main.getWrittenOrigin(rawRead.params)
 
       if (hasReserved) {
         return `${origin ?? url.origin}${rawRead.pathname}${reservedRest}`
@@ -129,18 +128,10 @@ export const createMains = <Row extends UrlRow>(
       return
     }
 
-    // An `https` URL read by its row's main template stays `https`, as it does on an exact read.
-    const isSchemeKept = !template.isAlias && url.protocol === 'https:'
-    const base = isSchemeKept ? rawUrl.base.replace(httpSchemeRegex, 'https:') : rawUrl.base
-    const mainUrl = `${base}${writeQuery(rawUrl.pairs)}`
+    const mainUrl = `${rawUrl.base}${writeQuery(rawUrl.pairs)}`
 
     // A port the main URL cannot keep, as one on a host it writes itself, leaves the URL as it is.
     if (url.port && parseUrl(mainUrl)?.port !== url.port) {
-      return
-    }
-
-    // An `https` URL is never written down to `http`.
-    if (url.protocol === 'https:' && startsWithAnyOf(mainUrl, 'http:')) {
       return
     }
 
@@ -202,8 +193,7 @@ export const createMains = <Row extends UrlRow>(
       return
     }
 
-    // The origin is the one the main URL writes, so an `https` URL on an `http` template keeps
-    // `https`, and a port stays.
+    // The origin is the one the main URL writes, so a port stays.
     const builtUrl = templateUrl.replace(originRegex, parsedMainUrl.origin)
 
     // A reserved value holds the query, which stays as the value writes it.
@@ -235,9 +225,9 @@ export const createMains = <Row extends UrlRow>(
   }
 
   // Whether another row of the source's key reads the main URL by its own main template, as
-  // `/us/podcast/{id}` beside `/{locale}/podcast/{id}`, and writes it as its own main URL. Its
-  // values are named by its own template, so they are not checked against the source's.
-  const isKeyMain = (readBack: FoundTemplate, source: FoundTemplate, mainUrl: string): boolean => {
+  // `/us/podcast/{id}` beside `/{locale}/podcast/{id}`, and writes a main URL for it. Its values
+  // are named by its own template, so they are not checked against the source's.
+  const isKeyMain = (readBack: FoundTemplate, source: FoundTemplate): boolean => {
     const { rowIndex, isAlias } = readBack.template
 
     if (isAlias || context.rows[rowIndex].key !== context.rows[source.template.rowIndex].key) {
@@ -248,7 +238,7 @@ export const createMains = <Row extends UrlRow>(
 
     return (
       rawRead !== undefined &&
-      writeMainUrl(readBack.template, readBack.tableUrl, rawRead) === mainUrl
+      writeMainUrl(readBack.template, readBack.tableUrl, rawRead) !== undefined
     )
   }
 
@@ -274,7 +264,7 @@ export const createMains = <Row extends UrlRow>(
       (!readBack.template.isAlias && readBack.template.text === sourceMain.text)
 
     if (!isSourceMain) {
-      if (!isKeyMain(readBack, source, mainUrl)) {
+      if (!isKeyMain(readBack, source)) {
         return
       }
 
