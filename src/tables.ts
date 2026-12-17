@@ -982,13 +982,18 @@ const compileRowTemplate = ({
     }
   }
 
-  const getHttpsOrigin = (rawParams: RawParams): string | undefined => {
-    if (!isAnyOf(scheme, 'https')) {
+  const getWrittenOrigin = (rawParams: RawParams): string | undefined => {
+    const { schemeName } = jobs
+
+    // A template on `http` writes no origin, so an `https` URL it reads stays `https`.
+    if (schemeName === undefined && !isAnyOf(scheme, 'https')) {
       return
     }
 
+    const writtenScheme = schemeName === undefined ? 'https' : rawParams[schemeName].value
+
     // It runs on the values this template read itself, so every host placeholder has one.
-    return `https://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
+    return `${writtenScheme}://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
   }
 
   const hostNames = toPlaceholderNames(host)
@@ -1206,7 +1211,7 @@ const compileRowTemplate = ({
     toRawValues,
     hasOtherName,
     spellUrlPair: compiled.spellUrlPair,
-    getHttpsOrigin,
+    getWrittenOrigin,
     isHttpsWritten: isAnyOf(scheme, 'https'),
     toRefusal,
     toRefusedNames,

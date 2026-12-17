@@ -108,8 +108,9 @@ export type RowTemplate = Pick<
     hasOtherName: (pairs: Array<QueryPair>) => boolean
     // A pair as a URL spells it, in the spelling a build of the row writes.
     spellUrlPair: CompiledTemplate['spellUrlPair']
-    // The origin of a template that writes `https` itself, with the host values as the URL has them.
-    getHttpsOrigin: (rawParams: RawParams) => string | undefined
+    // The origin of a template that writes `https` itself or takes its scheme as a value, with the
+    // scheme and host values as the URL has them.
+    getWrittenOrigin: (rawParams: RawParams) => string | undefined
     // Whether the template writes `https` itself, which its main URL writes for an `http` URL.
     isHttpsWritten: boolean
     // The checks that refuse the values, the table's before the row's, or none where they pass.

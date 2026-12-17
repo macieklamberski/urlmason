@@ -96,7 +96,7 @@ export const createMains = <Row extends UrlRow>(
         pairs.every((pair) => main.spellUrlPair(pair).text === pair.text))
 
     if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
-      const origin = url.port ? undefined : main.getHttpsOrigin(rawRead.params)
+      const origin = url.port ? undefined : main.getWrittenOrigin(rawRead.params)
 
       if (hasReserved) {
         return `${origin ?? url.origin}${rawRead.pathname}${reservedRest}`

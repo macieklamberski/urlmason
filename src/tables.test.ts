@@ -11822,6 +11822,32 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with the host www mark on a row that takes its scheme', () => {
+    const rows: Array<UrlRow> = [{ key: 'news', main: '{scheme}://www.news.example.com/feed' }]
+    const marked = defineTable(rows, { lenient: { hostWww: true } })
+
+    it('should write the www the row writes on a URL given without it', () => {
+      const value = 'https://news.example.com/feed'
+      const expected = 'https://www.news.example.com/feed'
+
+      expect(marked.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep the scheme of an http URL beside the www the row writes', () => {
+      const value = 'http://news.example.com/feed'
+      const expected = 'http://www.news.example.com/feed'
+
+      expect(marked.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep the query of a URL as written beside the www the row writes', () => {
+      const value = 'https://news.example.com/feed?b=2&a=1'
+      const expected = 'https://www.news.example.com/feed?b=2&a=1'
+
+      expect(marked.getMainUrl(value)).toBe(expected)
+    })
+  })
+
   describe('with the host www mark', () => {
     const rows: Array<UrlRow> = [
       { key: 'home', main: 'https://example.com/feed' },
