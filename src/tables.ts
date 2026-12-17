@@ -986,7 +986,8 @@ const compileRowTemplate = ({
     const { schemeName } = jobs
     const writtenScheme = schemeName === undefined ? scheme : rawParams[schemeName].value
 
-    // It runs on the values this template read itself, so every host placeholder has one.
+    // It runs on the values this template read itself, so the scheme and every host placeholder
+    // have one.
     return `${writtenScheme}://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
   }
 

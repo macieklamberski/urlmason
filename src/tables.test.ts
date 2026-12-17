@@ -11680,6 +11680,19 @@ describe('defineTable', () => {
       const httpsRow = defineTable([{ key: 'user', main: 'https://example.com/{user}/feed' }], {
         lenient: { hostWww: true },
       })
+      const schemeRow = defineTable([{ key: 'user', main: '{scheme}://example.com/{user}/feed' }], {
+        lenient: { hostWww: true },
+      })
+      const wwwSchemeRow = defineTable(
+        [{ key: 'user', main: '{scheme}://www.example.com/{user}/feed' }],
+        { lenient: { hostWww: true } },
+      )
+      const wwwHttpRow = defineTable(
+        [{ key: 'user', main: 'http://www.example.com/{user}/feed' }],
+        {
+          lenient: { hostWww: true },
+        },
+      )
 
       it('should write the host of an http row read on http with www', () => {
         const value = 'http://www.example.com/bob/feed'
@@ -11707,6 +11720,55 @@ describe('defineTable', () => {
         const expected = 'https://example.com/bob/feed'
 
         expect(httpsRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the host of a scheme row read on http with www', () => {
+        const value = 'http://www.example.com/bob/feed'
+        const expected = 'http://example.com/bob/feed'
+
+        expect(schemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the host of a scheme row read on https with www', () => {
+        const value = 'https://www.example.com/bob/feed'
+        const expected = 'https://example.com/bob/feed'
+
+        expect(schemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www of a scheme row read on http without it', () => {
+        const value = 'http://example.com/bob/feed'
+        const expected = 'http://www.example.com/bob/feed'
+
+        expect(wwwSchemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www of a scheme row read on https without it', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected = 'https://www.example.com/bob/feed'
+
+        expect(wwwSchemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should keep the query as written beside the www of a scheme row', () => {
+        const value = 'https://example.com/bob/feed?b=2&a=1'
+        const expected = 'https://www.example.com/bob/feed?b=2&a=1'
+
+        expect(wwwSchemeRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www of an http row read on http without it', () => {
+        const value = 'http://example.com/bob/feed'
+        const expected = 'http://www.example.com/bob/feed'
+
+        expect(wwwHttpRow.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the www and scheme of an http row read on https without it', () => {
+        const value = 'https://example.com/bob/feed'
+        const expected = 'http://www.example.com/bob/feed'
+
+        expect(wwwHttpRow.getMainUrl(value)).toBe(expected)
       })
     })
 
@@ -11798,32 +11860,6 @@ describe('defineTable', () => {
 
         expect(table.isOwnHost(value)).toBe(false)
       })
-    })
-  })
-
-  describe('with the host www mark on a row that takes its scheme', () => {
-    const rows: Array<UrlRow> = [{ key: 'news', main: '{scheme}://www.news.example.com/feed' }]
-    const marked = defineTable(rows, { lenient: { hostWww: true } })
-
-    it('should write the www the row writes on a URL given without it', () => {
-      const value = 'https://news.example.com/feed'
-      const expected = 'https://www.news.example.com/feed'
-
-      expect(marked.getMainUrl(value)).toBe(expected)
-    })
-
-    it('should keep the scheme of an http URL beside the www the row writes', () => {
-      const value = 'http://news.example.com/feed'
-      const expected = 'http://www.news.example.com/feed'
-
-      expect(marked.getMainUrl(value)).toBe(expected)
-    })
-
-    it('should keep the query of a URL as written beside the www the row writes', () => {
-      const value = 'https://news.example.com/feed?b=2&a=1'
-      const expected = 'https://www.news.example.com/feed?b=2&a=1'
-
-      expect(marked.getMainUrl(value)).toBe(expected)
     })
   })
 
