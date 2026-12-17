@@ -22,7 +22,7 @@ const startAnchorRegex = /^\^/
 const capitalSourceRegex = /[A-Z]|\\/
 
 const anyDomainSource = '[^./]+(?:\\.[^./]+)+'
-export const anyHostSource = '[^/]+'
+const anyHostSource = '[^/]+'
 
 // A function, or a pattern whose flags, groups or capitals would change in the joined host regex,
 // which `isListedHost` tests as written after the match. A host is lowercase in every regex, and

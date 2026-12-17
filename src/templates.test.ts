@@ -795,7 +795,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('feed', value)).toBeUndefined()
     })
 
-    it('should build the next row of the key for a reserved value that moves the path into a query', () => {
+    it('should build the first row of the key for a reserved value that moves the path into a query', () => {
       const table = defineTable([
         {
           key: 'feed',
@@ -809,19 +809,19 @@ describe('defineTable', () => {
         page: 'top',
       }
 
-      const expected = 'https://example.org/feed'
+      const expected = 'https://example.com/news/local?sort=new/top'
 
       expect(table.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build the next row of the key for a reserved value that holds a dot segment', () => {
+    it('should build the first row of the key for a reserved value that holds a dot segment', () => {
       const table = defineTable([
         { key: 'feed', main: 'https://example.com/go/{+path}', checks: { path: newsPathRegex } },
         { key: 'feed', main: 'https://example.org/feed' },
       ])
       const value = { path: 'news/../local' }
 
-      const expected = 'https://example.org/feed'
+      const expected = 'https://example.com/go/news/../local'
 
       expect(table.buildUrl('feed', value)).toBe(expected)
     })
@@ -841,7 +841,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build the next row of the key for a passed name the template takes', () => {
+    it('should build the first row of the key for a passed name the template takes', () => {
       const table = defineTable(
         [
           {
@@ -858,7 +858,7 @@ describe('defineTable', () => {
         query: { id: 'NEWS' },
       }
 
-      const expected = 'https://example.org/feed'
+      const expected = 'https://example.com/feed?id=news&id=NEWS'
 
       expect(table.buildUrl('feed', value)).toBe(expected)
     })

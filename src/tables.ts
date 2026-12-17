@@ -83,7 +83,6 @@ import {
   toUpperCaseEscapes,
 } from './utils/escapes.js'
 import {
-  anyHostSource,
   dropWww,
   getListedDomain,
   type HostEntry,
@@ -118,7 +117,6 @@ import {
   type SiteOrigin,
   type TableUrl,
   toShapePlaceholder,
-  toTableUrl,
   toUrlJobValues,
   toWrittenPathOffset,
 } from './utils/urls.js'
@@ -137,13 +135,11 @@ type RowTemplateOptions = {
   originNames?: OriginNames
 }
 
-// A host and path pattern: a fixed host with an optional `www` in front, or any host for a URL
-// the template built.
+// A host and path pattern: a fixed host with an optional `www` in front.
 type HostPathRegexOptions = {
   isWwwOptional: boolean
   pathPattern: string
   flags: string
-  isAnyHost?: boolean
 }
 
 // A value every part of a URL reads the same way, so it can move from one part to another.
@@ -358,14 +354,8 @@ const compileRowTemplate = ({
       return !isTableChecked(name, params[name]) || !isRowChecked(name, params[name], params)
     })
   }
-  // A fixed host matches with or without `www` in front. A URL the template built is read on any
-  // host, as a build trusts the host it is given.
-  const toHostPathRegex = ({
-    isWwwOptional,
-    pathPattern,
-    flags,
-    isAnyHost = false,
-  }: HostPathRegexOptions): RegExp => {
+  // A fixed host matches with or without `www` in front.
+  const toHostPathRegex = ({ isWwwOptional, pathPattern, flags }: HostPathRegexOptions): RegExp => {
     const wwwSource = isWwwOptional ? '(?:www\\.)?' : ''
     const normalize = (value: string): string => {
       return isWwwOptional ? dropWww(value) : value
@@ -386,15 +376,11 @@ const compileRowTemplate = ({
     const hostCaptures: Record<string, string> = {}
 
     if (jobs.hostName !== undefined) {
-      setKey(
-        hostCaptures,
-        jobs.hostName,
-        isAnyHost ? anyHostSource : `(?:${hostSources.join('|')})`,
-      )
+      setKey(hostCaptures, jobs.hostName, `(?:${hostSources.join('|')})`)
     }
 
     if (jobs.parentName !== undefined) {
-      setKey(hostCaptures, jobs.parentName, isAnyHost ? anyHostSource : domainSource)
+      setKey(hostCaptures, jobs.parentName, domainSource)
     }
 
     const hostSource = toRegexSource({
@@ -431,18 +417,17 @@ const compileRowTemplate = ({
     return optionalWwwRegex
   }
   const { caseKeptPathSource } = compiled
-  const toReadPathRegex = (regex: RegExp, isWwwOptional: boolean, isAnyHost = false): ReadRegex => {
+  const toReadPathRegex = (regex: RegExp, isWwwOptional: boolean): ReadRegex => {
     if (caseKeptPathSource === undefined) {
       return regex
     }
 
     const caseKeptOptions = { pathPattern: caseKeptPathSource, flags: readFlags.replace('i', '') }
 
-    return toReadRegex(regex, toHostPathRegex({ ...caseKeptOptions, isWwwOptional, isAnyHost }))
+    return toReadRegex(regex, toHostPathRegex({ ...caseKeptOptions, isWwwOptional }))
   }
   const asGivenReadRegex = toReadPathRegex(asGivenRegex, false)
   let optionalWwwReadRegex: ReadRegex | undefined
-  let builtRegex: ReadRegex | undefined
   // A path that ends open takes any slash behind it, and an empty path is the root a URL always
   // has.
   // A value that reads as written and ends the path takes a slash behind it as its own, as an
@@ -695,12 +680,10 @@ const compileRowTemplate = ({
     return params
   }
 
-  // The values of a URL whose host and path the regex takes. A URL the template built is read with
-  // no host check, as a build trusts the host it is given.
+  // The values of a URL whose host and path the regex takes.
   const readMatch = (
     tableUrl: TableUrl,
     regex: ReadRegex,
-    isHostChecked: boolean,
     base?: UrlValues,
     isWwwOptional = false,
   ): TemplateRead | undefined => {
@@ -737,7 +720,7 @@ const compileRowTemplate = ({
       }
     }
 
-    if (isHostChecked && hasHostCheck && isHostRead) {
+    if (hasHostCheck && isHostRead) {
       const parentValue = jobs.parentName === undefined ? undefined : params[jobs.parentName]
       const isListed = isString(parentValue)
         ? isListedIn(parentValue, options.hosts?.tenant)
@@ -803,7 +786,7 @@ const compileRowTemplate = ({
 
     const regex = (isWwwOptional && optionalWwwReadRegex) || asGivenReadRegex
 
-    return readMatch(tableUrl, regex, true, toOriginValues(origin), isWwwOptional)
+    return readMatch(tableUrl, regex, toOriginValues(origin), isWwwOptional)
   }
 
   const { readRawParams } = createRawReads({
@@ -977,7 +960,7 @@ const compileRowTemplate = ({
   const { checkNames } = toTemplateNames(built)
 
   // A template whose placeholders the values do not all fill builds no URL, and the checks see
-  // the values as the URL writes them.
+  // the values as given.
   const getUrl: RowTemplate['getUrl'] = (
     givenParams,
     encoding,
@@ -1035,31 +1018,11 @@ const compileRowTemplate = ({
       }
     }
 
-    const url = getBuiltCompiled().fill(values, encoding, caseRawValues)
-    // A base is read apart from the rest of the URL, as a read under a base takes it.
-    const ownUrl = hasBase ? compiled.fill(values, encoding, caseRawValues) : url
-    const parsedUrl = ownUrl === undefined ? undefined : parseUrl(ownUrl)
-    const tableUrl = parsedUrl && toTableUrl(parsedUrl)
-    const base = hasBase ? { base: values['base*'] } : undefined
-
-    if (!builtRegex) {
-      builtRegex = toReadPathRegex(
-        toHostPathRegex({ ...readOptions, isWwwOptional: false, isAnyHost: true }),
-        false,
-        true,
-      )
-    }
-    const writtenParams = tableUrl && readMatch(tableUrl, builtRegex, false, base)?.values
-    // The checks see each value as the URL writes it, as `a%20b` as `a b` and `Alice` in a host
-    // as `alice`, and a value no URL writes as given.
-    const readValues = writtenParams
-      ? lowercaseMarked(writtenParams, lenient?.valueCase, checks, rowChecks).values
-      : lowercaseValues
-    const refusal = toRefusal(readValues)
+    const refusal = toRefusal(lowercaseValues)
 
     // A page value the caller never gave, refused by a check, is a page this template builds no
     // URL on, so the other templates of the key still build.
-    if (refusal && !toRefusal(omit(readValues, Object.keys(siteParams)))) {
+    if (refusal && !toRefusal(omit(lowercaseValues, Object.keys(siteParams)))) {
       return {}
     }
 
@@ -1067,8 +1030,10 @@ const compileRowTemplate = ({
       return { refusal }
     }
 
+    const url = getBuiltCompiled().fill(values, encoding, caseRawValues)
+
     // A value no URL can hold, as a space in a host, builds none on this template.
-    if (!url || !parsedUrl) {
+    if (!url || !parseUrl(url)) {
       return {}
     }
 
