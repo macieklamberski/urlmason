@@ -2393,10 +2393,11 @@ describe('defineTable', () => {
       expect(rowCheckedPages.buildUrl('page', value)).toBe(expected)
     })
 
-    it('should build nothing from a value whose check refuses it as the URL writes it', () => {
+    it('should build a value with an escape its check takes as given', () => {
       const value = { tag: 'a%20b' }
+      const expected = 'https://example.com/tags/a%20b'
 
-      expect(spacelessTags.buildUrl('tag', value)).toBeUndefined()
+      expect(spacelessTags.buildUrl('tag', value)).toBe(expected)
     })
 
     it('should build values past ASCII in one host label as one punycode label', () => {
@@ -10827,18 +10828,16 @@ describe('defineTable', () => {
       checks: { user: hostLabelRegex },
     })
 
-    it('should check an escaped value as the decoded value the URL writes', () => {
+    it('should check an escaped value as given', () => {
       const value = { note: 'a%20b' }
-      const expected = 'https://example.com/n/a%20b'
 
-      expect(checkedNotes.buildUrl('note', value)).toBe(expected)
+      expect(checkedNotes.buildUrl('note', value)).toBeUndefined()
     })
 
-    it('should check a host value as the lowercase label the URL writes', () => {
+    it('should check a host value in the letter case given', () => {
       const value = { user: 'Alice' }
-      const expected = 'https://alice.example.com/feed'
 
-      expect(checkedBlogs.buildUrl('blog', value)).toBe(expected)
+      expect(checkedBlogs.buildUrl('blog', value)).toBeUndefined()
     })
 
     it('should refuse a host value whose written label fails its check', () => {
