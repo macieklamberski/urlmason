@@ -1209,6 +1209,7 @@ const compileRowTemplate = ({
     originValueNames: [
       jobs.schemeName,
       jobs.hostName,
+      jobs.parentName,
       originNames?.schemeName,
       originNames?.hostName,
     ].filter(isPresent),
@@ -1495,12 +1496,14 @@ const createTable = <const Row extends UrlRow>({
     return readOwn(url)
   }
 
-  const { isSameRead, writeMainUrl, writeStrictMainUrl, readMainUrl } = createMains({
-    ...context,
-    readTemplate,
-    readTableTemplate,
-    readRawParams,
-  })
+  const { isSameRead, isOriginFilled, writeMainUrl, writeStrictMainUrl, readMainUrl } = createMains(
+    {
+      ...context,
+      readTemplate,
+      readTableTemplate,
+      readRawParams,
+    },
+  )
 
   // A URL written as its row's main URL, every value as spelled but where a mark covers it, and a
   // main URL as itself. A main URL under `http` or another `www` is rewritten too. Any other
@@ -1545,12 +1548,15 @@ const createTable = <const Row extends UrlRow>({
 
     const isStrict = writeOptions?.encoding === 'strict'
 
-    if (!isStrict && mainUrl === sourceUrl.href) {
+    // A main URL that took its scheme or host from the URL is read back, even where it is the URL.
+    const isAsRead = !isOriginFilled(found)
+
+    if (!isStrict && isAsRead && mainUrl === sourceUrl.href) {
       return mainUrl
     }
 
     // A main URL that is the URL given reads as the URL did.
-    const readBack = mainUrl === url ? found : readMainUrl(mainUrl, found, origin)
+    const readBack = isAsRead && mainUrl === url ? found : readMainUrl(mainUrl, found, origin)
 
     if (!readBack) {
       return

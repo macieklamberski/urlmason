@@ -108,8 +108,8 @@ export type RowTemplate = Pick<
     hasOtherName: (pairs: Array<QueryPair>) => boolean
     // A pair as a URL spells it, in the spelling a build of the row writes.
     spellUrlPair: CompiledTemplate['spellUrlPair']
-    // The names the template holds its scheme and host under, its own and those of the template a
-    // stand-in row was made from.
+    // The names the template holds its scheme, host and tenant domain under, its own and those of
+    // the template a stand-in row was made from.
     originValueNames: Array<string>
     // The origin of a template that writes `https` itself, with the host values as the URL has them.
     getHttpsOrigin: (rawParams: RawParams) => string | undefined

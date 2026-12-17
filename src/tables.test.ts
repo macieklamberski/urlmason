@@ -3026,6 +3026,69 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write the tenant domain of the URL on a main URL its alias gives none', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'item',
+            main: 'https://{user}.{domain}/new/{id}',
+            aliases: ['https://{user}.example.com/old/{id}'],
+          },
+        ],
+        { hosts: { tenant: ['example.com'] } },
+      )
+      const value = 'https://alice.example.com/old/1'
+      const expected = 'https://alice.example.com/new/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write the host of the URL on an any-host read an alias names differently', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'item',
+            main: '{scheme}://{host}/new/{id}',
+            aliases: ['https://{site}/older/{id}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+      const value = 'https://example.org/older/1'
+      const expected = 'https://example.org/new/1'
+
+      expect(table.getMainUrl(value, { isAnyHost: true })).toBe(expected)
+    })
+
+    it('should write no main URL on an unlisted host of an alias with the main URL path', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'feed',
+            main: 'https://{host}/feed/{id}',
+            aliases: ['https://feeds.legacy.example/feed/{id}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] } },
+      )
+      const value = 'https://feeds.legacy.example/feed/1'
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
+    it('should write no main URL an alias with a scheme placeholder reads back', () => {
+      const table = defineTable([
+        {
+          key: 'item',
+          main: 'https://example.com/{kind}/{id}',
+          aliases: ['https://example.com/old/{kind}/{id}', '{proto}://example.com/feed/{id}'],
+        },
+      ])
+      const value = 'https://example.com/old/feed/1'
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
     it('should write a value whose name holds a hyphen from a URL in a query value', () => {
       const value = 'https://example.com/embed?url=https://example.com/file/abc?node-id=1:217'
       const expected = 'https://example.com/file/abc?node-id=1:217'

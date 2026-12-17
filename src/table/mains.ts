@@ -1,6 +1,7 @@
 import { isAnyOf, omit, parseUrl, setKey, startsWithAnyOf } from 'trousse'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
+import { getListedDomain } from '../utils/hosts.js'
 import { openTailName } from '../utils/placeholders.js'
 import {
   cutHref,
@@ -21,6 +22,7 @@ const httpSchemeRegex = /^http:/
 // The main URL a table writes for a URL it reads, and the reads that check it.
 export type TableMains = {
   isSameRead: TableContext<UrlRow>['isSameRead']
+  isOriginFilled: (source: FoundTemplate) => boolean
   writeMainUrl: (template: RowTemplate, tableUrl: TableUrl, rawRead: RawRead) => string | undefined
   writeStrictMainUrl: (readBack: FoundTemplate, mainUrl: string) => string | undefined
   readMainUrl: (
@@ -52,18 +54,28 @@ export const createMains = <Row extends UrlRow>(
     return isSameValue(value, sourceValue, (left, right) => left === right)
   }
 
-  // A template that writes its scheme or host itself reads none, so a main URL that takes one as
-  // a value gets it from the URL read.
+  // Whether the main URL of a read takes a scheme, host or tenant domain the read holds no value
+  // for, which the URL fills.
+  const isOriginFilled = (source: FoundTemplate): boolean => {
+    const [main] = context.compiledRows[source.template.rowIndex]
+
+    return main.originValueNames.some((name) => source.params[name] === undefined)
+  }
+
+  // A template that writes its scheme, host or tenant domain itself reads none, so a main URL that
+  // takes one as a value gets it from the URL read.
   const fillOrigin = (template: RowTemplate, url: URL, rawRead: RawRead): RawRead => {
     const { jobs } = context.parsedRows[template.rowIndex][0]
     const params = { ...rawRead.params }
     const values = { ...rawRead.values }
+    const origin = toUrlJobValues(jobs, url)
+    const parent = getListedDomain(url.hostname, context.options.hosts?.tenant)
 
-    for (const [name, value] of Object.entries(toUrlJobValues(jobs, url))) {
-      if (params[name]) {
-        continue
-      }
+    if (jobs.parentName !== undefined && parent !== undefined) {
+      setKey(origin, jobs.parentName, parent)
+    }
 
+    for (const [name, value] of Object.entries(origin)) {
       setKey(params, name, { value, part: 'host' })
       setKey(values, name, value)
     }
@@ -305,6 +317,12 @@ export const createMains = <Row extends UrlRow>(
       return readBack
     }
 
+    // A main URL that took its scheme or host from the URL is one only where a main template reads
+    // it, as an alias on a host the table does not list writes none.
+    if (readBack.template.isAlias && isOriginFilled(source)) {
+      return
+    }
+
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
     // `{board}_by_{user}`, so the main URL reads under other values.
     const { optionalNames, passedName, originValueNames } = readBack.template
@@ -313,7 +331,9 @@ export const createMains = <Row extends UrlRow>(
 
       // A scheme or host the source template writes itself is no value of its read, and the main
       // URL took it from the URL.
-      if (sourceValue === undefined && originValueNames.includes(name)) {
+      const isFromUrl = !readBack.template.isAlias && originValueNames.includes(name)
+
+      if (sourceValue === undefined && isFromUrl) {
         return true
       }
 
@@ -333,5 +353,5 @@ export const createMains = <Row extends UrlRow>(
     return readBack
   }
 
-  return { isSameRead, writeMainUrl, writeStrictMainUrl, readMainUrl }
+  return { isSameRead, isOriginFilled, writeMainUrl, writeStrictMainUrl, readMainUrl }
 }
