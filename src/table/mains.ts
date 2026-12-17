@@ -86,33 +86,6 @@ export const createMains = <Row extends UrlRow>(
       return true
     }
 
-    // A respelled or loosely read URL is written from its values, as an alias is, so the main URL
-    // has the slash, the fixed text and the one copy of each pair its template writes.
-    const isPrettySpelled =
-      !main.hasPrettierValue(rawRead.params) &&
-      !main.hasOtherName(pairs) &&
-      (main.passedName === undefined ||
-        pairs.every((pair) => main.spellUrlPair(pair).text === pair.text))
-
-    if (!template.isAlias && !rawRead.isRespelled && !rawRead.isLoose && isPrettySpelled) {
-      const origin = url.port ? undefined : main.getWrittenOrigin(rawRead.params)
-
-      if (hasReserved) {
-        return `${origin ?? url.origin}${rawRead.pathname}${reservedRest}`
-      }
-
-      const mainPairs = pairs.filter((pair) => {
-        return isNamed(pair, main.ownNames) || main.isFlagPair(pair, rawRead.values) || isKept(pair)
-      })
-      const stayingPairs = main.orderPairs(mainPairs, rawRead.values)
-      // A query that needs no change stays as written, an empty one, an empty pair and a bare `#`
-      // included.
-      const stayingQuery = writeQuery(stayingPairs)
-      const query = stayingQuery === writeQuery(pairs) ? writeQuery(rawRead.pairs) : stayingQuery
-
-      return `${origin ?? url.origin}${rawRead.pathname}${query}${rawRead.hash ?? otherHash}`
-    }
-
     // A value the alias reads under an optional name is written where the main URL writes it.
     const movedNames = template.optionalNames.filter((name) => main.checkNames.includes(name))
     const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
@@ -128,7 +101,10 @@ export const createMains = <Row extends UrlRow>(
       return
     }
 
-    const mainUrl = `${rawUrl.base}${writeQuery(rawUrl.pairs)}`
+    // A port names another server, so a URL its main template reads keeps its origin as typed.
+    const base =
+      url.port && !template.isAlias ? rawUrl.base.replace(originRegex, url.origin) : rawUrl.base
+    const mainUrl = `${base}${writeQuery(rawUrl.pairs)}`
 
     // A port the main URL cannot keep, as one on a host it writes itself, leaves the URL as it is.
     if (url.port && parseUrl(mainUrl)?.port !== url.port) {
