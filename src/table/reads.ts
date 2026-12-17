@@ -75,7 +75,6 @@ export type TableReads<Row extends UrlRow> = {
   readHost: (url: string) => string | undefined
   readTemplate: TableContext<Row>['readTemplate']
   readTableTemplate: TableContext<Row>['readTableTemplate']
-  isReadByNone: TableContext<Row>['isReadByNone']
   readRawParams: (found: FoundTemplate, isTailTaken?: boolean) => RawRead | undefined
   readOwn: (url: string, origin?: ReadOrigin) => UrlMatch<Row['key'], Row> | undefined
   readRooted: (url: string, readOptions: UrlReadOptions) => UrlMatch<Row['key'], Row> | undefined
@@ -83,10 +82,7 @@ export type TableReads<Row extends UrlRow> = {
 }
 
 export const createReads = <Row extends UrlRow>(
-  context: Omit<
-    TableContext<Row>,
-    'readTemplate' | 'readTableTemplate' | 'isReadByNone' | 'isSameRead'
-  >,
+  context: Omit<TableContext<Row>, 'readTemplate' | 'readTableTemplate'>,
 ): TableReads<Row> => {
   type Key = Row['key']
 
@@ -353,31 +349,6 @@ export const createReads = <Row extends UrlRow>(
     }
 
     return rewrite
-  }
-
-  // Whether none of the templates reads the URL, so no read finds one of them for it. Each is
-  // asked with and without `www` and the other trailing slash, every way a read may ask it.
-  const isReadByNone = (url: string, templates: Array<RowTemplate>): boolean => {
-    if (templates.length === 0) {
-      return true
-    }
-
-    const tableUrl = rewriteUrl(url)?.value
-
-    if (!tableUrl) {
-      return true
-    }
-
-    const wwwReads = hasHostWwwMark(context.options) ? [false, true] : [false]
-
-    return !templates.some((template) => {
-      return wwwReads.some((isWwwOptional) => {
-        return (
-          template.readParams(tableUrl, isWwwOptional, false) !== undefined ||
-          (template.isSlashFree && template.readParams(tableUrl, isWwwOptional, true) !== undefined)
-        )
-      })
-    })
   }
 
   // The template a URL is read by, after the rewrites of its host and query.
@@ -754,7 +725,6 @@ export const createReads = <Row extends UrlRow>(
     readHost,
     readTemplate,
     readTableTemplate,
-    isReadByNone,
     readRawParams,
     readOwn,
     readRooted,

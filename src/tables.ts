@@ -1395,10 +1395,7 @@ const createTable = <const Row extends UrlRow>({
     return optionalWwwRegex
   }
 
-  const context: Omit<
-    TableContext<Row>,
-    'readTemplate' | 'readTableTemplate' | 'isReadByNone' | 'isSameRead'
-  > = {
+  const context: Omit<TableContext<Row>, 'readTemplate' | 'readTableTemplate'> = {
     rows,
     parsedRows,
     compiledRows,
@@ -1420,7 +1417,6 @@ const createTable = <const Row extends UrlRow>({
     readHost,
     readTemplate,
     readTableTemplate,
-    isReadByNone,
     readRawParams,
     readOwn,
     readRooted,
@@ -1435,7 +1431,7 @@ const createTable = <const Row extends UrlRow>({
     return readOwn(url)
   }
 
-  const { isSameRead, writeMainUrl, writeStrictMainUrl, readMainUrl } = createMains({
+  const { writeMainUrl, writeStrictMainUrl, readMainUrl } = createMains({
     ...context,
     readTemplate,
     readTableTemplate,
@@ -1549,8 +1545,6 @@ const createTable = <const Row extends UrlRow>({
     ...context,
     readTemplate,
     readTableTemplate,
-    isReadByNone,
-    isSameRead,
   })
 
   // The table for one page: the scheme, a host of one placeholder and the tenant domain under

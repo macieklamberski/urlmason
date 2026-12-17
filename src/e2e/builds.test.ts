@@ -34,19 +34,7 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
           encoding,
         })
 
-        // A build the table would read by a row of another shape builds nothing, as a page
-        // `feed` beside a fixed `/feed` row: README "Values a build refuses". Built alone, the row
-        // writes a URL another row of the table reads.
-        const isLandingElsewhere = (): boolean => {
-          const index = urlCase.rows.findIndex((row) => row.id === match.row.id)
-          const alone = toTableCase([urlCase.specs[index] as RowSpec], configuration)
-          const aloneUrl = alone?.table.buildUrl(match.key, match.values, { encoding })
-          const otherMatch = aloneUrl === undefined ? undefined : urlCase.table.readUrl(aloneUrl)
-
-          return otherMatch !== undefined && otherMatch.row.id !== match.row.id
-        }
-
-        expect(built !== undefined || isLandingElsewhere()).toBe(true)
+        expect(built).toBeDefined()
 
         fc.pre(built !== undefined)
 

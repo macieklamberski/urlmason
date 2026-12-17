@@ -25,10 +25,8 @@ type RowUrls = {
   isRefused: boolean
 }
 
-type RowBuild = { candidate: RowTemplate; build: BuiltUrl }
-
-const isRowRefused = (builds: Array<RowBuild>): boolean => {
-  return builds.some(({ build }) => build.refusal === 'row')
+const isRowRefused = (builds: Array<BuiltUrl>): boolean => {
+  return builds.some((build) => build.refusal === 'row')
 }
 
 // The URLs a table builds, and the rows a check refusal hides in it.
@@ -65,76 +63,8 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     })
   }
 
-  // A template of another key and another shape, whose URLs name something else.
-  const isOtherKey = (template: RowTemplate, candidate: RowTemplate): boolean => {
-    return (
-      context.rows[template.rowIndex].key !== context.rows[candidate.rowIndex].key &&
-      template.shape !== candidate.shape
-    )
-  }
-
-  // The templates whose read of a URL the candidate built leaves it out: another of its row, and
-  // one of another key and another shape. Found on the first build by the candidate.
-  const otherFeedTemplates = new Map<RowTemplate, Array<RowTemplate>>()
-  const getOtherFeedTemplates = (candidate: RowTemplate): Array<RowTemplate> => {
-    const known = otherFeedTemplates.get(candidate)
-
-    if (known) {
-      return known
-    }
-
-    const templates = context.inReadOrder.filter((template) => {
-      return (
-        template !== candidate &&
-        (template.rowIndex === candidate.rowIndex || isOtherKey(template, candidate))
-      )
-    })
-
-    otherFeedTemplates.set(candidate, templates)
-
-    return templates
-  }
-
-  // A URL another key reads by a template of another shape names something else, as a page `feed`
-  // beside a fixed `/feed` row, so it is left out. Keys of one shape share its URLs, a row of the
-  // same key reads the same feed in another spelling, a build-only row writes URLs other rows read
-  // by design, and a URL no row reads, as on a host only an any-host read takes, still builds.
-  // Another template of the row reads it as the same values, so an alias whose URL a main
-  // `/{+raw}` read first as `legacy/…` builds nothing.
-  const isOtherFeedUrl = (
-    candidate: RowTemplate,
-    url: string,
-    params: UrlValues | undefined,
-  ): boolean => {
-    if (
-      context.rows[candidate.rowIndex].isBuildOnly ||
-      context.isReadByNone(url, getOtherFeedTemplates(candidate))
-    ) {
-      return false
-    }
-
-    const found = context.readTemplate(url)
-
-    if (found === undefined || found.template === candidate) {
-      return false
-    }
-
-    if (found.template.rowIndex !== candidate.rowIndex) {
-      return isOtherKey(found.template, candidate)
-    }
-
-    return candidate.names.map(toBareName).some((name) => {
-      const value = params?.[name]
-
-      return (
-        value !== undefined && !context.isSameRead(found.template, name, found.params[name], value)
-      )
-    })
-  }
-
   // The URLs of the first row of the key that builds one, each once, or none where any template
-  // refuses a value, so a page that fails its check never builds the home feed. Only the URLs a
-  // caller takes are read back, the first one for a single build.
+  // refuses a value, so a page that fails its check never builds the home feed.
   const buildFirstRowUrls = (
     key: string,
     params: UrlValues | undefined,
@@ -162,11 +92,11 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     isFirstUrlOnly: boolean,
     isDefaultPick: boolean,
   ): RowUrls => {
-    const rowBuilds: Array<Array<RowBuild>> = []
+    const rowBuilds: Array<Array<BuiltUrl>> = []
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
       const builds = templates.map((candidate) => {
-        const build = candidate.getUrl(
+        return candidate.getUrl(
           params,
           buildOptions?.encoding,
           site,
@@ -174,12 +104,10 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
           context.options.defaults,
           isDefaultPick,
         )
-
-        return { candidate, build }
       })
 
       // A value one template refuses builds nothing, so the later rows need not be built.
-      if (builds.some(({ build }) => build.refusal === 'table')) {
+      if (builds.some((build) => build.refusal === 'table')) {
         return { urls: [], isRefused: true }
       }
 
@@ -193,12 +121,8 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
 
       const urls: Array<string> = []
 
-      for (const { candidate, build } of builds) {
-        if (
-          build.url === undefined ||
-          urls.includes(build.url) ||
-          isOtherFeedUrl(candidate, build.url, params)
-        ) {
+      for (const build of builds) {
+        if (build.url === undefined || urls.includes(build.url)) {
           continue
         }
 

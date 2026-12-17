@@ -179,6 +179,9 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
       // README, "Reserved values".
       fc.pre(!(isQueryMark(mark) && row.main.endsWith('{+raw}')))
 
+      // A `{+x}` value with a `#` holds the query that follows it in the fragment.
+      fc.pre(!(isQueryMark(mark) && String(urlCase.values.raw).includes('#')))
+
       const mainUrl = urlCase.table.getMainUrl(value)
       const respelled = respellings[mark]?.(value, run) ?? value
 

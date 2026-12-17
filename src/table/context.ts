@@ -148,8 +148,8 @@ export type RowTemplate = Pick<
   }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
-// check refuse, or one the URL would not read back, builds no URL of the key, and one a row check
-// refuses none of the row. Without either, the values leave a placeholder of the template empty.
+// check refuse builds no URL of the key, and one a row check refuses none of the row. Without
+// either, the values leave a placeholder of the template empty or the URL does not parse.
 export type BuiltUrl = {
   url?: string
   refusal?: 'table' | 'row'
@@ -277,12 +277,4 @@ export type TableContext<Row extends UrlRow> = {
     origin?: ReadOrigin,
     isPassedOn?: boolean,
   ) => TakenTemplate | undefined
-  // Whether none of the templates reads the URL, so no read finds one of them for it.
-  isReadByNone: (url: string, templates: Array<RowTemplate>) => boolean
-  isSameRead: (
-    template: RowTemplate,
-    name: string,
-    value: UrlValue | undefined,
-    sourceValue: UrlValue | undefined,
-  ) => boolean
 }
