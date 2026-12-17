@@ -70,15 +70,14 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     params: UrlValues | undefined,
     buildOptions: UrlBuildOptions<Row> | undefined,
     site: SiteOrigin | undefined,
-    isFirstUrlOnly: boolean,
   ): Array<string> => {
-    const built = buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly, false)
+    const built = buildRowUrls(key, params, buildOptions, site, false)
 
     if (built.urls.length > 0 || built.isRefused || !context.options.defaults) {
       return built.urls
     }
 
-    return buildRowUrls(key, params, buildOptions, site, isFirstUrlOnly, true).urls
+    return buildRowUrls(key, params, buildOptions, site, true).urls
   }
 
   // The values alone pick the row, so a default never moves a build to another one, and the
@@ -89,10 +88,9 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     params: UrlValues | undefined,
     buildOptions: UrlBuildOptions<Row> | undefined,
     site: SiteOrigin | undefined,
-    isFirstUrlOnly: boolean,
     isDefaultPick: boolean,
   ): RowUrls => {
-    const rowBuilds: Array<Array<BuiltUrl>> = []
+    const urls: Array<string> = []
 
     for (const templates of getRowTemplates(key, buildOptions?.select)) {
       const builds = templates.map((candidate) => {
@@ -111,34 +109,19 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
         return { urls: [], isRefused: true }
       }
 
-      rowBuilds.push(builds)
-    }
-
-    for (const builds of rowBuilds) {
-      if (isRowRefused(builds)) {
+      // A row behind the one that builds is built for the refusals of its checks alone.
+      if (urls.length > 0 || isRowRefused(builds)) {
         continue
       }
 
-      const urls: Array<string> = []
-
       for (const build of builds) {
-        if (build.url === undefined || urls.includes(build.url)) {
-          continue
+        if (build.url !== undefined && !urls.includes(build.url)) {
+          urls.push(build.url)
         }
-
-        urls.push(build.url)
-
-        if (isFirstUrlOnly) {
-          return { urls, isRefused: false }
-        }
-      }
-
-      if (urls.length > 0) {
-        return { urls, isRefused: false }
       }
     }
 
-    return { urls: [], isRefused: false }
+    return { urls, isRefused: false }
   }
 
   // A key with several shapes builds the first one whose placeholders the values fill.
@@ -148,7 +131,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     buildOptions?: UrlBuildOptions<Row>,
     site?: SiteOrigin,
   ): string | undefined => {
-    return buildFirstRowUrls(key, params, buildOptions, site, true)[0]
+    return buildFirstRowUrls(key, params, buildOptions, site)[0]
   }
 
   // Every URL the values fill of the first row of the key that builds one.
@@ -158,7 +141,7 @@ export const createBuilds = <Row extends UrlRow>(context: TableContext<Row>): Ta
     buildOptions?: UrlBuildOptions<Row>,
     site?: SiteOrigin,
   ): Array<string> => {
-    return buildFirstRowUrls(key, params, buildOptions, site, false)
+    return buildFirstRowUrls(key, params, buildOptions, site)
   }
 
   // The template's URL built from the sample values, the first of each kind its checks pass, with
