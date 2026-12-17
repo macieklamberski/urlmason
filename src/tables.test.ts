@@ -2464,24 +2464,26 @@ describe('defineTable', () => {
       expect(checkedPages.buildUrls('page', value)).toEqual(expected)
     })
 
-    it('should build no URL of the key for a value that moves one of its URLs', () => {
+    it('should build the next row of the key for a value that moves the URL of the first', () => {
       const table = defineTable([
         { key: 'post', main: 'https://example.com/posts/{id}' },
         { key: 'post', main: 'https://example.com/post?id={id}' },
       ])
       const value = { id: '..' }
+      const expected = ['https://example.com/post?id=..']
 
-      expect(table.buildUrls('post', value)).toHaveLength(0)
+      expect(table.buildUrls('post', value)).toEqual(expected)
     })
 
-    it('should build no URL of the key for a value one of its URLs does not read back', () => {
+    it('should build the next row of the key for a value the first does not read back', () => {
       const table = defineTable([
         { key: 'go', main: 'https://example.com/go/{+target}' },
         { key: 'go', main: 'https://example.com/out?target={target}' },
       ])
       const value = { target: 'a b' }
+      const expected = ['https://example.com/out?target=a%20b']
 
-      expect(table.buildUrls('go', value)).toHaveLength(0)
+      expect(table.buildUrls('go', value)).toEqual(expected)
     })
 
     it('should build the main URL alone for a value an alias cannot write', () => {
