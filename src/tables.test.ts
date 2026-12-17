@@ -3857,6 +3857,33 @@ describe('defineTable', () => {
       expect(notes.buildUrl('note', value)).toBe(expected)
     })
 
+    it('should escape a plus in a path value', () => {
+      const table = defineTable([{ key: 'tag', main: 'https://example.com/feeds/tag/{tag}' }])
+      const value = { tag: 'c++' }
+      const expected = 'https://example.com/feeds/tag/c%2B%2B'
+
+      expect(table.buildUrl('tag', value)).toBe(expected)
+    })
+
+    it('should escape a plus of a value the path and the query both write', () => {
+      const table = defineTable([
+        { key: 'thread', main: 'https://example.com/threads/{thread}.atom?thread_id={thread}' },
+      ])
+      const value = { thread: '12-a+b' }
+      const expected = 'https://example.com/threads/12-a%2Bb.atom?thread_id=12-a%2Bb'
+
+      expect(table.buildUrl('thread', value)).toBe(expected)
+    })
+
+    it('should escape letters past ASCII in an optional query value and keep its colon', () => {
+      const table = defineTable([{ key: 'view', main: 'https://example.com/?format=feed{&id}' }])
+      const value = { id: '5:новости' }
+      const expected =
+        'https://example.com/?format=feed&id=5:%D0%BD%D0%BE%D0%B2%D0%BE%D1%81%D1%82%D0%B8'
+
+      expect(table.buildUrl('view', value)).toBe(expected)
+    })
+
     it('should decode an escaped sub-delimiter a path reads the same raw in a value', () => {
       const value = { title: 'Hello%21' }
       const expected = 'https://example.com/notes/Hello!'
