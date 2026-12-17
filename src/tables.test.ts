@@ -2091,10 +2091,11 @@ describe('defineTable', () => {
       expect(nodes.buildUrl('node', value)).toBeUndefined()
     })
 
-    it('should build nothing for a value whose URL the table reads as another key', () => {
+    it('should build a value whose URL the table reads as another key', () => {
       const value = { page: 'feed' }
+      const expected = 'https://example.com/feed'
 
-      expect(pages.buildUrl('page', value)).toBeUndefined()
+      expect(pages.buildUrl('page', value)).toBe(expected)
     })
 
     it('should build a row whose URL a row of its key reads in another spelling', () => {
@@ -2108,7 +2109,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('channel', value)).toBe(expected)
     })
 
-    it('should build an alias whose URL its looser main also reads, by the alias read first in its row', () => {
+    it('should build a main URL a row of another key reads ahead of its alias', () => {
       const table = defineTable(
         [
           { key: 'feed', main: 'https://example.com/news/{id}' },
@@ -2121,12 +2122,12 @@ describe('defineTable', () => {
         { isFallThrough: true },
       )
       const value = { raw: 'news/5' }
-      const expected = 'https://example.com/legacy/news/5'
+      const expected = 'https://example.com/news/5'
 
       expect(table.buildUrl('page', value)).toBe(expected)
     })
 
-    it('should skip a main URL another template of its row reads as other values', () => {
+    it('should build a main URL another template of its row reads as other values', () => {
       const table = defineTable([
         {
           key: 'raw',
@@ -2135,12 +2136,12 @@ describe('defineTable', () => {
         },
       ])
       const value = { raw: 'legacy/x' }
-      const expected = 'http://example.com/legacy/legacy/x'
+      const expected = 'http://example.com/legacy/x'
 
       expect(table.buildUrl('raw', value)).toBe(expected)
     })
 
-    it('should build nothing for a URL another key reads with www added', () => {
+    it('should build a URL another key reads with www added', () => {
       const table = defineTable(
         [
           { key: 'feed', main: 'https://www.example.com/feed' },
@@ -2149,11 +2150,12 @@ describe('defineTable', () => {
         { lenient: { hostWww: true } },
       )
       const value = { page: 'feed' }
+      const expected = 'https://example.com/feed'
 
-      expect(table.buildUrl('page', value)).toBeUndefined()
+      expect(table.buildUrl('page', value)).toBe(expected)
     })
 
-    it('should build nothing for a URL another key reads with a trailing slash', () => {
+    it('should build a URL another key reads with a trailing slash', () => {
       const table = defineTable(
         [
           { key: 'feed', main: 'https://example.com/feed/' },
@@ -2162,8 +2164,9 @@ describe('defineTable', () => {
         { lenient: { trailingSlash: true } },
       )
       const value = { page: 'feed' }
+      const expected = 'https://example.com/feed'
 
-      expect(table.buildUrl('page', value)).toBeUndefined()
+      expect(table.buildUrl('page', value)).toBe(expected)
     })
 
     it('should build a build-only row whose URL a row of another key reads', () => {
@@ -2333,26 +2336,29 @@ describe('defineTable', () => {
       expect(journalHosts.buildUrl('journal', value)).toBeUndefined()
     })
 
-    it('should build nothing from a host label holding a slash', () => {
+    it('should build a host label holding a slash', () => {
       const value = { journal: 'attacker.example/x' }
+      const expected = 'https://attacker.example/x.example.com/feed'
 
-      expect(journalHosts.buildUrl('journal', value)).toBeUndefined()
+      expect(journalHosts.buildUrl('journal', value)).toBe(expected)
     })
 
-    it('should build nothing from a host label holding an at sign', () => {
+    it('should build a host label holding an at sign', () => {
       const value = { journal: 'user@attacker' }
+      const expected = 'https://user@attacker.example.com/feed'
 
-      expect(journalHosts.buildUrl('journal', value)).toBeUndefined()
+      expect(journalHosts.buildUrl('journal', value)).toBe(expected)
     })
 
-    it('should build nothing from a host holding a query', () => {
+    it('should build a host holding a query', () => {
       const table = defineTable([{ key: 'site', main: '{scheme}://{host}{/base*}/feed' }])
       const value = {
         scheme: 'https',
         host: 'attacker.example?x=https://example.com',
       }
+      const expected = 'https://attacker.example?x=https://example.com/feed'
 
-      expect(table.buildUrl('site', value)).toBeUndefined()
+      expect(table.buildUrl('site', value)).toBe(expected)
     })
 
     it('should write back the URL it read', () => {
@@ -2468,13 +2474,13 @@ describe('defineTable', () => {
       expect(checkedPages.buildUrls('page', value)).toEqual(expected)
     })
 
-    it('should build the next row of the key for a value that moves the URL of the first', () => {
+    it('should build the first row of the key for a value that is a dot segment', () => {
       const table = defineTable([
         { key: 'post', main: 'https://example.com/posts/{id}' },
         { key: 'post', main: 'https://example.com/post?id={id}' },
       ])
       const value = { id: '..' }
-      const expected = ['https://example.com/post?id=..']
+      const expected = ['https://example.com/posts/..']
 
       expect(table.buildUrls('post', value)).toEqual(expected)
     })
@@ -5363,15 +5369,16 @@ describe('defineTable', () => {
       expect(passedQueries.readUrl(value)).toBeUndefined()
     })
 
-    it('should build nothing from a map name the template names in another case', () => {
+    it('should build a map name the template names in another case', () => {
       const value = {
         q: 'feeds',
         query: {
           Q: 'news',
         },
       }
+      const expected = 'https://example.com/search?q=feeds&Q=news'
 
-      expect(passedQueries.buildUrl('search', value)).toBeUndefined()
+      expect(passedQueries.buildUrl('search', value)).toBe(expected)
     })
 
     it('should read a name given twice as a list of its values', () => {
@@ -5602,7 +5609,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('search', value, strict)).toBe(expected)
     })
 
-    const takenNames: Array<{ key: 'search' | 'feed'; values: UrlValues }> = [
+    const takenNames: Array<{ key: 'search' | 'feed'; values: UrlValues; expected: string }> = [
       {
         key: 'search',
         values: {
@@ -5611,6 +5618,7 @@ describe('defineTable', () => {
             q: 'b',
           },
         },
+        expected: 'https://example.com/search?q=a&q=b',
       },
       {
         key: 'feed',
@@ -5619,13 +5627,14 @@ describe('defineTable', () => {
             alt: 'atom',
           },
         },
+        expected: 'https://example.com/feed?alt=rss&alt=atom',
       },
     ]
 
     it.each(takenNames)(
-      'should build no URL whose passed query holds a name the template takes, as %o',
-      ({ key, values }) => {
-        expect(passedQueries.buildUrl(key, values)).toBeUndefined()
+      'should build a URL whose passed query holds a name the template takes, as %o',
+      ({ key, values, expected }) => {
+        expect(passedQueries.buildUrl(key, values)).toBe(expected)
       },
     )
 
@@ -6291,28 +6300,31 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should return undefined for a value with a slash in the name of a flag', () => {
+    it('should build a value with a slash in the name of a flag', () => {
       const value = {
         id: 'news/12',
       }
+      const expected = 'https://example.com/spip.php?articlenews/12'
 
-      expect(uncheckedNameFlags.buildUrl('article', value)).toBeUndefined()
+      expect(uncheckedNameFlags.buildUrl('article', value)).toBe(expected)
     })
 
-    it('should return undefined for a value with an escaped slash in the name of a flag', () => {
+    it('should build a value with an escaped slash in the name of a flag as a slash', () => {
       const value = {
         id: 'news%2F12',
       }
+      const expected = 'https://example.com/spip.php?articlenews/12'
 
-      expect(uncheckedNameFlags.buildUrl('article', value)).toBeUndefined()
+      expect(uncheckedNameFlags.buildUrl('article', value)).toBe(expected)
     })
 
-    it('should return undefined for a value with a slash in the name of a flag strictly', () => {
+    it('should build a value with a slash in the name of a flag strictly', () => {
       const value = {
         id: 'news/12',
       }
+      const expected = 'https://example.com/spip.php?articlenews%2F12'
 
-      expect(uncheckedNameFlags.buildUrl('article', value, strict)).toBeUndefined()
+      expect(uncheckedNameFlags.buildUrl('article', value, strict)).toBe(expected)
     })
 
     it('should rewrite a flag name the template writes with an escape as a build writes it', () => {
@@ -9991,7 +10003,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should build nothing for a value the value case mark lowercased into another row', () => {
+    it('should build a value the value case mark lowercased into another row', () => {
       const table = defineTable(
         [
           { key: 'rss', main: 'https://example.com/feed' },
@@ -9999,9 +10011,10 @@ describe('defineTable', () => {
         ],
         { lenient: { valueCase: ['page'] } },
       )
-      const match = table.readUrl('https://example.com/FEED')
+      const value = table.readUrl('https://example.com/FEED')?.values
+      const expected = 'https://example.com/feed'
 
-      expect(table.buildUrl('page', match?.values)).toBeUndefined()
+      expect(table.buildUrl('page', value)).toBe(expected)
     })
 
     it('should not read www in front of a tenant through a function entry', () => {
@@ -10285,80 +10298,88 @@ describe('defineTable', () => {
   })
 
   describe('with a value that would move or break the URL', () => {
-    it('should build no URL from a value that is a dot segment', () => {
+    it('should build a value that is a dot segment', () => {
       const value = {
         scheme: 'https',
         host: 'example.com',
         id: '..',
       }
+      const expected = 'https://example.com/u/../feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build no URL from an escaped dot segment', () => {
+    it('should build an escaped dot segment as a dot segment', () => {
       const value = {
         scheme: 'https',
         host: 'example.com',
         id: '%2e%2e',
       }
+      const expected = 'https://example.com/u/../feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build no URL from a list holding a dot segment', () => {
+    it('should build a list holding a dot segment', () => {
       const value = { path: ['guide', '..', 'admin'] }
+      const expected = 'https://example.com/docs/guide/../admin'
 
-      expect(builtFeeds.buildUrl('docs', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('docs', value)).toBe(expected)
     })
 
-    it('should build no URL from a scheme value that holds another URL', () => {
+    it('should build a scheme value that holds another URL', () => {
       const value = {
         scheme: 'https://evil.example/x?',
         host: 'example.com',
         id: '5',
       }
+      const expected = 'https://evil.example/x?://example.com/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build no URL from a scheme value with a leading space', () => {
+    it('should build a scheme value with a leading space', () => {
       const value = {
         scheme: ' https',
         host: 'example.com',
         id: '5',
       }
+      const expected = ' https://example.com/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build no URL under a scheme other than http or https', () => {
+    it('should build a URL under a scheme other than http or https', () => {
       const value = {
         scheme: 'javascript',
         host: 'example.com',
         id: '5',
       }
+      const expected = 'javascript://example.com/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build no URL from a host value with a line break', () => {
+    it('should build a host value with a line break', () => {
       const value = {
         scheme: 'https',
         host: 'exam\nple.com',
         id: '5',
       }
+      const expected = 'https://exam\nple.com/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build no URL from a host value a parser reads as another host', () => {
+    it('should build a host value a parser reads as an address', () => {
       const value = {
         scheme: 'https',
         host: '12345',
         id: '5',
       }
+      const expected = 'https://12345/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
+      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
     it('should build no URL from a list of empty items in a slot of one value', () => {
@@ -10389,11 +10410,12 @@ describe('defineTable', () => {
       expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build no URL for a host value a parser reads as another host', () => {
+    it('should build a host value that holds an escape', () => {
       const table = defineTable([{ key: 'site', main: 'https://{host}/feed' }])
       const value = { host: 'ex%41mple.com' }
+      const expected = 'https://ex%41mple.com/feed'
 
-      expect(table.buildUrl('site', value)).toBeUndefined()
+      expect(table.buildUrl('site', value)).toBe(expected)
     })
   })
 
@@ -13233,12 +13255,13 @@ describe('defineTable', () => {
       expect(snapshots.buildUrl('reader', value)).toBe(expected)
     })
 
-    it('should return undefined for a value that would move the URL to another path', () => {
+    it('should build a value that moves the URL to another path', () => {
       const value = {
         url: '../admin',
       }
+      const expected = 'https://reader.example.com/../admin'
 
-      expect(snapshots.buildUrl('reader', value)).toBeUndefined()
+      expect(snapshots.buildUrl('reader', value)).toBe(expected)
     })
 
     it('should return undefined for an empty value', () => {
@@ -13436,28 +13459,31 @@ describe('defineTable', () => {
       expect(files.buildUrl('file', value)).toBe(expected)
     })
 
-    it('should return undefined for a value whose question mark would start the query', () => {
+    it('should build a value whose question mark starts the query', () => {
       const value = {
         path: 'a?b',
       }
+      const expected = 'https://example.com/raw/a?b/feed.xml'
 
-      expect(files.buildUrl('raw', value)).toBeUndefined()
+      expect(files.buildUrl('raw', value)).toBe(expected)
     })
 
-    it('should return undefined for a value whose hash would start the fragment', () => {
+    it('should build a value whose hash starts the fragment', () => {
       const value = {
         path: 'a#b',
       }
+      const expected = 'https://example.com/raw/a#b/feed.xml'
 
-      expect(files.buildUrl('raw', value)).toBeUndefined()
+      expect(files.buildUrl('raw', value)).toBe(expected)
     })
 
-    it('should return undefined for a value with a dot segment', () => {
+    it('should build a value with a dot segment', () => {
       const value = {
         path: 'a/../b',
       }
+      const expected = 'https://example.com/raw/a/../b/feed.xml'
 
-      expect(files.buildUrl('raw', value)).toBeUndefined()
+      expect(files.buildUrl('raw', value)).toBe(expected)
     })
 
     it('should rewrite an alias to the main URL with the value as written', () => {

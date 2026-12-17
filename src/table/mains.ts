@@ -19,7 +19,6 @@ const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 
 // The main URL a table writes for a URL it reads, and the reads that check it.
 export type TableMains = {
-  isSameRead: TableContext<UrlRow>['isSameRead']
   writeMainUrl: (template: RowTemplate, tableUrl: TableUrl, rawRead: RawRead) => string | undefined
   writeStrictMainUrl: (readBack: FoundTemplate, mainUrl: string) => string | undefined
   readMainUrl: (
@@ -30,7 +29,7 @@ export type TableMains = {
 }
 
 export const createMains = <Row extends UrlRow>(
-  context: Omit<TableContext<Row>, 'isReadByNone' | 'isSameRead'> & {
+  context: TableContext<Row> & {
     readRawParams: (found: FoundTemplate) => RawRead | undefined
   },
 ): TableMains => {
@@ -293,5 +292,5 @@ export const createMains = <Row extends UrlRow>(
     return readBack
   }
 
-  return { isSameRead, writeMainUrl, writeStrictMainUrl, readMainUrl }
+  return { writeMainUrl, writeStrictMainUrl, readMainUrl }
 }

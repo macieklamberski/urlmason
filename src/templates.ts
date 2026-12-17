@@ -4,7 +4,6 @@ import {
   decodePath,
   decodePercent,
   execOn,
-  isHttpUrl,
   isNullish,
   isObject,
   isPlainObject,
@@ -42,7 +41,6 @@ import type { UrlEncoding, UrlLenient, UrlMap, UrlRawValues, UrlValue, UrlValues
 import {
   escapeValue,
   isQueryPart,
-  reservedEndRegex,
   type SpelledPart,
   spellReserved,
   spellText,
@@ -51,7 +49,7 @@ import {
   spellWrittenValue,
 } from './utils/escapes.js'
 import { nonAsciiLabelRegex } from './utils/hosts.js'
-import { hasDotSegment, toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
+import { toSegments, toWrittenOffset, trailingSlashRegex } from './utils/paths.js'
 import {
   basePlaceholder,
   isMultiSegment,
@@ -339,9 +337,6 @@ const listSplitRegex = /\{\/(?<list>[\w-]+)\*\}\/\{\+(?<reserved>[\w-]+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentSuffixRegex = /\{#([\w-]+)\}$/
 const wholePlaceholderRegex = /^\{([\w-]+)\}$/
-
-// The characters that end a host in a URL.
-const hostDelimiterRegex = /[/?#@\\]/
 
 // The label a host label is converted in front of.
 const contextLabel = 'example'
@@ -1577,7 +1572,6 @@ export const compileTemplate = ({
 
       return (value) => toQueryText(spellWrittenValue(value, 'query', encoding, rawText))
     }
-    let isMoved = false
     // A query value or flag name filled: each value in its slot, and the fixed text around it.
     const fillQueryValue = (
       text: string,
@@ -1603,7 +1597,6 @@ export const compileTemplate = ({
         }
 
         // A reserved value is written as RFC 6570 writes it, or as a parser writes it in the part.
-        // One with a `?` or a `#` in front of more of the path would move that path into a query.
         if (reservedNames.includes(name) || fragmentReservedNames.includes(name)) {
           // A pretty build writes the value as the URL it was read from wrote it, as `{x}` does.
           const isRawWritten =
@@ -1611,14 +1604,8 @@ export const compileTemplate = ({
             isString(value) &&
             isString(rawValue) &&
             decodePercent(rawValue) === value
-          const written = encodeReservedSlot(isRawWritten ? rawValue : value, part, encoding)
-          const isInPath = reservedNames.includes(name) && name !== restName
 
-          if (isInPath && reservedEndRegex.test(written)) {
-            isMoved = true
-          }
-
-          return written
+          return encodeReservedSlot(isRawWritten ? rawValue : value, part, encoding)
         }
 
         // A list holds the slash in front of it, so a list of no segment writes nothing.
@@ -1657,27 +1644,10 @@ export const compileTemplate = ({
       pairs.push(appendValue(ownPair, text))
     }
 
-    let hasFlagSlash = false
-    // A `=` in a flag's name would end the name there.
-    const encodeFlagValue = (value: string): string => {
-      // A flag's value stops at a slash, as a path segment's does, in either spelling of it.
-      if (value.includes('/')) {
-        hasFlagSlash = true
-      }
-
-      return encodeName(value)
-    }
-
     for (const flag of nameFlags) {
       const encodeFixedText: MapText = (fixed) => spellFixedQueryText(fixed, 'queryName', encoding)
 
-      pairs.push(
-        toWrittenPair(fillQueryValue(flag.rawText, () => encodeFlagValue, encodeFixedText)),
-      )
-    }
-
-    if (hasFlagSlash) {
-      return
+      pairs.push(toWrittenPair(fillQueryValue(flag.rawText, () => encodeName, encodeFixedText)))
     }
 
     for (const name of parsed.optionalNames) {
@@ -1701,11 +1671,6 @@ export const compileTemplate = ({
       const map = isPlainObject(passed) ? passed : { [passedName]: passed }
 
       for (const [name, item] of toMapEntries(map)) {
-        // A name the template writes itself would not read back into the map.
-        if (isNameOf(name, takenNames)) {
-          return
-        }
-
         const writtenName = encodeName(name)
         const writtenValue = encodeQueryItem(item)
 
@@ -1719,42 +1684,20 @@ export const compileTemplate = ({
         return encodeSlot(values[name], toValueText)
       })
     }
-    const givenHost = fillOrigin(host)
-
-    // A value carried into a host from a path, as `a/b`, would move the URL to another host that
-    // still parses, so a delimiter there builds nothing.
-    if (hostDelimiterRegex.test(givenHost)) {
-      return
-    }
-
     // A host reads in any case and a parser spells it in punycode, so a value is written so too.
-    const filledHost = fixedAsciiHost ?? toAsciiHost(givenHost)
+    const filledHost = fixedAsciiHost ?? toAsciiHost(fillOrigin(host))
 
     // A parser writes a scheme in lowercase.
     const filledScheme = fillOrigin(scheme).toLowerCase()
     const filledPath = fillPlaceholders(isStrict ? strictPath : writtenPath, 'path')
     const givenFragment = isStrict ? strictFragment : writtenFragment
-    // The value that ends the template can hold a query, which is no part of the path.
-    const [ownPath] = filledPath.split(reservedEndRegex, 1)
-
-    if (isMoved || hasDotSegment(ownPath)) {
-      return
-    }
-
     const base = writeBase(`${filledScheme}://${filledHost}${filledPath}`, pairs)
     const filledFragment =
       givenFragment === undefined ? '' : `#${fillPlaceholders(givenFragment, 'fragment')}`
     const url = `${base}${writeQuery(orderPairs(pairs, values))}${filledFragment}`
-    const parsedUrl = parseUrl(url)
 
-    // A scheme or host value can move the URL to another scheme or host that still parses, as the
-    // scheme `https://evil.example/x?`, and a host value can hold a space no URL takes.
-    // biome-ignore lint/plugin: The host holds its port, which isHostOf leaves out.
-    if (!parsedUrl || !isHttpUrl(parsedUrl) || parsedUrl.host !== filledHost) {
-      return
-    }
-
-    if (parsedUrl.protocol !== `${filledScheme}:`) {
+    // A host value can hold a space no URL takes.
+    if (!parseUrl(url)) {
       return
     }
 

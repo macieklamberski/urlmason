@@ -422,7 +422,7 @@ A list right in front of a `{+x}`, as `{/options*}/{+source}`, shares its segmen
 
 A template may write a fragment, as `#!/video/{id}` or `{#x}`, and then reads only a URL that carries it. A value in it stops at a slash, as in a path, and `{+x}` and `{#x}` read as written. A template without a fragment reads a URL whatever its fragment.
 
-A value inside the name of a flag stops at a slash, as in a path, so a value with a slash builds no URL. Two flags whose names start alike each read their own pair, and a flag given twice reads as not exact, as does one written with an equals sign, as `?xml=`, whose main URL writes `?xml`.
+A value inside the name of a flag stops at a slash, as in a path, so a value with a slash builds a URL the table does not read, as `?a/b`. Two flags whose names start alike each read their own pair, and a flag given twice reads as not exact, as does one written with an equals sign, as `?xml=`, whose main URL writes `?xml`.
 
 A name holds one value, as RFC 6570 builds it. A template may write a name twice, as `/{user}/{user}`, and a URL may give a query name the template takes twice, as `?q=cats&q=cats`. Either reads only when every copy holds the same value, so `/alice/bob` and `?q=cats&q=dogs` read nothing. Servers differ on which copy of a query name they use, PHP the last, others the first or all of them, so urlmason picks none, and a `{&query*}` map keeps every copy in order for the caller to apply its server's rule. Copies of a name the `valueCase` mark covers hold the same value in any letter case, so `/Alice/alice` reads `alice`. A list in place of the one value would build back as `/alice,bob/alice,bob`.
 
@@ -433,7 +433,7 @@ A name holds one value, as RFC 6570 builds it. A template may write a name twice
 
 `{?query*}` and `{&query*}` read every pair the template doesn't name into a map, a name given twice as a list of its values, so a URL read and built again keeps every pair.
 
-A map that holds a name the template writes itself builds no URL, since the table would read that pair into the template's own value.
+A map that holds a name the template writes itself writes that pair after the template's own, as `?q=cats&q=dogs`, which the table does not read.
 
 </details>
 
@@ -540,12 +540,12 @@ With `{ isAnyHost: true }`, a row whose host is one placeholder reads a URL on a
 
 ### `table.buildUrl(key, values, options?)`
 
-Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. A value that would move the URL to another path, scheme or host returns `undefined`. The table's [`defaults`](#definetablerows-options) fill what the values leave out of the row they pick, and pick the row where the values alone build none. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
+Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. The table's [`defaults`](#definetablerows-options) fill what the values leave out of the row they pick, and pick the row where the values alone build none. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
 
 <details>
 <summary>Values a build refuses</summary>
 
-A build writes what the template writes for the values given. A URL that does not parse, as one with a space in its host, is left out, and the other templates of the row still build. A value a check refuses still builds nothing. A built URL can read back as other values, so `/go/{+target}` with `a b` builds `/go/a%20b`, which reads as `a%20b`. A string given to a passed query, as `{?extra*}` with `'hello'`, builds `?extra=hello`, which reads as the map `{ extra: 'hello' }`. An empty optional value, as `{?a}` with `''`, builds `?a=`, and both `?a=` and `?a` read back as `''`. A row of the same key that reads the built URL first reads it back in its own values, so `?channel_id={channelId}` with `UCabc` builds a URL a row `?channel_id=UC{channel}` reads as `{ channel: 'abc' }`. A URL another key reads by a template of another shape builds nothing, so a `{page}` of `feed` never builds the URL of a fixed `/feed` row. Two keys of one shape share their URLs, and a build-only row's URL builds whatever row reads it. The checks see each value as the URL writes it, so `a%20b` is checked as `a b`. A value that fails its check and one outside the types, such as a nested map or text cut inside an emoji, return `undefined`. The build doesn't fall back to an alias that has no place for the value, so a page that fails its check never builds the home feed. A value that only a row's own check refuses skips that row and moves on to the next one.
+A build writes what the template writes for the values given. A URL that does not parse, as one with a space in its host, is left out, and the other templates of the row still build. A value a check refuses still builds nothing, and so does a template the values do not fill. A value can move the URL, so `/posts/{id}` with `..` builds `/posts/..`, which a parser reads as `/`. A built URL can read back as other values, so `/go/{+target}` with `a b` builds `/go/a%20b`, which reads as `a%20b`. A string given to a passed query, as `{?extra*}` with `'hello'`, builds `?extra=hello`, which reads as the map `{ extra: 'hello' }`. An empty optional value, as `{?a}` with `''`, builds `?a=`, and both `?a=` and `?a` read back as `''`. A row of the same key that reads the built URL first reads it back in its own values, so `?channel_id={channelId}` with `UCabc` builds a URL a row `?channel_id=UC{channel}` reads as `{ channel: 'abc' }`. A URL another key reads builds too, so a `{page}` of `feed` builds the URL of a fixed `/feed` row. The checks see each value as the URL writes it, so `a%20b` is checked as `a b`. A value that fails its check and one outside the types, such as a nested map or text cut inside an emoji, return `undefined`. The build doesn't fall back to an alias that has no place for the value, so a page that fails its check never builds the home feed. A value that only a row's own check refuses skips that row and moves on to the next one.
 
 </details>
 
