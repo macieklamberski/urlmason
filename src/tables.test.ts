@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'bun:test'
-import {
-  decodePercent,
-  endsWithAnyOf,
-  isAnyOf,
-  isLocale,
-  isLooseMatch,
-  isString,
-  parseUrl,
-} from 'trousse'
+import { endsWithAnyOf, isAnyOf, isLocale, parseUrl } from 'trousse'
 import { defineTable, findHiddenRows } from './tables.js'
 import type {
   UrlBuildOptions,
-  UrlEncoding,
   UrlHiddenRow,
   UrlHosts,
   UrlMainOptions,
@@ -170,22 +161,24 @@ type ReadValues<Table extends { readUrl: (url: string) => { values: unknown } | 
   NonNullable<ReturnType<Table['readUrl']>>['values']
 
 describe('defineTable', () => {
-  describe('with a reserved value no URL holds as given', () => {
+  describe('with a reserved value a URL writes escaped', () => {
     const reserved = defineTable([
       { key: 'path', main: 'https://example.com/r/{+value}/feed' },
       { key: 'fragment', main: 'https://example.com/f{#value}' },
     ])
 
-    it('should build no pretty path a value with a space would read back as another', () => {
+    it('should build a pretty path value with a space escaped', () => {
       const value = { value: 'a b' }
+      const expected = 'https://example.com/r/a%20b/feed'
 
-      expect(reserved.buildUrl('path', value)).toBeUndefined()
+      expect(reserved.buildUrl('path', value)).toBe(expected)
     })
 
-    it('should build no pretty fragment a value with a quote would read back as another', () => {
+    it('should build a pretty fragment value with a quote escaped', () => {
       const value = { value: 'a"b' }
+      const expected = 'https://example.com/f#a%22b'
 
-      expect(reserved.buildUrl('fragment', value)).toBeUndefined()
+      expect(reserved.buildUrl('fragment', value)).toBe(expected)
     })
 
     it('should build a value given as the URL writes it', () => {
@@ -203,11 +196,12 @@ describe('defineTable', () => {
       expect(reserved.buildUrl('path', value, { rawValues })).toBe(expected)
     })
 
-    it('should build no value whose raw value decodes to another value', () => {
+    it('should build the value itself where its raw value decodes to it in another case', () => {
       const value = { value: 'win 64' }
       const rawValues = { value: 'Win%2064' }
+      const expected = 'https://example.com/r/win%2064/feed'
 
-      expect(reserved.buildUrl('path', value, { rawValues })).toBeUndefined()
+      expect(reserved.buildUrl('path', value, { rawValues })).toBe(expected)
     })
 
     it('should build a strict value with a space as RFC 6570 does', () => {
@@ -2402,14 +2396,15 @@ describe('defineTable', () => {
       expect(spacelessTags.buildUrl('tag', value)).toBeUndefined()
     })
 
-    it('should build nothing from values the URL reads back as others', () => {
+    it('should build values past ASCII in one host label as one punycode label', () => {
       const value = {
         a: 'café',
         b: 'café',
         c: 'café',
       }
+      const expected = 'https://xn--caf-caf-caf-dbbee.example.com/feed'
 
-      expect(labeledHosts.buildUrl('feed', value)).toBeUndefined()
+      expect(labeledHosts.buildUrl('feed', value)).toBe(expected)
     })
 
     it('should build nothing from text cut inside an emoji', () => {
@@ -2473,24 +2468,40 @@ describe('defineTable', () => {
       expect(checkedPages.buildUrls('page', value)).toEqual(expected)
     })
 
-    it('should build no URL of the key for a value that moves one of its URLs', () => {
+    it('should build the next row of the key for a value that moves the URL of the first', () => {
       const table = defineTable([
         { key: 'post', main: 'https://example.com/posts/{id}' },
         { key: 'post', main: 'https://example.com/post?id={id}' },
       ])
       const value = { id: '..' }
+      const expected = ['https://example.com/post?id=..']
 
-      expect(table.buildUrls('post', value)).toHaveLength(0)
+      expect(table.buildUrls('post', value)).toEqual(expected)
     })
 
-    it('should build no URL of the key for a value one of its URLs does not read back', () => {
+    it('should build the first row of the key for a reserved value with a space', () => {
       const table = defineTable([
         { key: 'go', main: 'https://example.com/go/{+target}' },
         { key: 'go', main: 'https://example.com/out?target={target}' },
       ])
       const value = { target: 'a b' }
+      const expected = ['https://example.com/go/a%20b']
 
-      expect(table.buildUrls('go', value)).toHaveLength(0)
+      expect(table.buildUrls('go', value)).toEqual(expected)
+    })
+
+    it('should build the main URL alone for a value an alias cannot write', () => {
+      const table = defineTable([
+        {
+          key: 'posts',
+          main: 'https://example.com/{username}/rss',
+          aliases: ['https://{username}.example.com/rss'],
+        },
+      ])
+      const value = { username: 'alice novak' }
+      const expected = ['https://example.com/alice%20novak/rss']
+
+      expect(table.buildUrls('posts', value)).toEqual(expected)
     })
 
     it('should build no URL of the key for a value holding a lone surrogate', () => {
@@ -4445,55 +4456,6 @@ describe('defineTable', () => {
           )
       }
 
-      const encodings: Array<UrlEncoding> = ['pretty', 'strict']
-      type Build = {
-        table: SpellingTable
-        row: UrlRow
-        sample: string
-        encoding: UrlEncoding
-      }
-      const builds: Array<Build> = tables
-        .flatMap((table) => table.rows.map((row) => ({ table, row })))
-        .flatMap((build) => samples.map((sample) => ({ ...build, sample })))
-        .flatMap((build) => encodings.map((encoding) => ({ ...build, encoding })))
-      const toHostname = (text: string): string | undefined => {
-        return parseUrl(`https://${text}`)?.hostname
-      }
-      const isReadBack = (given: UrlValue | undefined, read: UrlValue | undefined): boolean => {
-        if (!isString(given) || !isString(read)) {
-          return true
-        }
-
-        return isLooseMatch(decodePercent(read), given) || toHostname(given) === read
-      }
-      const toUrlMisreads = ({ table, row }: Build, values: UrlValues, url: string) => {
-        const { base } = values
-        const anyHost = isString(base) || Array.isArray(base) ? { base } : anyHostOptions
-        const read = table.readUrl(url) ?? table.readUrl(url, anyHost)
-
-        if (read?.key !== row.key) {
-          return []
-        }
-
-        return Object.entries(read.values)
-          .filter(([name, readValue]) => !isReadBack(values[name], readValue))
-          .map(([name, readValue]) => ({ url, name, given: values[name], readValue }))
-      }
-      const toMisreads = (build: Build) => {
-        const values = toValues(build.row, build.sample)
-        const select = (candidate: UrlRow) => {
-          return candidate.main === build.row.main
-        }
-        const options = {
-          select,
-          encoding: build.encoding,
-        }
-
-        return build.table
-          .buildUrls(build.row.key, values, options)
-          .flatMap((url) => toUrlMisreads(build, values, url))
-      }
-
       it('should read back the values of the URL it came from', () => {
         const value = tables.flatMap(toSources).flatMap(({ table, url }) => {
           const mainUrl = table.getMainUrl(url, strict)
@@ -4513,13 +4475,6 @@ describe('defineTable', () => {
 
         expect(value).toEqual(expected)
       })
-
-      it('should build only a URL that reads back the values it was built from', () => {
-        const value = builds.flatMap(toMisreads)
-        const expected: typeof value = []
-
-        expect(value).toEqual(expected)
-      })
     })
 
     it('should encode a URL built for a page', () => {
@@ -4531,11 +4486,12 @@ describe('defineTable', () => {
       expect(site?.buildUrl('site', value2, strict)).toBe(expected)
     })
 
-    it('should build no strict URL whose reserved value a parser writes otherwise', () => {
+    it('should build a strict reserved value with a question mark and quotes as given', () => {
       const table = defineTable([{ key: 'go', main: 'https://example.com/go/{+target}' }])
       const value = { target: "a?q='x'" }
+      const expected = "https://example.com/go/a?q='x'"
 
-      expect(table.buildUrl('go', value, { encoding: 'strict' })).toBeUndefined()
+      expect(table.buildUrl('go', value, { encoding: 'strict' })).toBe(expected)
     })
 
     it('should keep a parameter no row names in front of the fragment the main URL writes', () => {
@@ -5646,7 +5602,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('search', value, strict)).toBe(expected)
     })
 
-    const takenNames: Array<{ key: 'search' | 'feed' | 'article'; values: UrlValues }> = [
+    const takenNames: Array<{ key: 'search' | 'feed'; values: UrlValues }> = [
       {
         key: 'search',
         values: {
@@ -5664,15 +5620,6 @@ describe('defineTable', () => {
           },
         },
       },
-      {
-        key: 'article',
-        values: {
-          id: '12',
-          query: {
-            article5: '',
-          },
-        },
-      },
     ]
 
     it.each(takenNames)(
@@ -5681,6 +5628,18 @@ describe('defineTable', () => {
         expect(passedQueries.buildUrl(key, values)).toBeUndefined()
       },
     )
+
+    it('should build a passed query whose name opens with the text a placeholder follows', () => {
+      const value = {
+        id: '12',
+        query: {
+          article5: '',
+        },
+      }
+      const expected = 'https://example.com/spip.php?article12&article5='
+
+      expect(passedQueries.buildUrl('article', value)).toBe(expected)
+    })
 
     it('should build an equals sign in the name of a passed query escaped', () => {
       const value = {
@@ -8910,11 +8869,12 @@ describe('defineTable', () => {
       expect(built).toBe(expected)
     })
 
-    it('should build no URL from a raw reserved value a parser writes otherwise', () => {
+    it('should build a raw reserved value with a space escaped', () => {
       const table = defineTable([{ key: 'go', main: 'https://example.com/go/{+target}' }])
       const value = { target: 'a b' }
+      const expected = 'https://example.com/go/a%20b'
 
-      expect(table.buildUrl('go', value, { rawValues: { target: 'a b' } })).toBeUndefined()
+      expect(table.buildUrl('go', value, { rawValues: { target: 'a b' } })).toBe(expected)
     })
   })
 
@@ -13201,12 +13161,13 @@ describe('defineTable', () => {
       expect(snapshots.buildUrl('reader', value, strict)).toBe(expected)
     })
 
-    it('should build no pretty URL for a character outside the reserved and unreserved sets', () => {
+    it('should build a pretty URL with a space, a quote and a letter past ASCII escaped', () => {
       const value = {
         url: 'a b|"c"é[1]',
       }
+      const expected = 'https://reader.example.com/a%20b|%22c%22%C3%A9[1]'
 
-      expect(snapshots.buildUrl('reader', value)).toBeUndefined()
+      expect(snapshots.buildUrl('reader', value)).toBe(expected)
     })
 
     it('should encode a character outside the reserved and unreserved sets strictly', () => {
@@ -13236,20 +13197,22 @@ describe('defineTable', () => {
       expect(snapshots.buildUrl('reader', value, strict)).toBe(expected)
     })
 
-    it('should build no pretty URL for a value a parser escapes behind its question mark', () => {
+    it('should build a pretty URL with a quote behind the question mark of its value escaped', () => {
       const value = {
         url: "https://example.com/?q=it's",
       }
+      const expected = 'https://reader.example.com/https://example.com/?q=it%27s'
 
-      expect(snapshots.buildUrl('reader', value)).toBeUndefined()
+      expect(snapshots.buildUrl('reader', value)).toBe(expected)
     })
 
-    it('should build no pretty URL for a value with a bare percent sign', () => {
+    it('should build a pretty URL with an escape kept and a bare percent sign escaped', () => {
       const value = {
         url: '100%/%41%zz',
       }
+      const expected = 'https://reader.example.com/100%25/%41%25zz'
 
-      expect(snapshots.buildUrl('reader', value)).toBeUndefined()
+      expect(snapshots.buildUrl('reader', value)).toBe(expected)
     })
 
     it('should keep an escape and encode a bare percent sign strictly', () => {

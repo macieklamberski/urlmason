@@ -43,7 +43,6 @@ import {
   type CompiledTemplate,
   compileTemplate,
   encodeLiteral,
-  encodeReservedSlot,
   type FlagValueCheck,
   type ListSplit,
   type ParsedTemplate,
@@ -60,7 +59,6 @@ import {
   toValueParts,
 } from './templates.js'
 import type {
-  UrlEncoding,
   UrlHiddenRow,
   UrlHosts,
   UrlLenient,
@@ -77,12 +75,10 @@ import {
   lowercaseMarked,
   type RowCheckFunction,
   toCheckFunctions,
-  toPipedText,
 } from './utils/checks.js'
 import {
   isUtf8Text,
   singleEscapeRegex,
-  toDecodedText,
   toLowerCaseValue,
   toUpperCaseEscapes,
 } from './utils/escapes.js'
@@ -126,7 +122,7 @@ import {
   toUrlJobValues,
   toWrittenPathOffset,
 } from './utils/urls.js'
-import { isTypedValue, toCheckParams, toSlotText } from './utils/values.js'
+import { isTypedValue, toCheckParams } from './utils/values.js'
 
 // A template of a row, with the table's checks and marks it is read and built under.
 type RowTemplateOptions = {
@@ -994,52 +990,8 @@ const compileRowTemplate = ({
   const hostNames = toPlaceholderNames(host)
   const { checkNames } = toTemplateNames(built)
 
-  // Whether a value reads back as it was built: decoded, a reserved value as a pretty build writes
-  // it, a host value in any case and in punycode, and a passed query that is no map as the one pair
-  // under its own name a read gives.
-  const isReadBack = (
-    placeholder: string,
-    value: UrlValue,
-    readValue: UrlValue | undefined,
-    encoding: UrlEncoding = 'pretty',
-    rawValue?: UrlValue,
-  ): boolean => {
-    const name = toBareName(placeholder)
-
-    // A reserved value reads as the URL writes it. A strict build reads back as RFC 6570 writes
-    // it, `a b` as `a%20b`, and a pretty one as given, as `a%20b` and not `a b`, or as its raw value.
-    if (everyReservedName.includes(name)) {
-      const readText = toPipedText(pipeNames, name, toSlotText(readValue ?? '', placeholder))
-
-      if (encoding === 'strict') {
-        const part = reservedNames.includes(name) ? 'path' : 'fragment'
-
-        return toPipedText(pipeNames, name, encodeReservedSlot(value, part, encoding)) === readText
-      }
-
-      const isRawRead =
-        isString(value) &&
-        isString(rawValue) &&
-        decodePercent(rawValue) === value &&
-        toPipedText(pipeNames, name, rawValue) === readText
-
-      return toPipedText(pipeNames, name, toSlotText(value, placeholder)) === readText || isRawRead
-    }
-
-    const builtValue =
-      name === parsed.passedName && !isPlainObject(value) ? { [name]: value } : value
-    const text = toDecodedText(toSlotText(builtValue, placeholder))
-    const readText = toDecodedText(toSlotText(readValue ?? '', placeholder))
-
-    if (name === jobs.schemeName || hostNames.includes(name)) {
-      return isAnyOf(toAsciiHost(text), readText, (value) => value.toLowerCase())
-    }
-
-    return text === readText
-  }
-
-  // A template whose placeholders the values do not all fill builds no URL. One it builds reads
-  // back the values it was built from, and the checks see them as the URL writes them.
+  // A template whose placeholders the values do not all fill builds no URL, and the checks see
+  // the values as the URL writes them.
   const getUrl: RowTemplate['getUrl'] = (
     givenParams,
     encoding,
@@ -1129,18 +1081,12 @@ const compileRowTemplate = ({
       return { refusal }
     }
 
-    // A value that moves or breaks the URL builds none, as one a check refuses.
-    if (!url || !writtenParams) {
-      return { refusal: 'table' }
+    // A value no URL can hold, as a space in a host, builds none on this template.
+    if (!url || !parsedUrl) {
+      return {}
     }
 
-    const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
-      const name = toBareName(placeholder)
-
-      return isReadBack(placeholder, value, readValues[name], encoding, caseRawValues[name])
-    })
-
-    return isBuiltAsGiven ? { url } : { refusal: 'table' }
+    return { url }
   }
 
   const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {

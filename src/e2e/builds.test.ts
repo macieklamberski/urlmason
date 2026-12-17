@@ -3,13 +3,9 @@ import fc from 'fast-check'
 import type { UrlMatch } from '../types.js'
 import { encodings, runOptions } from './constants.js'
 import {
-  buildCase,
-  getRow,
   namedConfigurations,
   normalizeValues,
-  readByRow,
   selectRow,
-  toReadValues,
   toTableCase,
   urlCase,
 } from './generators.js'
@@ -17,27 +13,6 @@ import type { PropertyRow, RowSpec } from './types.js'
 
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   const configurations = fc.constant(configuration)
-
-  it('should read every built URL back as its key and values', () => {
-    const property = fc.property(buildCase(configurations), (buildCase) => {
-      const row = getRow(buildCase)
-
-      for (const encoding of encodings) {
-        const expected = normalizeValues(toReadValues(buildCase), encoding)
-
-        const urls = buildCase.table.buildUrls(row.key, buildCase.values, {
-          ...selectRow(row.id),
-          encoding,
-        })
-
-        for (const url of urls) {
-          expect(readByRow(buildCase, url, encoding)).toEqual(expected)
-        }
-      }
-    })
-
-    fc.assert(property, runOptions)
-  })
 
   it('should build a read URL again from its key and values, and read that build the same', () => {
     const property = fc.property(urlCase(configurations), (urlCase) => {
