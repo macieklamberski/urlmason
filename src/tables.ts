@@ -30,6 +30,7 @@ import type {
   HostHint,
   OriginNames,
   RawParams,
+  RawRead,
   ReadOrigin,
   RowTemplate,
   TableContext,
@@ -234,6 +235,21 @@ const validateRowTemplate = ({
 }
 
 // A template as two functions: the values of a URL it takes, and its URL for a page's values.
+// Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
+// reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
+const hasNonUtf8Value = (template: RowTemplate, rawRead: RawRead): boolean => {
+  const values = Object.entries(rawRead.params)
+    .filter(([name]) => !template.reservedValueNames.includes(name))
+    .map(([, param]) => param.value)
+  // A passed query takes every pair no other part of the template names.
+  const passedPairs =
+    template.passedName === undefined
+      ? []
+      : rawRead.pairs.filter((pair) => !isNamed(pair, template.takenNames))
+
+  return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
+}
+
 const compileRowTemplate = ({
   built,
   row,
@@ -799,19 +815,6 @@ const compileRowTemplate = ({
     pipeNames,
   })
 
-  const hasNonUtf8Value: RowTemplate['hasNonUtf8Value'] = (rawRead) => {
-    const values = Object.entries(rawRead.params)
-      .filter(([name]) => !everyReservedName.includes(name))
-      .map(([, param]) => param.value)
-    // A passed query takes every pair no other part of the template names.
-    const passedPairs =
-      parsed.passedName === undefined
-        ? []
-        : rawRead.pairs.filter((pair) => !isNamed(pair, parsed.takenNames))
-
-    return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
-  }
-
   // A reserved value reads as written, and a host takes no escape a parser keeps. A list is
   // spelled a segment at a time, its slashes kept.
   const toMainSpelling = (name: string, rawParam: RawParams[string]): string => {
@@ -1093,7 +1096,6 @@ const compileRowTemplate = ({
     isNamedHost: jobs.hostName !== undefined || !host.includes('{'),
     readParams,
     readRawParams,
-    hasNonUtf8Value,
     isSlashFree,
     isSlashRun,
     pipeNames,
@@ -1444,7 +1446,7 @@ const createTable = <const Row extends UrlRow>({
     // pair an alias keeps can land in the main URL's passed query.
     const mainRawRead = isStrict ? readRawParams(readBack) : undefined
 
-    if (mainRawRead && readBack.template.hasNonUtf8Value(mainRawRead)) {
+    if (mainRawRead && hasNonUtf8Value(readBack.template, mainRawRead)) {
       return
     }
 
