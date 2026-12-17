@@ -737,8 +737,9 @@ export const createReads = <Row extends UrlRow>(
     // A value the value case mark lowercased needed the mark, and one already in lowercase did not.
     const isLenientMatch =
       found.isMarkNeeded || found.lowercaseNames.length > 0 || valuesRead?.isRespelled === true
+    const { fixedScheme } = found.template
     const isSchemeRewritten =
-      found.template.isHttpsWritten && found.tableUrl.url.protocol === 'http:'
+      fixedScheme !== undefined && found.tableUrl.url.protocol !== `${fixedScheme}:`
     const rawValues = valuesRead && found.template.toRawValues(valuesRead, origin)
 
     return toMatch({

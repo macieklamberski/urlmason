@@ -1,4 +1,4 @@
-import { isAnyOf, omit, parseUrl, startsWithAnyOf } from 'trousse'
+import { isAnyOf, omit, parseUrl } from 'trousse'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
@@ -16,7 +16,6 @@ import { isSameValue } from '../utils/values.js'
 import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } from './context.js'
 
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
-const httpSchemeRegex = /^http:/
 
 // The main URL a table writes for a URL it reads, and the reads that check it.
 export type TableMains = {
@@ -129,18 +128,10 @@ export const createMains = <Row extends UrlRow>(
       return
     }
 
-    // An `https` URL read by its row's main template stays `https`, as it does on an exact read.
-    const isSchemeKept = !template.isAlias && url.protocol === 'https:'
-    const base = isSchemeKept ? rawUrl.base.replace(httpSchemeRegex, 'https:') : rawUrl.base
-    const mainUrl = `${base}${writeQuery(rawUrl.pairs)}`
+    const mainUrl = `${rawUrl.base}${writeQuery(rawUrl.pairs)}`
 
     // A port the main URL cannot keep, as one on a host it writes itself, leaves the URL as it is.
     if (url.port && parseUrl(mainUrl)?.port !== url.port) {
-      return
-    }
-
-    // An `https` URL is never written down to `http`.
-    if (url.protocol === 'https:' && startsWithAnyOf(mainUrl, 'http:')) {
       return
     }
 
@@ -202,8 +193,7 @@ export const createMains = <Row extends UrlRow>(
       return
     }
 
-    // The origin is the one the main URL writes, so an `https` URL on an `http` template keeps
-    // `https`, and a port stays.
+    // The origin is the one the main URL writes, so a port stays.
     const builtUrl = templateUrl.replace(originRegex, parsedMainUrl.origin)
 
     // A reserved value holds the query, which stays as the value writes it.
