@@ -738,8 +738,9 @@ export const createReads = <Row extends UrlRow>(
     const isLenientMatch =
       found.isMarkNeeded || found.lowercaseNames.length > 0 || valuesRead?.isRespelled === true
     const { fixedScheme } = found.template
-    const isSchemeRewritten =
-      fixedScheme !== undefined && found.tableUrl.url.protocol !== `${fixedScheme}:`
+    const { port, protocol } = found.tableUrl.url
+    // A URL with a port keeps its origin in its main URL, the scheme included.
+    const isSchemeRewritten = fixedScheme !== undefined && !port && protocol !== `${fixedScheme}:`
     const rawValues = valuesRead && found.template.toRawValues(valuesRead, origin)
 
     return toMatch({

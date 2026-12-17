@@ -1865,6 +1865,15 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(false)
     })
 
+    it('should mark a URL with a port as exact under the scheme its row does not write', () => {
+      const table = defineTable([{ key: 'posts', main: 'http://example.com/{username}/feed' }])
+      const value = 'https://example.com:8443/alice/feed'
+      const match = table.readUrl(value)
+
+      expect(table.getMainUrl(value)).toBe(value)
+      expect(match?.isExactMatch).toBe(true)
+    })
+
     it('should read a value from the query', () => {
       const value = 'https://www.example.com/player?video=x8abc&autoplay=1'
       const expected: UrlValues = { videoId: 'x8abc' }
