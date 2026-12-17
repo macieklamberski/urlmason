@@ -26,6 +26,11 @@ import type { SiteOrigin, TableUrl } from '../utils/urls.js'
 
 // One URL of a row: its main one or an alias.
 export type RowTemplate = {
+  // What the template is.
+  rowIndex: number
+  isAlias: boolean
+  // The template as the row writes it.
+  text: string
   // The placeholders but the open tail, a list as `name*`.
   names: Array<string>
   // The query names a URL may carry, as `{?max-results,q}` or, behind a query, `{&q}`.
@@ -36,10 +41,6 @@ export type RowTemplate = {
   restName?: string
   // The pairs no other part of the template names, as `query` of `{?query*}`.
   passedName?: string
-  rowIndex: number
-  isAlias: boolean
-  // The template as the row writes it.
-  text: string
   // The query parameters the template sets itself.
   ownNames: Array<string>
   // The placeholders of the host, which a URL reads in any case.
@@ -48,22 +49,41 @@ export type RowTemplate = {
   // value from, as `id={id}`.
   fixedQuery: Array<[name: string, value: string]>
   valueNames: Array<string>
-  // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-  // the pair holds another value than the template takes or spells the name in another case or
-  // escapes it otherwise.
-  readOwnPair: (
-    pair: QueryPair,
-    values: Record<string, UrlValue>,
-  ) => Array<[name: string, value: string]> | undefined
+  // The names the template reads as written, `{+name}` and `{#name}`.
+  reservedValueNames: Array<string>
+  // The reserved values of the path and the fragment the pipe escape mark covers.
+  pipeNames: Array<string>
+  // Every value the template writes, the names a check or a value case mark may give.
+  checkNames: Array<string>
+  // Whether the host is one a row writes or `hosts` lists, fixed text or one placeholder, not a
+  // tenant's label, which only the tenant `www` mark reads `www` in front of.
+  isNamedHost: boolean
+  // Whether the trailing slash mark covers the template.
+  isSlashFree: boolean
+  // Whether the slash run mark covers the template.
+  isSlashRun: boolean
+  // The path without its trailing slash and the own parameter names, with every value left out,
+  // and whether the path has an open tail. Two templates of one shape differ only in their values
+  // and host, as two rows for two values of `format`.
+  shape: string
+  // The length of the text a URL the template takes holds outside its values, the trailing slash
+  // of the path left out.
+  fixedTextLength: number
+  // The path segments in front of an open tail or a reserved value, and infinity for a template
+  // without one.
+  openDepth: number
+  // Whether the template writes a fragment, which a URL it takes has to carry.
+  hasFragment: boolean
+  // The flags whose name holds a value, as `?article{id}`.
+  nameFlagCount: number
+
+  // How it reads a URL.
   // The host and path a URL the template takes matches, as given and with an optional `www`.
   asGivenRegex: RegExp
   getOptionalWwwRegex: () => RegExp
   hostHint?: HostHint
   // Whether the template reads a URL on a host, as a read gates the host.
   takesHost: (hostname: string, isWwwOptional?: boolean) => boolean
-  // Whether the host is one a row writes or `hosts` lists, fixed text or one placeholder, not a
-  // tenant's label, which only the tenant `www` mark reads `www` in front of.
-  isNamedHost: boolean
   // The values of a URL the template takes, read as given or with an optional `www`, and with the
   // other trailing slash where its mark covers the template. A row read on the stand-in host gets
   // the scheme, host and base the URL is read under.
@@ -74,12 +94,8 @@ export type RowTemplate = {
     origin?: ReadOrigin,
   ) => TemplateRead | undefined
   // The values of a URL as it spells them, sliced at the offsets of the decoded read's matches,
-  // read only from a URL written as the template is, or in a spelling a mark covers, then written
-  // in the template's spelling. A respelled read also takes the other trailing slash and a run of
-  // slashes where the marks cover them, and a case-free one fixed text in any case. A loose read
-  // takes the URL as the decoded read took it: each escape in its pretty spelling and a pair
-  // given twice with one value. A flag-folded read takes an escaped letter past ASCII in another
-  // case too, as a decoded read with the `i` flag does.
+  // read only from a URL written as the template is or in a spelling a mark covers, then written
+  // in the template's spelling.
   readRawParams: (
     tableUrl: TableUrl,
     matches: ReadMatches,
@@ -94,44 +110,23 @@ export type RowTemplate = {
   // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
   // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
   hasNonUtf8Value: (rawRead: RawRead) => boolean
-  // Whether the trailing slash mark covers the template.
-  isSlashFree: boolean
-  // Whether the slash run mark covers the template.
-  isSlashRun: boolean
-  // The reserved values of the path and the fragment the pipe escape mark covers.
-  pipeNames: Array<string>
-  // The names the template reads as written, `{+name}` and `{#name}`.
-  reservedValueNames: Array<string>
-  // The template's URL with values written as they were read, and the pairs no row names kept.
-  getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
+  // The values the template reads from a pair it sets itself or a flag of it, or undefined where
+  // the pair holds another value than the template takes, or spells or escapes the name otherwise.
+  readOwnPair: (
+    pair: QueryPair,
+    values: Record<string, UrlValue>,
+  ) => Array<[name: string, value: string]> | undefined
+  // Whether a pair is one of the flags whose name holds a value.
+  isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
   // Each value as the URL spells it: a list as its segments, a passed query as a map, and the
   // scheme, host and base of an any-host read as the origin gives them.
   toRawValues: (rawRead: RawRead, origin?: ReadOrigin) => UrlRawValues
-  // A pair as a URL spells it, in the spelling a build of the row writes.
-  spellUrlPair: CompiledTemplate['spellUrlPair']
-  // The scheme the template writes itself, which its main URL writes whatever the URL has.
-  fixedScheme: string | undefined
+
+  // How it builds a URL.
   // The checks that refuse the values, the table's before the row's, or none where they pass.
   toRefusal: (params: Record<string, UrlValue>) => BuiltUrl['refusal']
   // The names whose values a check refuses, the table's or the row's.
   toRefusedNames: (params: Record<string, UrlValue>) => Array<string>
-  // The path without its trailing slash and the own parameter names, with every value left out,
-  // and whether the path has an open tail. Two templates of one shape differ only in their values
-  // and host, as two rows for two values of `format`.
-  shape: string
-  // The length of the text a URL the template takes holds outside its values, the trailing slash
-  // of the path left out.
-  fixedTextLength: number
-  // The path segments in front of an open tail or a reserved value, and infinity for a template
-  // without one.
-  openDepth: number
-  // Whether the template writes a fragment, which a URL it takes has to carry.
-  hasFragment: boolean
-  // The flags whose name holds a value, as `?article{id}`, and whether a pair is one of them.
-  nameFlagCount: number
-  isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
-  // Every value the template writes, the names a check or a value case mark may give.
-  checkNames: Array<string>
   // A page's origin fills the slots that hold the scheme, the host and the tenant domain.
   getUrl: (
     params?: UrlValues,
@@ -144,6 +139,14 @@ export type RowTemplate = {
   ) => BuiltUrl
   // The template's URL for the values, neither checked nor read back.
   fillUrl: (params: UrlValues) => string | undefined
+
+  // How it writes a main URL.
+  // The scheme the template writes itself, which its main URL writes whatever the URL has.
+  fixedScheme: string | undefined
+  // The template's URL with values written as they were read, and the pairs no row names kept.
+  getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
+  // A pair as a URL spells it, in the spelling a build of the row writes.
+  spellUrlPair: CompiledTemplate['spellUrlPair']
 }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
