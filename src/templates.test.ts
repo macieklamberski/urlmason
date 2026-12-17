@@ -696,15 +696,14 @@ describe('defineTable', () => {
       expect(table.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build a host value of fullwidth digits in ASCII', () => {
+    it('should build no URL for a host value a parser reads as an address', () => {
       const table = defineTable([{ key: 'shop', main: 'https://{host}/shop/{id}' }])
       const value = {
         host: '１２３４５',
         id: '1',
       }
-      const expected = 'https://12345/shop/1'
 
-      expect(table.buildUrl('shop', value)).toBe(expected)
+      expect(table.buildUrl('shop', value)).toBeUndefined()
     })
 
     it('should write a host value in lowercase', () => {
@@ -789,12 +788,11 @@ describe('defineTable', () => {
       expect(table.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build a host value outside ASCII that holds an at sign without the text in front of it', () => {
+    it('should build nothing for a host value that holds an at sign', () => {
       const table = defineTable([{ key: 'feed', main: 'https://{site}.example.com/feed' }])
       const value = { site: 'news@café' }
-      const expected = 'https://xn--caf-dma.example.com/feed'
 
-      expect(table.buildUrl('feed', value)).toBe(expected)
+      expect(table.buildUrl('feed', value)).toBeUndefined()
     })
 
     it('should build the next row of the key for a reserved value that moves the path into a query', () => {

@@ -338,6 +338,9 @@ const listSplitRegex = /\{\/(?<list>[\w-]+)\*\}\/\{\+(?<reserved>[\w-]+)\}/
 const fragmentSuffixRegex = /\{#([\w-]+)\}$/
 const wholePlaceholderRegex = /^\{([\w-]+)\}$/
 
+// The characters that end a host in a URL.
+const hostDelimiterRegex = /[/?#@\\]/
+
 // The label a host label is converted in front of.
 const contextLabel = 'example'
 
@@ -1684,8 +1687,16 @@ export const compileTemplate = ({
         return encodeSlot(values[name], toValueText)
       })
     }
+    const givenHost = fillOrigin(host)
+
+    // A value carried into a host from a path, as `a/b`, would move the URL to another host that
+    // still parses, so a delimiter there builds nothing.
+    if (hostDelimiterRegex.test(givenHost)) {
+      return
+    }
+
     // A host reads in any case and a parser spells it in punycode, so a value is written so too.
-    const filledHost = fixedAsciiHost ?? toAsciiHost(fillOrigin(host))
+    const filledHost = fixedAsciiHost ?? toAsciiHost(givenHost)
 
     // A parser writes a scheme in lowercase.
     const filledScheme = fillOrigin(scheme).toLowerCase()
@@ -1695,9 +1706,16 @@ export const compileTemplate = ({
     const filledFragment =
       givenFragment === undefined ? '' : `#${fillPlaceholders(givenFragment, 'fragment')}`
     const url = `${base}${writeQuery(orderPairs(pairs, values))}${filledFragment}`
+    const parsedUrl = parseUrl(url)
 
-    // A host value can hold a space no URL takes.
-    if (!parseUrl(url)) {
+    // A scheme or host value can move the URL to another scheme or host that still parses, as the
+    // scheme `https://evil.example/x?`, and a host value can hold a space no URL takes.
+    // biome-ignore lint/plugin: The host holds its port, which isHostOf leaves out.
+    if (!parsedUrl || parsedUrl.host !== filledHost) {
+      return
+    }
+
+    if (parsedUrl.protocol !== `${filledScheme}:`) {
       return
     }
 

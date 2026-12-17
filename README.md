@@ -540,7 +540,7 @@ With `{ isAnyHost: true }`, a row whose host is one placeholder reads a URL on a
 
 ### `table.buildUrl(key, values, options?)`
 
-Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. The table's [`defaults`](#definetablerows-options) fill what the values leave out of the row they pick, and pick the row where the values alone build none. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
+Builds the first URL the values fill, or `undefined`. The key's rows are tried in order, each row's main URL before its aliases. A value that would move the URL to another host or scheme returns `undefined`. The table's [`defaults`](#definetablerows-options) fill what the values leave out of the row they pick, and pick the row where the values alone build none. `{ select }` limits the rows to the ones a function picks, `{ encoding }` picks the spelling, and `{ rawValues }` keeps [a raw `+`](#plus-signs) a URL wrote. A key no row holds throws, which the typecheck catches where the rows spell their keys out.
 
 <details>
 <summary>Values a build refuses</summary>

@@ -2336,29 +2336,26 @@ describe('defineTable', () => {
       expect(journalHosts.buildUrl('journal', value)).toBeUndefined()
     })
 
-    it('should build a host label holding a slash', () => {
+    it('should build nothing from a host label holding a slash', () => {
       const value = { journal: 'attacker.example/x' }
-      const expected = 'https://attacker.example/x.example.com/feed'
 
-      expect(journalHosts.buildUrl('journal', value)).toBe(expected)
+      expect(journalHosts.buildUrl('journal', value)).toBeUndefined()
     })
 
-    it('should build a host label holding an at sign', () => {
+    it('should build nothing from a host label holding an at sign', () => {
       const value = { journal: 'user@attacker' }
-      const expected = 'https://user@attacker.example.com/feed'
 
-      expect(journalHosts.buildUrl('journal', value)).toBe(expected)
+      expect(journalHosts.buildUrl('journal', value)).toBeUndefined()
     })
 
-    it('should build a host holding a query', () => {
+    it('should build nothing from a host holding a query', () => {
       const table = defineTable([{ key: 'site', main: '{scheme}://{host}{/base*}/feed' }])
       const value = {
         scheme: 'https',
         host: 'attacker.example?x=https://example.com',
       }
-      const expected = 'https://attacker.example?x=https://example.com/feed'
 
-      expect(table.buildUrl('site', value)).toBe(expected)
+      expect(table.buildUrl('site', value)).toBeUndefined()
     })
 
     it('should write back the URL it read', () => {
@@ -10327,26 +10324,24 @@ describe('defineTable', () => {
       expect(builtFeeds.buildUrl('docs', value)).toBe(expected)
     })
 
-    it('should build a scheme value that holds another URL', () => {
+    it('should build no URL from a scheme value that holds another URL', () => {
       const value = {
         scheme: 'https://evil.example/x?',
         host: 'example.com',
         id: '5',
       }
-      const expected = 'https://evil.example/x?://example.com/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
+      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
     })
 
-    it('should build a scheme value with a leading space', () => {
+    it('should build no URL from a scheme value with a leading space', () => {
       const value = {
         scheme: ' https',
         host: 'example.com',
         id: '5',
       }
-      const expected = ' https://example.com/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
+      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
     })
 
     it('should build a URL under a scheme other than http or https', () => {
@@ -10360,26 +10355,24 @@ describe('defineTable', () => {
       expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build a host value with a line break', () => {
+    it('should build no URL from a host value with a line break', () => {
       const value = {
         scheme: 'https',
         host: 'exam\nple.com',
         id: '5',
       }
-      const expected = 'https://exam\nple.com/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
+      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
     })
 
-    it('should build a host value a parser reads as an address', () => {
+    it('should build no URL from a host value a parser reads as another host', () => {
       const value = {
         scheme: 'https',
         host: '12345',
         id: '5',
       }
-      const expected = 'https://12345/u/5/feed'
 
-      expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
+      expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
     })
 
     it('should build no URL from a list of empty items in a slot of one value', () => {
@@ -10410,12 +10403,11 @@ describe('defineTable', () => {
       expect(builtFeeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build a host value that holds an escape', () => {
+    it('should build no URL for a host value a parser reads as another host', () => {
       const table = defineTable([{ key: 'site', main: 'https://{host}/feed' }])
       const value = { host: 'ex%41mple.com' }
-      const expected = 'https://ex%41mple.com/feed'
 
-      expect(table.buildUrl('site', value)).toBe(expected)
+      expect(table.buildUrl('site', value)).toBeUndefined()
     })
   })
 
