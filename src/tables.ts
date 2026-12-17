@@ -947,9 +947,16 @@ const compileRowTemplate = ({
     }
 
     for (const name of parsed.optionalNames) {
-      if (rawParams[name]) {
-        pairs.push(toPair(`${name}=${fillValue(name, 'query')}`))
+      if (!rawParams[name]) {
+        continue
       }
+
+      const value = fillValue(name, 'query')
+      // A name the URL gives with no `=` is written with none.
+      const isBare =
+        !value && rawRead.pairs.some((pair) => pair.name === name && pair.rawValue === undefined)
+
+      pairs.push(toPair(isBare ? name : `${name}=${value}`))
     }
 
     const filledPath = fillText(path, 'path')

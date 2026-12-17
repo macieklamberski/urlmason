@@ -10574,10 +10574,10 @@ describe('defineTable', () => {
       expect(table.buildUrl('posts', value)).toBe(expected)
     })
 
-    it('should write an optional name given without a value with an equals sign', () => {
+    it('should keep an optional name given without a value as written in the main URL', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
-      const expected = 'https://example.com/posts?page='
+      const expected = 'https://example.com/posts?page'
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
