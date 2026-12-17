@@ -225,9 +225,9 @@ export const createMains = <Row extends UrlRow>(
   }
 
   // Whether another row of the source's key reads the main URL by its own main template, as
-  // `/us/podcast/{id}` beside `/{locale}/podcast/{id}`, and writes it as its own main URL. Its
-  // values are named by its own template, so they are not checked against the source's.
-  const isKeyMain = (readBack: FoundTemplate, source: FoundTemplate, mainUrl: string): boolean => {
+  // `/us/podcast/{id}` beside `/{locale}/podcast/{id}`, and writes a main URL for it. Its values
+  // are named by its own template, so they are not checked against the source's.
+  const isKeyMain = (readBack: FoundTemplate, source: FoundTemplate): boolean => {
     const { rowIndex, isAlias } = readBack.template
 
     if (isAlias || context.rows[rowIndex].key !== context.rows[source.template.rowIndex].key) {
@@ -238,7 +238,7 @@ export const createMains = <Row extends UrlRow>(
 
     return (
       rawRead !== undefined &&
-      writeMainUrl(readBack.template, readBack.tableUrl, rawRead) === mainUrl
+      writeMainUrl(readBack.template, readBack.tableUrl, rawRead) !== undefined
     )
   }
 
@@ -264,7 +264,7 @@ export const createMains = <Row extends UrlRow>(
       (!readBack.template.isAlias && readBack.template.text === sourceMain.text)
 
     if (!isSourceMain) {
-      if (!isKeyMain(readBack, source, mainUrl)) {
+      if (!isKeyMain(readBack, source)) {
         return
       }
 

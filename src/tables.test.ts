@@ -3285,6 +3285,21 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write the main URL of a row of the same key that reads it first', () => {
+      const table = defineTable([
+        { key: 'podcast', main: 'http://example.com/us/podcast/{id}' },
+        {
+          key: 'podcast',
+          main: '{scheme}://example.com/{locale}/podcast/{id}',
+          aliases: ['{scheme}://old.example.com/{locale}/{id}'],
+        },
+      ])
+      const value = 'https://old.example.com/us/1'
+      const expected = 'http://example.com/us/podcast/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should write http in a strict main URL of a template that writes http', () => {
       const value = 'https://legacy.example.com/feed.xml'
       const expected = 'http://legacy.example.com/feed.xml'
@@ -15561,13 +15576,14 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value, { base: '/blog' })).toBeUndefined()
     })
 
-    it('should return undefined for an https URL the main URL writes on http', () => {
+    it('should write http for an https URL the main URL writes on http', () => {
       const table = defineTable([
         { key: 'feed', main: 'http://{host}/feed/{id}', aliases: ['https://{host}/f/{id}'] },
       ])
       const value = 'https://example.org/f/1'
+      const expected = 'http://example.org/feed/1'
 
-      expect(table.getMainUrl(value, anyHostOptions)).toBeUndefined()
+      expect(table.getMainUrl(value, anyHostOptions)).toBe(expected)
     })
 
     it('should return undefined for a URL with credentials', () => {

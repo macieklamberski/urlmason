@@ -693,11 +693,6 @@ export const createReads = <Row extends UrlRow>(
     const [main] = context.parsedRows[match.row.rootRowIndex]
     const scheme = main.jobs.schemeName === undefined ? main.scheme.toLowerCase() : origin.scheme
 
-    // An `https` URL is never written down to `http`.
-    if (origin.scheme === 'https' && scheme === 'http') {
-      return
-    }
-
     const base = origin.writtenBase ? `/${origin.writtenBase.join('/')}` : ''
     const rest = standInMainUrl.slice(standInOrigin.length)
     const mainUrl = parseUrl(`${scheme}://${origin.host}${base}${rest}`)?.href

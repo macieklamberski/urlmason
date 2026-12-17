@@ -1550,6 +1550,11 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
+    // Another row of the key reads the main URL first, so the main URL is the one that row writes.
+    if (readBack.template.rowIndex !== found.template.rowIndex) {
+      return writeOwnMainUrl(mainUrl, writeOptions, origin)
+    }
+
     // A strict build writes `caf%E9` and `caf%25E9` alike as `caf%25E9`, both read as one value. A
     // pair an alias keeps can land in the main URL's passed query.
     const mainRawRead = isStrict ? readRawParams(readBack) : undefined
