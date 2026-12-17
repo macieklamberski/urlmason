@@ -107,9 +107,6 @@ export type RowTemplate = {
     isTailTaken?: boolean,
     isFlagFolded?: boolean,
   ) => RawRead | undefined
-  // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
-  // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
-  hasNonUtf8Value: (rawRead: RawRead) => boolean
   // The values the template reads from a pair it sets itself or a flag of it, or undefined where
   // the pair holds another value than the template takes, or spells or escapes the name otherwise.
   readOwnPair: (
