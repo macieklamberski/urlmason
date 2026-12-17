@@ -2484,6 +2484,20 @@ describe('defineTable', () => {
       expect(table.buildUrls('go', value)).toHaveLength(0)
     })
 
+    it('should build the main URL alone for a value an alias cannot write', () => {
+      const table = defineTable([
+        {
+          key: 'posts',
+          main: 'https://example.com/{username}/rss',
+          aliases: ['https://{username}.example.com/rss'],
+        },
+      ])
+      const value = { username: 'alice novak' }
+      const expected = ['https://example.com/alice%20novak/rss']
+
+      expect(table.buildUrls('posts', value)).toEqual(expected)
+    })
+
     it('should build no URL of the key for a value holding a lone surrogate', () => {
       const table = defineTable([
         { key: 'post', main: 'https://example.com/posts/{id}' },

@@ -1129,9 +1129,12 @@ const compileRowTemplate = ({
       return { refusal }
     }
 
-    // A value that moves or breaks the URL builds none, as one a check refuses.
+    // A value that moves or breaks the main URL builds none, as one a check refuses. An alias it
+    // breaks builds no URL itself, so the row's other spellings still build.
+    const unbuilt: BuiltUrl = isAlias ? {} : { refusal: 'table' }
+
     if (!url || !writtenParams) {
-      return { refusal: 'table' }
+      return unbuilt
     }
 
     const isBuiltAsGiven = Object.entries(values).every(([placeholder, value]) => {
@@ -1140,7 +1143,7 @@ const compileRowTemplate = ({
       return isReadBack(placeholder, value, readValues[name], encoding, caseRawValues[name])
     })
 
-    return isBuiltAsGiven ? { url } : { refusal: 'table' }
+    return isBuiltAsGiven ? { url } : unbuilt
   }
 
   const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
