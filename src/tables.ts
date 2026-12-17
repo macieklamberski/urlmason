@@ -847,13 +847,6 @@ const compileRowTemplate = ({
       .map((segment) => compiled.spellUrlText(segment, part))
       .join('/')
   }
-  const hasOtherName: RowTemplate['hasOtherName'] = (pairs) => {
-    return ownParams.some((param) => {
-      const pair = pairs.find((given) => isNamed(given, param.name))
-
-      return pair !== undefined && toUpperCaseEscapes(pair.rawName) !== param.writtenName
-    })
-  }
   const toRawValues: RowTemplate['toRawValues'] = (rawRead, origin) => {
     // A scheme and a host are read as the URL spells them, in lowercase.
     const jobNames = [jobs.schemeName, jobs.hostName].filter(isPresent)
@@ -894,11 +887,6 @@ const compileRowTemplate = ({
     }
 
     return rawValues
-  }
-  const hasPrettierValue: RowTemplate['hasPrettierValue'] = (rawParams) => {
-    return Object.entries(rawParams).some(([name, rawParam]) => {
-      return toMainSpelling(name, rawParam) !== rawParam.value
-    })
   }
   const getRawUrl: RowTemplate['getRawUrl'] = (rawRead, keptPairs) => {
     const rawParams = rawRead.params
@@ -955,9 +943,16 @@ const compileRowTemplate = ({
     }
 
     for (const name of parsed.optionalNames) {
-      if (rawParams[name]) {
-        pairs.push(toPair(`${name}=${fillValue(name, 'query')}`))
+      if (!rawParams[name]) {
+        continue
       }
+
+      const value = fillValue(name, 'query')
+      // A name the URL gives with no `=` is written with none.
+      const isBare =
+        !value && rawRead.pairs.some((pair) => pair.name === name && pair.rawValue === undefined)
+
+      pairs.push(toPair(isBare ? name : `${name}=${value}`))
     }
 
     const filledPath = fillText(path, 'path')
@@ -976,15 +971,6 @@ const compileRowTemplate = ({
       pairs: writtenPairs,
       hash,
     }
-  }
-
-  const getWrittenOrigin = (rawParams: RawParams): string => {
-    const { schemeName } = jobs
-    const writtenScheme = schemeName === undefined ? scheme : rawParams[schemeName].value
-
-    // It runs on the values this template read itself, so the scheme and every host placeholder
-    // have one.
-    return `${writtenScheme}://${mapTemplate(host, (name) => rawParams[toBareName(name)].value)}`
   }
 
   const hostNames = toPlaceholderNames(host)
@@ -1148,11 +1134,8 @@ const compileRowTemplate = ({
     pipeNames,
     reservedValueNames: everyReservedName,
     getRawUrl,
-    hasPrettierValue,
     toRawValues,
-    hasOtherName,
     spellUrlPair: compiled.spellUrlPair,
-    getWrittenOrigin,
     fixedScheme: jobs.schemeName === undefined ? scheme : undefined,
     toRefusal,
     toRefusedNames,
@@ -1167,7 +1150,6 @@ const compileRowTemplate = ({
     isFlagPair: (pair, values) => {
       return !pair.rawValue && compiled.readFlagName(pair.name, values) !== undefined
     },
-    orderPairs: compiled.orderPairs,
     getUrl,
     fillUrl: (params) => {
       const values = getBuiltCompiled().getValues(params)
@@ -1438,9 +1420,9 @@ const createTable = <const Row extends UrlRow>({
     readRawParams,
   })
 
-  // A URL written as its row's main URL, every value as spelled but where a mark covers it, and a
-  // main URL as itself. A main URL under `http` or another `www` is rewritten too. Any other
-  // difference, a URL with credentials and a value or a port the main URL cannot keep give nothing.
+  // A URL written from its row's main template, every value as spelled but where a mark covers it.
+  // A main URL under `http` or another `www` is rewritten too. Any other difference, a URL with
+  // credentials and a value or a port the main URL cannot keep give nothing.
   // A URL on the stand-in host is read under the origin, so the row checks see its host and base.
   const writeOwnMainUrl = (
     url: string,
@@ -1480,10 +1462,6 @@ const createTable = <const Row extends UrlRow>({
     }
 
     const isStrict = writeOptions?.encoding === 'strict'
-
-    if (!isStrict && mainUrl === sourceUrl.href) {
-      return mainUrl
-    }
 
     // A main URL that is the URL given reads as the URL did.
     const readBack = mainUrl === url ? found : readMainUrl(mainUrl, found, origin)

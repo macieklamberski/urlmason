@@ -3150,13 +3150,13 @@ describe('defineTable', () => {
     })
 
     it('should sort 200 kB of parameters', () => {
-      const value = `https://feeds.example.com/alice/rss20.xml?${'b=1&a=1&'.repeat(25000)}`
+      const value = `https://feeds.example.com/alice/rss20.xml?${'b=1&a=1&'.repeat(25000)}b=1`
 
       expect(spellings.getMainUrl(value)).toBe(value)
     })
 
     it('should read 200 kB of names with an escape', () => {
-      const value = `https://feeds.example.com/alice/rss20.xml?${'%C3=1&a+b=1&'.repeat(16000)}`
+      const value = `https://feeds.example.com/alice/rss20.xml?${'%C3=1&a+b=1&'.repeat(16000)}%C3=1`
 
       expect(spellings.getMainUrl(value)).toBe(value)
     })
@@ -3346,15 +3346,16 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return a main URL with an empty query as it is', () => {
+    it('should drop an empty query from a main URL', () => {
       const value = 'https://feeds.example.com/alice/rss20.xml?'
+      const expected = 'https://feeds.example.com/alice/rss20.xml'
 
-      expect(spellings.getMainUrl(value)).toBe(value)
+      expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep an empty query on a main URL it writes as https', () => {
+    it('should drop an empty query from a main URL it writes as https', () => {
       const value = 'http://feeds.example.com/alice/rss20.xml?'
-      const expected = 'https://feeds.example.com/alice/rss20.xml?'
+      const expected = 'https://feeds.example.com/alice/rss20.xml'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
@@ -5809,11 +5810,12 @@ describe('defineTable', () => {
       expect(table.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should keep an empty pair in the main URL of a URL with a passed query', () => {
+    it('should drop an empty pair from the main URL of a URL with a passed query', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search{?q,query*}' }])
       const value = 'https://example.com/search?q=feeds&&sort=new'
+      const expected = 'https://example.com/search?q=feeds&sort=new'
 
-      expect(table.getMainUrl(value)).toBe(value)
+      expect(table.getMainUrl(value)).toBe(expected)
     })
 
     it('should write a plus in a passed pair as an escaped space in the main URL', () => {
@@ -7130,10 +7132,11 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep &#123; as an empty pair and a fragment', () => {
+    it('should read &#123; as an empty pair and a fragment', () => {
       const value = 'https://example.com/feed?a=1&#123;'
+      const expected = 'https://example.com/feed?a=1#123;'
 
-      expect(ampersandPairs.getMainUrl(value)).toBe(value)
+      expect(ampersandPairs.getMainUrl(value)).toBe(expected)
     })
 
     it('should keep &%2339; as written', () => {
@@ -8210,11 +8213,12 @@ describe('defineTable', () => {
       expect(bare.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep an empty pair beside a pair the main URL spells otherwise', () => {
+    it('should drop an empty pair beside a pair the main URL spells otherwise', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }])
       const value = 'https://example.com/feed?sort=a+b&&page=2'
+      const expected = 'https://example.com/feed?sort=a+b&page=2'
 
-      expect(table.getMainUrl(value)).toBe(value)
+      expect(table.getMainUrl(value)).toBe(expected)
     })
   })
 
@@ -9221,9 +9225,9 @@ describe('defineTable', () => {
       expect(movedVersion.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should keep a bare question mark of a URL it writes a value of in lowercase', () => {
+    it('should drop a bare question mark of a URL it writes a value of in lowercase', () => {
       const value = 'https://feeds.example.com/Alice?'
-      const expected = 'https://feeds.example.com/alice?'
+      const expected = 'https://feeds.example.com/alice'
 
       expect(marked.getMainUrl(value)).toBe(expected)
     })
@@ -9777,10 +9781,10 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should keep an escaped ending in lowercase hex in the main URL', () => {
+    it('should write an escaped ending in uppercase hex in the main URL', () => {
       const table = defineTable([{ key: 'page', main: 'https://example.com/{a}-{b}/café' }])
       const value = 'https://example.com/1-2/caf%c3%a9'
-      const expected = 'https://example.com/1-2/caf%c3%a9'
+      const expected = 'https://example.com/1-2/caf%C3%A9'
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
