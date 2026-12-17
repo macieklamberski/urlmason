@@ -400,23 +400,6 @@ export const buildCase = (
   })
 }
 
-// The values a read gives back for the values built: no missing ones, and the value case
-// names in lowercase.
-export const toReadValues = (buildCase: BuildCase): UrlValues => {
-  const lowercased = buildCase.options.lenient?.valueCase ?? []
-  const values: UrlValues = {}
-
-  for (const [name, value] of Object.entries(buildCase.values)) {
-    if (value === undefined) {
-      continue
-    }
-
-    setKey(values, name, lowercased.includes(name) && isString(value) ? value.toLowerCase() : value)
-  }
-
-  return values
-}
-
 export const selectRow = (id: string): UrlBuildOptions<PropertyRow> => {
   return { select: (row) => row.id === id }
 }
@@ -506,42 +489,6 @@ export const namedConfigurations = configurations.map((configuration) => {
 
 export const getRow = (buildCase: BuildCase): PropertyRow => {
   return buildCase.rows[buildCase.index] as PropertyRow
-}
-
-// The read of a URL by the row given: the table's, or where another row ranks first and takes
-// it, a table of that row alone.
-export const readByRow = (
-  buildCase: BuildCase,
-  url: string,
-  encoding: UrlEncoding,
-): UrlValues | undefined => {
-  const row = getRow(buildCase)
-  const match = buildCase.table.readUrl(url)
-  const expected = normalizeValues(toReadValues(buildCase), encoding)
-  const isReadByRow =
-    match?.row.id === row.id && Bun.deepEquals(normalizeValues(match.values, encoding), expected)
-
-  if (!match || isReadByRow) {
-    return match && expected
-  }
-
-  const spec = buildCase.specs[buildCase.index] as RowSpec
-
-  // An earlier row can take the URL, and a stricter template of the row can read it as other
-  // values, so each template of the row reads it alone.
-  for (const template of [row.main, ...(row.aliases ?? [])]) {
-    const alone: PropertyRow = { id: row.id, key: row.key, main: template }
-    const options = toOptions(buildCase.configuration, [spec], [alone])
-    const table = tryDefineTable([alone], options)
-
-    if (table?.buildUrl(row.key, buildCase.values, { encoding }) !== url) {
-      continue
-    }
-
-    const aloneMatch = table.readUrl(url)
-
-    return aloneMatch && normalizeValues(aloneMatch.values, encoding)
-  }
 }
 
 const decodeValue = (value: UrlValues[string]): UrlValues[string] => {
