@@ -8316,18 +8316,41 @@ describe('defineTable', () => {
       expect(clips.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write an optional name an alias reads from its fragment once in the main query', () => {
-      const table = defineTable([
+    describe('with an alias that reads an optional name from its fragment', () => {
+      const moved = defineTable([
         {
           key: 'clip',
           main: 'https://video.example.com/v/{id}{?end}#t={t}',
           aliases: ['https://old.example.com/v/{id}#t={t}{&end}'],
         },
       ])
-      const value = 'https://old.example.com/v/abc?end=99#t=30&end=60'
-      const expected = 'https://video.example.com/v/abc?end=60#t=30'
 
-      expect(table.getMainUrl(value)).toBe(expected)
+      it('should write the name the fragment gives in the main query', () => {
+        const value = 'https://old.example.com/v/abc#t=30&end=60'
+        const expected = 'https://video.example.com/v/abc?end=60#t=30'
+
+        expect(moved.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write a name the query and the fragment give under one value once', () => {
+        const value = 'https://old.example.com/v/abc?end=60#t=30&end=60'
+        const expected = 'https://video.example.com/v/abc?end=60#t=30'
+
+        expect(moved.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should keep a query pair under the name where the fragment does not give it', () => {
+        const value = 'https://old.example.com/v/abc?end=99#t=30'
+        const expected = 'https://video.example.com/v/abc?end=99#t=30'
+
+        expect(moved.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should return undefined for a name the query and the fragment give under two values', () => {
+        const value = 'https://old.example.com/v/abc?end=99#t=30&end=60'
+
+        expect(moved.getMainUrl(value)).toBeUndefined()
+      })
     })
 
     it('should throw for optional names of a fragment with no pair in front of them', () => {

@@ -1,4 +1,4 @@
-import { isAnyOf, omit, parseUrl } from 'trousse'
+import { decodeFormPart, isAnyOf, omit, parseUrl } from 'trousse'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
@@ -85,10 +85,30 @@ export const createMains = <Row extends UrlRow>(
       return true
     }
 
-    // A value the alias reads under an optional name is written where the main URL writes it.
-    const movedNames = [...template.optionalNames, ...template.fragmentOptionalNames].filter(
-      (name) => main.checkNames.includes(name),
-    )
+    // A value the alias reads under an optional name is written where the main URL writes it, one
+    // of its fragment only where the fragment gave it.
+    const fragmentNames = template.fragmentOptionalNames.filter((name) => {
+      return rawRead.params[name] !== undefined
+    })
+    const movedNames = [...template.optionalNames, ...fragmentNames].filter((name) => {
+      return main.checkNames.includes(name)
+    })
+    // A query pair under a name moved out of the fragment is dropped for the fragment's value, so
+    // one under another value leaves the URL as it is.
+    const hasOtherFragmentValue = pairs.some((pair) => {
+      const name = fragmentNames.find((fragmentName) => isNamed(pair, fragmentName))
+
+      return (
+        name !== undefined &&
+        movedNames.includes(name) &&
+        !isSameRead(main, name, decodeFormPart(pair.rawValue ?? ''), rawRead.values[name])
+      )
+    })
+
+    if (hasOtherFragmentValue) {
+      return
+    }
+
     const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
     const isOwnFlag = (pair: QueryPair): boolean => {
       return template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)
