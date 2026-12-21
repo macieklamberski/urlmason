@@ -86,7 +86,9 @@ export const createMains = <Row extends UrlRow>(
     }
 
     // A value the alias reads under an optional name is written where the main URL writes it.
-    const movedNames = template.optionalNames.filter((name) => main.checkNames.includes(name))
+    const movedNames = [...template.optionalNames, ...template.fragmentOptionalNames].filter(
+      (name) => main.checkNames.includes(name),
+    )
     const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
     const isOwnFlag = (pair: QueryPair): boolean => {
       return template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)

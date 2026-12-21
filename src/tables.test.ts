@@ -8316,6 +8316,20 @@ describe('defineTable', () => {
       expect(clips.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write an optional name an alias reads from its fragment once in the main query', () => {
+      const table = defineTable([
+        {
+          key: 'clip',
+          main: 'https://video.example.com/v/{id}{?end}#t={t}',
+          aliases: ['https://old.example.com/v/{id}#t={t}{&end}'],
+        },
+      ])
+      const value = 'https://old.example.com/v/abc?end=99#t=30&end=60'
+      const expected = 'https://video.example.com/v/abc?end=60#t=30'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should throw for optional names of a fragment with no pair in front of them', () => {
       const rows: Array<UrlRow> = [{ key: 'clip', main: 'https://video.example.com/v/{id}#{&end}' }]
       const throwing = () => defineTable(rows)
