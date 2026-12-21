@@ -8353,6 +8353,73 @@ describe('defineTable', () => {
       })
     })
 
+    describe('with the ampersand entity mark', () => {
+      const entityClips = defineTable(
+        [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
+        { lenient: { ampersandEntity: true } },
+      )
+
+      it('should read the pairs of a fragment behind &amp; as lenient', () => {
+        const value = 'https://video.example.com/v/abc#t=30&amp;end=60'
+        const expected: Partial<UrlMatch<string, UrlRow>> = {
+          values: { id: 'abc', t: '30', end: '60' },
+          isExactMatch: false,
+          isLenientMatch: true,
+        }
+        const match = entityClips.readUrl(value)
+
+        expect(match).toMatchObject(expected)
+      })
+
+      it('should write the pairs of a fragment behind &#038; with & as its main URL', () => {
+        const value = 'https://video.example.com/v/abc#end=60&#038;t=30'
+        const expected = 'https://video.example.com/v/abc#t=30&end=60'
+
+        expect(entityClips.getMainUrl(value)).toBe(expected)
+      })
+    })
+
+    describe('with the semicolon separator mark', () => {
+      const semicolonClips = defineTable(
+        [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
+        { lenient: { semicolonSeparator: true } },
+      )
+
+      it('should read the pairs of a fragment split at ; as lenient', () => {
+        const value = 'https://video.example.com/v/abc#end=60;t=30'
+        const expected: Partial<UrlMatch<string, UrlRow>> = {
+          values: { id: 'abc', t: '30', end: '60' },
+          isExactMatch: false,
+          isLenientMatch: true,
+        }
+        const match = semicolonClips.readUrl(value)
+
+        expect(match).toMatchObject(expected)
+      })
+
+      it('should build a ; in a fragment value escaped', () => {
+        const value = {
+          id: 'abc',
+          t: 'a;b',
+        }
+        const expected = 'https://video.example.com/v/abc#t=a%3Bb'
+
+        expect(semicolonClips.buildUrl('clip', value)).toBe(expected)
+      })
+
+      it('should throw for a ; the fragment pairs write', () => {
+        const rows: Array<UrlRow> = [
+          { key: 'clip', main: 'https://video.example.com/v/{id}#t={t};s&end={end}' },
+        ]
+        const options: UrlTableOptions = { lenient: { semicolonSeparator: true } }
+        const throwing = () => defineTable(rows, options)
+
+        expect(throwing).toThrow(
+          'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
+        )
+      })
+    })
+
     it('should throw for optional names of a fragment with no pair in front of them', () => {
       const rows: Array<UrlRow> = [{ key: 'clip', main: 'https://video.example.com/v/{id}#{&end}' }]
       const throwing = () => defineTable(rows)

@@ -238,6 +238,11 @@ const validateRowTemplate = ({
   validateListSplit(key, parsed.listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
   validateEntityNames(key, parsed, lenient?.ampersandEntity === true)
   validateSemicolons(key, parsed.search, lenient)
+
+  if (parsed.fragmentPairs) {
+    validateEntityNames(key, parsed.fragmentPairs, lenient?.ampersandEntity === true)
+    validateSemicolons(key, parsed.fragmentPairs.search, lenient, true)
+  }
   validateTenantHost(key, parsed.jobs.parentName, options.hosts?.tenant?.length ?? 0)
   validateOpenTail(key, parsed)
   validateCaseMark(key, parsed, lenient)
@@ -728,6 +733,7 @@ const compileRowTemplate = ({
     const params = read.values
     let { isCaseBlind } = read
     let fragmentMatches: ReadMatches = {}
+    let isMarkRead = false
 
     // A template that writes a fragment takes only a URL with one it reads.
     if (parsed.fragment !== undefined) {
@@ -739,6 +745,7 @@ const compileRowTemplate = ({
 
       Object.assign(params, { ...fragmentRead.values, ...params })
       fragmentMatches = fragmentRead.matches
+      isMarkRead = fragmentRead.isMarkRead === true
 
       if (fragmentRead.isCaseBlind) {
         isCaseBlind = true
@@ -773,6 +780,7 @@ const compileRowTemplate = ({
       values: listSplit ? readListSplit(listSplit, match, tableUrl, params) : params,
       matches: { ...read.matches, ...fragmentMatches, hostPath: match },
       isCaseBlind,
+      isMarkRead,
     }
   }
 

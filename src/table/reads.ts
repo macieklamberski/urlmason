@@ -210,6 +210,7 @@ export const createReads = <Row extends UrlRow>(
                 !template.takesHost(tableUrl.hostname, false))) ||
             valueRun.marks.length > 0 ||
             read.isCaseBlind ||
+            read.isMarkRead === true ||
             !spelledRead ||
             verdict === 'markTaken',
         }

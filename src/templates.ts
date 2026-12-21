@@ -72,6 +72,8 @@ import {
   isNameOf,
   parseQuery,
   type QueryPair,
+  readAmpersandEntities,
+  readSemicolons,
   toFlagNames,
   toPair,
   toSearchParams,
@@ -243,6 +245,8 @@ export type TemplateRead = {
   values: Record<string, UrlValue>
   matches: ReadMatches
   isCaseBlind: boolean
+  // Whether the ampersand or semicolon mark split the pairs of a fragment the read took.
+  isMarkRead?: boolean
 }
 
 type CopyRead = Pick<TemplateRead, 'isCaseBlind'>
@@ -280,6 +284,8 @@ export type CompiledTemplate = {
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
   // The template a fragment of pairs is read and built by, as a query.
   fragmentPairs?: CompiledTemplate
+  // The pairs of a fragment, given without its `#`, as the query's marks split them.
+  toFragmentPairs: (hash: string) => Array<QueryPair>
   // The match of the first flag that takes a pair with no value under the name: its pattern takes
   // the name, no other part of the template names it, and the checks pass the values it holds.
   readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
@@ -1265,16 +1271,22 @@ export const compileTemplate = ({
     : undefined
 
   const { fragment, fragmentReservedNames } = parsed
-  // Only `&` splits the pairs of a fragment, so only the value case mark reads them.
   const fragmentPairs =
     parsed.fragmentPairs &&
     compileTemplate({
       parsed: parsed.fragmentPairs,
       splitPatterns,
       casedSplitPatterns,
-      lenient: { valueCase: lenient.valueCase },
+      lenient,
       isFlagValueChecked,
     })
+  // The pairs of a fragment split as the query's are, under the ampersand and semicolon marks.
+  const toFragmentPairs: CompiledTemplate['toFragmentPairs'] = (hash) => {
+    const text = lenient.ampersandEntity === true ? readAmpersandEntities(hash) : hash
+    const pairs = parseQuery(text)
+
+    return lenient.semicolonSeparator === true ? readSemicolons(pairs) : pairs
+  }
   const fragmentCaptures = Object.fromEntries(
     fragmentReservedNames.map((name) => [name, reservedCapture]),
   )
@@ -1335,7 +1347,8 @@ export const compileTemplate = ({
     hash: string,
     known: Record<string, UrlValue>,
   ): TemplateRead | undefined => {
-    const read = pairs.read(undefined, () => toSearchParams(parseQuery(hash)))
+    const fragmentPairs = toFragmentPairs(hash)
+    const read = pairs.read(undefined, () => toSearchParams(fragmentPairs))
 
     if (!read) {
       return
@@ -1355,6 +1368,7 @@ export const compileTemplate = ({
       values: read.values,
       matches: { fragmentPairs: read.matches },
       isCaseBlind: copyRead.isCaseBlind,
+      isMarkRead: writeQuery(fragmentPairs) !== writeQuery(parseQuery(hash)),
     }
   }
 
@@ -1828,6 +1842,7 @@ export const compileTemplate = ({
     fill,
     readFragment,
     fragmentPairs,
+    toFragmentPairs,
     readFlagName,
     claimFlags,
     orderPairs,

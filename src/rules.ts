@@ -517,14 +517,20 @@ export const validateEntityNames = (
   }
 }
 
-// A `;` the row writes in its own query is a separator to a table under the mark.
+// A `;` the row writes in its own query or fragment pairs is a separator to a table under the
+// mark.
 export const validateSemicolons = (
   key: string,
   search: string | undefined,
   lenient: UrlLenient | undefined,
+  isFragment = false,
 ): void => {
   if (lenient?.semicolonSeparator === true && search?.includes(';')) {
-    throw new Error(t(locales.errors.semicolonInQuery, { key }))
+    const message = isFragment
+      ? locales.errors.semicolonInFragment
+      : locales.errors.semicolonInQuery
+
+    throw new Error(t(message, { key }))
   }
 }
 

@@ -25,14 +25,7 @@ import {
   placeholderRegex,
   toBareName,
 } from '../utils/placeholders.js'
-import {
-  isNamed,
-  isNameOf,
-  parseQuery,
-  type QueryPair,
-  toFlagNames,
-  toPair,
-} from '../utils/queries.js'
+import { isNamed, isNameOf, type QueryPair, toFlagNames, toPair } from '../utils/queries.js'
 import type { MapText } from '../utils/texts.js'
 import { readQuery, readWrittenRest, toUrlJobValues, toWrittenPathOffset } from '../utils/urls.js'
 import type { RawParams, RowTemplate } from './context.js'
@@ -616,7 +609,7 @@ export const createRawReads = (context: RawContext): RawReads => {
 
     if (fragmentRawReads) {
       fragmentPairs = fragmentRawReads.readRawPairs({
-        givenPairs: parseQuery(readQuery(tableUrl).hash.slice(1)),
+        givenPairs: compiled.toFragmentPairs(readQuery(tableUrl).hash.slice(1)),
         matches: matches.fragmentPairs ?? {},
         params,
         lowercaseNames,
