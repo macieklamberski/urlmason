@@ -48,6 +48,7 @@ import {
   type ListSplit,
   type ParsedTemplate,
   parseTemplate,
+  type ReadMatches,
   type ReadRegex,
   sharedPartMaxLength,
   type TemplateJobs,
@@ -55,6 +56,7 @@ import {
   type TemplateRead,
   type TextPart,
   toAsciiHost,
+  toOptionalNames,
   toReadRegex,
   toRegexSource,
   toValueParts,
@@ -106,7 +108,14 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { appendValue, isNamed, isNameOf, toPair, writeBase } from './utils/queries.js'
+import {
+  appendValue,
+  isNamed,
+  isNameOf,
+  type QueryPair,
+  toPair,
+  writeBase,
+} from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
@@ -207,7 +216,7 @@ const toTemplateNames = (built: ParsedTemplate): TemplateNames => {
   return {
     checkNames: [
       ...built.names.map(toBareName),
-      ...parsed.optionalNames,
+      ...toOptionalNames(parsed),
       ...(parsed.passedName === undefined ? [] : [parsed.passedName]),
       ...(parsed.isOpen ? [openTailName] : []),
     ],
@@ -718,7 +727,7 @@ const compileRowTemplate = ({
 
     const params = read.values
     let { isCaseBlind } = read
-    let fragment: RegExpExecArray | undefined
+    let fragmentMatches: ReadMatches = {}
 
     // A template that writes a fragment takes only a URL with one it reads.
     if (parsed.fragment !== undefined) {
@@ -729,7 +738,7 @@ const compileRowTemplate = ({
       }
 
       Object.assign(params, { ...fragmentRead.values, ...params })
-      fragment = fragmentRead.matches.fragment
+      fragmentMatches = fragmentRead.matches
 
       if (fragmentRead.isCaseBlind) {
         isCaseBlind = true
@@ -762,7 +771,7 @@ const compileRowTemplate = ({
 
     return {
       values: listSplit ? readListSplit(listSplit, match, tableUrl, params) : params,
-      matches: { ...read.matches, hostPath: match, fragment },
+      matches: { ...read.matches, ...fragmentMatches, hostPath: match },
       isCaseBlind,
     }
   }
@@ -916,34 +925,54 @@ const compileRowTemplate = ({
       return fill(text, part, (literal) => encodeLiteral(literal, part))
     }
     const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
-    const pairs = ownParams.map((own) => {
-      if (!own.isFilled) {
-        return own.pair
+    // The pairs of a query or of a fragment of pairs, as the template writes them.
+    const toOwnPairs = (
+      own: CompiledTemplate,
+      ownParsed: ParsedTemplate,
+      givenPairs: Array<QueryPair>,
+    ): Array<QueryPair> => {
+      const ownPairs = own.params.map((param) => {
+        if (!param.isFilled) {
+          return param.pair
+        }
+
+        return appendValue(param.pair, fill(param.rawValue, 'query', own.encodeFixedQueryText))
+      })
+
+      for (const { rawText } of own.nameFlags) {
+        ownPairs.push(own.toWrittenPair(fill(rawText, 'query', own.encodeFixedQueryName)))
       }
 
-      return appendValue(own.pair, fill(own.rawValue, 'query', compiled.encodeFixedQueryText))
-    })
+      for (const name of ownParsed.optionalNames) {
+        if (!rawParams[name]) {
+          continue
+        }
 
-    for (const { rawText } of compiled.nameFlags) {
-      pairs.push(compiled.toWrittenPair(fill(rawText, 'query', compiled.encodeFixedQueryName)))
-    }
+        const value = fillValue(name, 'query')
+        // A name the URL gives with no `=` is written with none.
+        const isBare =
+          !value && givenPairs.some((pair) => pair.name === name && pair.rawValue === undefined)
 
-    for (const name of parsed.optionalNames) {
-      if (!rawParams[name]) {
-        continue
+        ownPairs.push(toPair(isBare ? name : `${name}=${value}`))
       }
 
-      const value = fillValue(name, 'query')
-      // A name the URL gives with no `=` is written with none.
-      const isBare =
-        !value && rawRead.pairs.some((pair) => pair.name === name && pair.rawValue === undefined)
-
-      pairs.push(toPair(isBare ? name : `${name}=${value}`))
+      return ownPairs
     }
-
+    const pairs = toOwnPairs(compiled, parsed, rawRead.pairs)
     const filledPath = fillText(path, 'path')
-    const hash =
+    let hash =
       parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
+
+    // A fragment of pairs writes only the template's own, in its order.
+    if (parsed.fragmentPairs && compiled.fragmentPairs) {
+      const fragmentPairs = toOwnPairs(
+        compiled.fragmentPairs,
+        parsed.fragmentPairs,
+        rawRead.fragmentPairs ?? [],
+      )
+
+      hash = `#${fragmentPairs.map((pair) => pair.text).join('&')}`
+    }
 
     // A `.` or `..` segment is resolved away by a parser, so the URL would name another path.
     if (!isFilled || hasDotSegment(filledPath)) {
@@ -1084,6 +1113,7 @@ const compileRowTemplate = ({
     names: built.names,
     ownNames,
     optionalNames: parsed.optionalNames,
+    fragmentOptionalNames: parsed.fragmentPairs?.optionalNames ?? [],
     takenNames: parsed.takenNames,
     hostNames,
     fixedQuery: fixedParams.map((param) => [param.name, unmarkBraces(param.value)]),
@@ -1215,7 +1245,7 @@ const validateTableRows = (
     templates.map(({ rowIndex, built }) => ({
       key: rows[rowIndex].key,
       names: built.names,
-      optionalNames: built.optionalNames,
+      optionalNames: toOptionalNames(built),
       passedName: built.passedName,
     })),
   )
@@ -1275,7 +1305,7 @@ const createTable = <const Row extends UrlRow>({
     return {
       key: rows[template.rowIndex].key,
       names: template.names,
-      optionalNames: template.optionalNames,
+      optionalNames: [...template.optionalNames, ...template.fragmentOptionalNames],
       passedName: template.passedName,
     }
   })

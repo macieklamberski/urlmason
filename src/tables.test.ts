@@ -8198,6 +8198,161 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a fragment of pairs', () => {
+    const clips = defineTable([
+      { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
+      { key: 'watch', main: 'https://video.example.com/watch#!v={id}' },
+    ])
+
+    type ClipValues = NonNullable<ReturnType<typeof clips.readUrl>>['values']
+
+    it('should read the pairs a fragment gives in the template order', () => {
+      const value = 'https://video.example.com/v/abc#t=30&end=60'
+      const expected: ClipValues = {
+        id: 'abc',
+        t: '30',
+        end: '60',
+      }
+      const match = clips.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read the pairs a fragment gives in another order as exact', () => {
+      const value = 'https://video.example.com/v/abc#end=60&t=30'
+      const match = clips.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read the pairs beside a pair the template does not name as exact', () => {
+      const value = 'https://video.example.com/v/abc#x=1&t=30&end=60'
+      const match = clips.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(true)
+    })
+
+    it('should read a fragment without its optional name', () => {
+      const value = 'https://video.example.com/v/abc#t=30'
+      const expected: ClipValues = {
+        id: 'abc',
+        t: '30',
+      }
+      const match = clips.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should return undefined for a fragment without the name the template writes', () => {
+      const value = 'https://video.example.com/v/abc#end=60'
+
+      expect(clips.readUrl(value)).toBeUndefined()
+    })
+
+    it('should return undefined for a fragment that gives a name under two values', () => {
+      const value = 'https://video.example.com/v/abc#t=30&t=31'
+
+      expect(clips.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a name a fragment gives twice under one value as not exact', () => {
+      const value = 'https://video.example.com/v/abc#t=30&t=30'
+      const match = clips.readUrl(value)
+
+      expect(match?.isExactMatch).toBe(false)
+    })
+
+    it('should read a name behind a hashbang as the name with its `!`', () => {
+      const value = 'https://video.example.com/watch#feature=related&!v=abc'
+      const expected: ClipValues = {
+        id: 'abc',
+      }
+      const match = clips.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should build the pairs of a fragment in the template order', () => {
+      const value = {
+        id: 'abc',
+        end: '60',
+        t: '30',
+      }
+      const expected = 'https://video.example.com/v/abc#t=30&end=60'
+
+      expect(clips.buildUrl('clip', value)).toBe(expected)
+    })
+
+    it('should build a fragment value as a query value', () => {
+      const value = {
+        id: 'abc',
+        t: 'a&b#c',
+      }
+      const expected = 'https://video.example.com/v/abc#t=a%26b%23c'
+
+      expect(clips.buildUrl('clip', value)).toBe(expected)
+    })
+
+    it('should return undefined for a build with only the optional name of a fragment', () => {
+      const value = {
+        id: 'abc',
+        end: '60',
+      }
+
+      expect(clips.buildUrl('clip', value)).toBeUndefined()
+    })
+
+    it('should write the pairs of a fragment in the template order as its main URL', () => {
+      const value = 'https://video.example.com/v/abc#end=60&t=30'
+      const expected = 'https://video.example.com/v/abc#t=30&end=60'
+
+      expect(clips.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should drop a pair the template does not name from the main URL', () => {
+      const value = 'https://video.example.com/v/abc#t=30&x=1'
+      const expected = 'https://video.example.com/v/abc#t=30'
+
+      expect(clips.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should throw for optional names of a fragment with no pair in front of them', () => {
+      const rows: Array<UrlRow> = [{ key: 'clip', main: 'https://video.example.com/v/{id}#{&end}' }]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#{&end}')
+    })
+
+    it('should throw for optional names behind a fragment that is not pairs', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://video.example.com/#!/v/{id}{&end}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow('Not a URL template: https://video.example.com/#!/v/{id}{&end}')
+    })
+
+    it('should throw for an optional name the query and the fragment both read', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://video.example.com/v/{id}{?end}#t={t}{&end}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow(
+        'Not a URL template: https://video.example.com/v/{id}{?end}#t={t}{&end}',
+      )
+    })
+
+    it('should throw for a name a fragment repeats with the message of its template', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&t={t}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#t={t}&t={t}')
+    })
+  })
+
   describe('with kept parameters', () => {
     it('should keep a listed parameter and drop any other on an alias', () => {
       const value = 'https://example.com/posts.xml?v=2&max-results=5&utm_source=feed'

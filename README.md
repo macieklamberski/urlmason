@@ -186,6 +186,12 @@ apps.readUrl('https://app.example.com/view#!/home/sales/q1')
 // A row that writes no fragment reads a URL whatever its fragment:
 apps.readUrl('https://app.example.com/view#about')?.key
 // 'home'
+
+// A fragment of pairs reads as a query does, by name and in any order:
+const clips = defineTable([{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }])
+
+clips.readUrl('https://video.example.com/v/abc#end=60&t=30')?.values
+// { id: 'abc', t: '30', end: '60' }
 ```
 
 ### Read a tenant's URL
@@ -210,7 +216,7 @@ A template is a full URL written in the [RFC 6570](https://www.rfc-editor.org/rf
 | `{name}` | One host label, path segment or query value | `https://{blog}.example.com/posts/{id}` |
 | `{/name*}` | One or more path segments | `https://example.com/docs{/path*}` |
 | `{?a,b}` | Query names a URL may carry, on a URL with no query | `https://example.com/feed{?page,limit}` |
-| `{&a,b}` | The same, behind a query the template writes | `https://example.com/feed?alt=rss{&page}` |
+| `{&a,b}` | The same, behind a query the template writes, or behind the pairs of a fragment | `https://example.com/feed?alt=rss{&page}` |
 | `?name{id}` | A value inside the name of a flag, a pair with no value | `https://example.com/spip.php?article{id}` |
 | `{?name*}` | Every pair no other part of the template names, as a map, or `{&name*}` behind a query the template writes | `https://example.com/search{?q,query*}` |
 | `{name}` as the scheme | The URL's scheme | `{scheme}://example.com/feed` |
@@ -391,7 +397,7 @@ RFC 6570 defines how a template builds a URL. Reading one back is urlmason's own
 - `{?a,b}` ends a URL with no query, and `{&a,b}` one behind a query.
 - An empty value or a list with no item builds no URL outside the query's optional names, and an empty path segment is never read as a value.
 - `{+x}` reads its value as written, and a list right in front of it shares its segments with it.
-- A template may write a fragment, and then reads only a URL that carries it.
+- A template may write a fragment, and then reads only a URL that carries it. A fragment of pairs reads as a query does.
 - A value inside the name of a flag stops at a slash.
 - A name holds one value, even where a template or a URL gives it twice.
 - `{?query*}` and `{&query*}` read every pair the template doesn't name into a map.
@@ -421,6 +427,8 @@ A list right in front of a `{+x}`, as `{/options*}/{+source}`, shares its segmen
 <summary>Fragments, flags and repeated names</summary>
 
 A template may write a fragment, as `#!/video/{id}` or `{#x}`, and then reads only a URL that carries it. A value in it stops at a slash, as in a path, and `{+x}` and `{#x}` read as written. A template without a fragment reads a URL whatever its fragment.
+
+A fragment of only `name=value` pairs, as `#t={t}`, `#t={t}&end={end}` or `#t={t}{&end}`, is read as a query is. Each pair reads by its name, in any order, beside pairs the template does not name, so `#end=60&t=30` and `#x=1&t=30&end=60` read `t` and `end` under `#t={t}{&end}`, and `#end=60` reads nothing, since `t=` is written as fixed text. A build writes the pairs in the template's order, and a main URL writes only the template's own. A name holds the `!` of a hashbang in front of it, so `#!v={id}` reads `#feature=related&!v=abc`. `{&a,b}` goes in a fragment only behind its pairs, and a name with a slash or a `?`, as `#/watch?v={id}`, keeps the fragment fixed text.
 
 A value inside the name of a flag stops at a slash, as in a path, so a value with a slash builds a URL the table does not read, as `?a/b`. Two flags whose names start alike each read their own pair, and a flag given twice reads as not exact, as does one written with an equals sign, as `?xml=`, whose main URL writes `?xml`.
 

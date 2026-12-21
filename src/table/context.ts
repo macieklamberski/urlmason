@@ -35,6 +35,8 @@ export type RowTemplate = {
   names: Array<string>
   // The query names a URL may carry, as `{?max-results,q}` or, behind a query, `{&q}`.
   optionalNames: Array<string>
+  // The names a fragment of pairs may carry, as `{&end}` of `#t={t}{&end}`.
+  fragmentOptionalNames: Array<string>
   // The query names a pair is taken under: the template's own and its optional ones.
   takenNames: Array<string>
   // The one that ends a template with no query, and takes the rest of a URL, its query included.
@@ -172,6 +174,8 @@ export type RawRead = {
   pairs: Array<QueryPair>
   // The fragment of a template that writes one, with its `#`.
   hash?: string
+  // The pairs of a fragment the template writes as pairs.
+  fragmentPairs?: Array<QueryPair>
   // The query and the fragment as written behind the value that ends the template, which holds
   // them.
   rest?: string

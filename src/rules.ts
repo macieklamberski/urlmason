@@ -83,8 +83,12 @@ const reservedExpressionRegex = /^\+[\w-]+$/
 const reservedAnywhereRegex = /\{\+[^{}]*\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentExpressionRegex = /^#[\w-]+$/
-// A list and query names are no part of a fragment.
+// A list and query names are no part of a fragment, but for `{&a,b}` behind pairs.
 const fragmentRefusedRegex = /\{[/?&#]/
+// A fragment of only `name=value` pairs, with optional names behind them, as `t={t}{&end}`. A name
+// holds no slash or `?`, so `/watch?v={id}` stays fixed text.
+const pairFragmentRegex =
+  /^[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})+(?:&[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})+)*(?:\{&[\w-]+(?:,[\w-]+)*\})?$/
 // An expression with the next one right behind it, as `{first}` of `{first}{second}`.
 const adjacentExpressionRegex = /\{(?<body>[^{}]*)\}(?=\{(?<next>[^{}]*)\})/g
 // An expression a URL part ends at, the query and the fragment.
@@ -146,15 +150,21 @@ export const validateExpressions = (template: string): void => {
   }
 }
 
-// A fragment holds no list or query names, and a `#` inside an expression cuts it in two, as
-// `{#section}` in front of more of the template.
+// Whether a fragment is read as a query is, by name and in any order.
+export const isPairFragment = (fragment: string): boolean => {
+  return pairFragmentRegex.test(fragment)
+}
+
+// A fragment holds no list or query names but behind its pairs, and a `#` inside an expression
+// cuts it in two, as `{#section}` in front of more of the template.
 export const validateFragment = (
   template: string,
   body: string,
   fragment: string | undefined,
 ): void => {
   const isFragmentRefused =
-    fragment !== undefined && (!fragment || fragmentRefusedRegex.test(fragment))
+    fragment !== undefined &&
+    (!fragment || (fragmentRefusedRegex.test(fragment) && !isPairFragment(fragment)))
   const isCutExpression = braceRegex.test(body.replace(expressionRegex, ''))
 
   if (isFragmentRefused || isCutExpression || body.includes('#')) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import {
   type CheckNames,
+  isPairFragment,
   type NamedTemplate,
   type ReservedPlacement,
   type TemplateNameLists,
@@ -527,6 +528,14 @@ describe('validateFragment', () => {
       fragment: 'top{#section}',
     },
     {
+      body: 'https://example.com/watch',
+      fragment: '{&end}',
+    },
+    {
+      body: 'https://example.com/watch',
+      fragment: '!/video/{id}{&end}',
+    },
+    {
       body: 'https://example.com/watch{',
     },
     {
@@ -545,6 +554,26 @@ describe('validateFragment', () => {
     const throwing = () => validateFragment(value, 'https://example.com/watch', '!/video/{id}')
 
     expect(throwing).not.toThrow()
+  })
+
+  it('should take optional names behind the pairs of a fragment', () => {
+    const value = 'https://example.com/watch#t={t}{&end}'
+    const throwing = () => validateFragment(value, 'https://example.com/watch', 't={t}{&end}')
+
+    expect(throwing).not.toThrow()
+  })
+})
+
+describe('isPairFragment', () => {
+  const pairFragments = ['t={t}', 't={t}&end={end}', 't={t}{&end,l}', '!v={id}&feature=related']
+  const otherFragments = ['!/video/{id}', 'section', '/watch?v={id}', '{&end}', 'rss', 't=']
+
+  it.each(pairFragments)('should return true for %s', (value) => {
+    expect(isPairFragment(value)).toBe(true)
+  })
+
+  it.each(otherFragments)('should return false for %s', (value) => {
+    expect(isPairFragment(value)).toBe(false)
   })
 })
 
