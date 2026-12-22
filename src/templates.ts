@@ -13,13 +13,7 @@ import {
   trimArray,
   trimObject,
 } from 'trousse'
-import {
-  type CompiledPairs,
-  type ParsedPairs,
-  type PartPairs,
-  queryPairs,
-  toPairParts,
-} from './pairs.js'
+import { type CompiledPairs, optionalRegex, type ParsedPairs, queryPairs } from './pairs.js'
 import {
   type TemplateNameLists,
   validateAdjacentValues,
@@ -131,7 +125,7 @@ export type ParsedTemplate = {
   fragment?: string
   fragmentReservedNames: Array<string>
   // The pairs of each part made of them.
-  pairs: PartPairs<ParsedPairs>
+  pairs: { query: ParsedPairs }
 }
 
 // The fragment pattern of a URL read decoded or as written.
@@ -184,7 +178,7 @@ export type ReadRegex = Pick<RegExp, 'exec'>
 
 export type CompiledTemplate = {
   // The pairs of each part made of them, read, built and written as a pairs part is.
-  pairs: PartPairs<CompiledPairs>
+  pairs: { query: CompiledPairs }
   // The path matched on the decoded path without its trailing slash, with the open tail behind it
   // read as `tail`.
   readPathSource: string
@@ -238,8 +232,9 @@ type CompileOptions = {
   splitPatterns?: Record<string, string>
   casedSplitPatterns?: Record<string, string>
   // The marks a table reads a query under, where a `;` or a leading `amp;` written in a name or a
-  // value would split its pair, and the names whose copies read in any letter case.
-  lenient?: Pick<UrlLenient, 'semicolonSeparator' | 'ampersandEntity' | 'valueCase'>
+  // value would split its pair, the names whose copies read in any letter case, and the fixed case
+  // mark a pair's name reads under.
+  lenient?: Pick<UrlLenient, 'semicolonSeparator' | 'ampersandEntity' | 'valueCase' | 'textCase'>
   // Whether the checks pass a value a flag's name holds, beside the values read so far.
   isFlagValueChecked?: FlagValueCheck
   // Whether the slash run mark covers the template, so a decoded read takes a run of slashes for
@@ -283,7 +278,8 @@ export const toValueParts = (parsed: ParsedTemplate): Array<string> => {
   return [
     ...parsed.host.split('.'),
     ...splitPath(parsed.path),
-    ...toPairParts(parsed.pairs.query),
+    ...parsed.pairs.query.params.map((param) => param.value),
+    ...parsed.pairs.query.nameFlags,
     ...splitPath(parsed.fragment ?? ''),
   ]
 }
@@ -675,7 +671,8 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   validateFragment(template, body, givenFragment)
 
   // The optional names close the template: `{?a,b}` where it has no query, `{&a,b}` behind one.
-  const [base, optional] = queryPairs.cutOptional(body)
+  const optional = optionalRegex.exec(body)
+  const base = optional ? body.slice(0, optional.index) : body
   const match = templateRegex.exec(base)
 
   validateTemplateMatch(template, base, match)
@@ -741,14 +738,14 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     givenHost,
     innerPath,
     search,
-    optional?.text,
+    optional?.[0],
     fragmentText,
   ])
   validateBasePlacement(template, jobs.hostName, givenPath)
 
   const lastName = reservedNames.at(-1)
   // A template that writes a query or a fragment keeps the URL's own for itself.
-  const isClosed = Boolean(search) || optional !== undefined || fragment !== undefined
+  const isClosed = Boolean(search) || optional !== null || fragment !== undefined
   const isRest = !isClosed && givenPath.endsWith(`{+${lastName}}`)
   const templateText = `${scheme}${host}${path}${search ?? ''}${fragment ?? ''}`
 
@@ -1123,10 +1120,10 @@ export const compileTemplate = ({
   const strictFragment =
     fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment', 'strict')
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
-    return part === query.part ? query.encodeValue(value) : spellValue(value, part)
+    return part === 'query' ? query.encodeValue(value) : spellValue(value, part)
   }
   const spellUrlText: CompiledTemplate['spellUrlText'] = (text, part, encoding) => {
-    return part === query.part
+    return part === 'query'
       ? query.spellText(text, false, encoding)
       : spellUrlValue(text, part, encoding)
   }

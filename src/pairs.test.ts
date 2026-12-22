@@ -1,18 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import {
-  createPairs,
-  hasUnlistedPair,
-  type OptionalPairs,
-  type ParsedPairs,
-  queryPairs,
-  toFixedPairs,
-  toOtherFixedNames,
-  toPairParts,
-  toPairsShape,
-  toPassedPairs,
-  toSelectorNames,
-  toValuePairNames,
-} from './pairs.js'
+import { createPairs, optionalRegex, type ParsedPairs, queryPairs } from './pairs.js'
 import { compileTemplate, parseTemplate } from './templates.js'
 import type { UrlLenient, UrlValue } from './types.js'
 import { parseQuery, writeQuery } from './utils/queries.js'
@@ -23,7 +10,7 @@ const names = {
   reservedNames: [],
 }
 
-const parseText = (text: string, optional?: OptionalPairs): ParsedPairs => {
+const parseText = (text: string, optional: RegExpExecArray | null = null): ParsedPairs => {
   return queryPairs.parse({ template: names.template, text, optional, names })
 }
 
@@ -53,35 +40,6 @@ const fillQuery = (
 
   return writeQuery(compiled.pairs.query.fill(values, 'pretty', {}))
 }
-
-describe('cutOptional', () => {
-  it('should cut the optional names that close a template', () => {
-    const value = 'https://example.com/search{?page,query*}'
-    const expected: [string, OptionalPairs] = [
-      'https://example.com/search',
-      { text: '{?page,query*}', operator: '?', names: ['page', 'query*'] },
-    ]
-
-    expect(queryPairs.cutOptional(value)).toEqual(expected)
-  })
-
-  it('should cut the optional names behind fixed pairs', () => {
-    const value = 'https://example.com/feed?alt=rss{&max-results}'
-    const expected: [string, OptionalPairs] = [
-      'https://example.com/feed?alt=rss',
-      { text: '{&max-results}', operator: '&', names: ['max-results'] },
-    ]
-
-    expect(queryPairs.cutOptional(value)).toEqual(expected)
-  })
-
-  it('should leave a template without optional names whole', () => {
-    const value = 'https://example.com/feed?alt=rss'
-    const expected: [string] = ['https://example.com/feed?alt=rss']
-
-    expect(queryPairs.cutOptional(value)).toEqual(expected)
-  })
-})
 
 describe('parse', () => {
   it('should read fixed pairs, values and flags in the order they are written', () => {
@@ -126,11 +84,7 @@ describe('parse', () => {
   })
 
   it('should read the last optional name with an asterisk as the passed one', () => {
-    const value: OptionalPairs = {
-      text: '{?page,query*}',
-      operator: '?',
-      names: ['page', 'query*'],
-    }
+    const value = optionalRegex.exec('{?page,query*}')
     const expected: Partial<ParsedPairs> = {
       optionalNames: ['page'],
       passedName: 'query',
@@ -149,13 +103,19 @@ describe('parse', () => {
   })
 
   it('should decode a value by its escapes only under percent decoding', () => {
-    const percentPairs = createPairs({ ...queryPairs.settings, decoding: 'percent' })
+    const percentPairs = createPairs({
+      part: 'query',
+      decoding: 'percent',
+      valuePart: 'query',
+      namePart: 'queryName',
+      marks: ['ampersandEntity', 'semicolonSeparator'],
+    })
     const value = '?lang=c+'
     const expected = 'c+'
     const parsed = percentPairs.parse({
       template: names.template,
       text: value,
-      optional: undefined,
+      optional: null,
       names,
     })
 
@@ -169,14 +129,14 @@ describe('parse', () => {
   })
 
   it('should throw for optional names behind no pairs written with an ampersand', () => {
-    const value: OptionalPairs = { text: '{&page}', operator: '&', names: ['page'] }
+    const value = optionalRegex.exec('{&page}')
     const throwing = () => parseText('', value)
 
     expect(throwing).toThrow('Not a URL template: https://example.com/feed')
   })
 
   it('should throw for an optional name another part of the template reads', () => {
-    const value: OptionalPairs = { text: '{?id}', operator: '?', names: ['id'] }
+    const value = optionalRegex.exec('{?id}')
     const throwing = () => {
       return queryPairs.parse({
         template: names.template,
@@ -305,158 +265,61 @@ describe('readOwnPair', () => {
     const value = parseQuery('type=post')[0]
     const expected: Array<[string, string]> = [['type', 'post']]
 
-    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toEqual(expected)
+    expect(compiled.pairs.query.readOwnPair(value, {})).toEqual(expected)
   })
 
   it('should read the values of a flag whose name holds one', () => {
     const value = parseQuery('article12')[0]
     const expected: Array<[string, string]> = [['id', '12']]
 
-    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toEqual(expected)
+    expect(compiled.pairs.query.readOwnPair(value, {})).toEqual(expected)
   })
 
   it('should read nothing of a name in another case without the fixed case mark', () => {
     const value = parseQuery('TYPE=post')[0]
 
-    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toBeUndefined()
+    expect(compiled.pairs.query.readOwnPair(value, {})).toBeUndefined()
   })
 
   it('should read a name in another case under the fixed case mark', () => {
+    const caseFree = compileTemplate({
+      parsed: parseTemplate('https://example.com/feed?type={type}&article{id}'),
+      lenient: { textCase: true },
+    })
     const value = parseQuery('TYPE=post')[0]
     const expected: Array<[string, string]> = [['type', 'post']]
 
-    expect(compiled.pairs.query.readOwnPair(value, {}, true)).toEqual(expected)
+    expect(caseFree.pairs.query.readOwnPair(value, {})).toEqual(expected)
   })
 
   it('should read nothing of a name escaped where the template writes it otherwise', () => {
     const value = parseQuery('%74ype=post')[0]
 
-    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toBeUndefined()
+    expect(compiled.pairs.query.readOwnPair(value, {})).toBeUndefined()
   })
 })
 
-describe('toFixedPairs', () => {
+describe('fixedPairs', () => {
   it('should list the parameters the template sets to a fixed value', () => {
-    const value = parseText('?alt=rss&id={id}&print')
+    const value = compileTemplate({
+      parsed: parseTemplate('https://example.com/feed?alt=rss&id={id}&print'),
+    })
     const expected: Array<[string, string]> = [
       ['alt', 'rss'],
       ['print', ''],
     ]
 
-    expect(toFixedPairs(value)).toEqual(expected)
+    expect(value.pairs.query.fixedPairs).toEqual(expected)
   })
 })
 
-describe('toValuePairNames', () => {
+describe('valueNames', () => {
   it('should list the parameters the template reads a value from', () => {
-    const value = parseText('?alt=rss&id={id}&q=a{q}')
+    const value = compileTemplate({
+      parsed: parseTemplate('https://example.com/feed?alt=rss&id={id}&q=a{q}'),
+    })
     const expected = ['id', 'q']
 
-    expect(toValuePairNames(value)).toEqual(expected)
-  })
-})
-
-describe('toPairParts', () => {
-  it('should list each value and each flag name', () => {
-    const value = parseText('?id={id}&article{slug}')
-    const expected = ['{id}', 'article{slug}']
-
-    expect(toPairParts(value)).toEqual(expected)
-  })
-})
-
-describe('toPairsShape', () => {
-  it('should write the names in lowercase and sorted, each flag value left out', () => {
-    const value = parseText('?Type=post&id={id}&article{slug}')
-    const expected = 'article{}&id&type'
-
-    expect(toPairsShape(value)).toBe(expected)
-  })
-})
-
-describe('toPassedPairs', () => {
-  it('should take every pair no other part of the template names', () => {
-    const value = parseQuery('page=2&q=cats&PAGE=3&tag=a')
-    const expected = ['q=cats', 'tag=a']
-    const template = {
-      passedName: 'query',
-      takenNames: ['page'],
-    }
-    const passedTexts = toPassedPairs(template, value).map((pair) => pair.text)
-
-    expect(passedTexts).toEqual(expected)
-  })
-
-  it('should take no pair without a passed query', () => {
-    const value = parseQuery('page=2&q=cats')
-
-    expect(toPassedPairs({ takenNames: ['page'] }, value)).toHaveLength(0)
-  })
-})
-
-describe('toSelectorNames', () => {
-  it('should list a name set to different fixed values', () => {
-    const value: Array<Array<[string, string]>> = [[['alt', 'rss']], [['alt', 'atom']]]
-    const expected = ['alt']
-
-    expect(toSelectorNames(value)).toEqual(expected)
-  })
-
-  it('should list a name only some templates set', () => {
-    const value: Array<Array<[string, string]>> = [[['alt', 'rss']], []]
-    const expected = ['alt']
-
-    expect(toSelectorNames(value)).toEqual(expected)
-  })
-
-  it('should list no name every template sets to the same value', () => {
-    const value: Array<Array<[string, string]>> = [[['alt', 'rss']], [['alt', 'rss']]]
-
-    expect(toSelectorNames(value)).toHaveLength(0)
-  })
-})
-
-describe('toOtherFixedNames', () => {
-  it('should list a fixed pair the own ones set to no such value', () => {
-    const value: Array<[string, string]> = [
-      ['type', 'comments'],
-      ['alt', 'rss'],
-    ]
-    const expected = ['type']
-
-    expect(toOtherFixedNames(value, [['alt', 'rss']], false)).toEqual(expected)
-  })
-
-  it('should take a value in another case as the same under the fixed case mark', () => {
-    const value: Array<[string, string]> = [['type', 'Post']]
-
-    expect(toOtherFixedNames(value, [['type', 'post']], true)).toHaveLength(0)
-  })
-})
-
-describe('hasUnlistedPair', () => {
-  const baseOptions = {
-    selectorNames: ['alt'],
-    openNames: [],
-    fixedPairs: [['alt', 'rss']] satisfies Array<[string, string]>,
-    isCaseFree: false,
-  }
-
-  it('should find a selector name under a value no fixed pair sets', () => {
-    const value = new URLSearchParams('alt=atom')
-
-    expect(hasUnlistedPair({ ...baseOptions, searchParams: value })).toBe(true)
-  })
-
-  it('should find nothing under the value a fixed pair sets', () => {
-    const value = new URLSearchParams('alt=rss&utm_source=mail')
-
-    expect(hasUnlistedPair({ ...baseOptions, searchParams: value })).toBe(false)
-  })
-
-  it('should find nothing under a name the template reads a value from', () => {
-    const value = new URLSearchParams('alt=atom')
-
-    expect(hasUnlistedPair({ ...baseOptions, openNames: ['alt'], searchParams: value })).toBe(false)
+    expect(value.pairs.query.valueNames).toEqual(expected)
   })
 })

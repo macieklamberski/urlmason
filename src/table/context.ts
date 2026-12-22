@@ -1,4 +1,4 @@
-import type { PairsTemplate, PartPairs } from '../pairs.js'
+import type { CompiledPairs } from '../pairs.js'
 import type { CheckNames } from '../rules.js'
 import type {
   ParsedTemplate,
@@ -37,7 +37,7 @@ export type RowTemplate = {
   restName?: string
   // The pairs of each part made of them: the names it sets, takes and may leave out, and the reads
   // of a pair.
-  pairs: PartPairs<PairsTemplate>
+  pairs: { query: CompiledPairs }
   // The placeholders of the host, which a URL reads in any case.
   hostNames: Array<string>
   // The names the template reads as written, `{+name}` and `{#name}`.

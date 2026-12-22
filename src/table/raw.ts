@@ -302,13 +302,15 @@ export const createRawReads = (context: RawContext): RawReads => {
     }
 
     const respelledPairs = compiled.pairs.query.readRaw({
-      pairs: compiled.pairs.query.readUrl(tableUrl).pairs,
+      pairs: readQuery(tableUrl).pairs,
       matches,
       values: params,
       lowercaseNames,
       rawParams,
       spelling,
-      reads: { readWrittenPart, respellValues, readRawGroups },
+      readWrittenPart,
+      respellValues,
+      readRawGroups,
     })
 
     if (!respelledPairs) {

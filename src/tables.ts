@@ -1,6 +1,7 @@
 import {
   decodePercent,
   isAnyOf,
+  isPlainObject,
   isPresent,
   isString,
   omit,
@@ -9,14 +10,7 @@ import {
   setKey,
   trimObject,
 } from 'trousse'
-import {
-  toPairParts,
-  toPairsShape,
-  toPairsTemplate,
-  toPassedPairs,
-  validateEntityNames,
-  validateSemicolons,
-} from './pairs.js'
+import { validateEntityNames, validateSemicolons } from './pairs.js'
 import {
   type CheckNames,
   validateCaseMark,
@@ -105,7 +99,7 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { writeBase } from './utils/queries.js'
+import { isNamed, writeBase } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
@@ -239,7 +233,10 @@ const hasNonUtf8Value = (template: RowTemplate, rawRead: RawRead): boolean => {
   const values = Object.entries(rawRead.params)
     .filter(([name]) => !template.reservedValueNames.includes(name))
     .map(([, param]) => param.value)
-  const passedPairs = toPassedPairs(template.pairs.query, rawRead.pairs)
+  // A passed query takes every pair no other part of the template names.
+  const { passedName, takenNames } = template.pairs.query
+  const passedPairs =
+    passedName === undefined ? [] : rawRead.pairs.filter((pair) => !isNamed(pair, takenNames))
 
   return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
 }
@@ -447,10 +444,17 @@ const compileRowTemplate = ({
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = toTemplateNames(built).reservedNames
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
+  const query = compiled.pairs.query
+  // A flag's value sits in its name, so it is spelled as a name.
+  const flagValueNames = new Set(query.nameFlags.flatMap(toPlaceholderNames))
   const pipeNames = isPipeFree ? everyReservedName : []
-  const parsedQuery = parsed.pairs.query
-  const compiledQuery = compiled.pairs.query
-  const shapeQuery = toPairsShape(parsedQuery)
+  const flagShapes = query.nameFlags.map((text) =>
+    text.replace(placeholderRegex, toShapePlaceholder),
+  )
+  const shapeNames = [...query.ownNames, ...flagShapes]
+    .map((name) => name.toLowerCase())
+    .sort((left, right) => left.localeCompare(right))
+  const shapeQuery = shapeNames.join('&')
   // The shape leaves the trailing slash out, so a twin under the slash mark shares it, and two
   // templates that take one URL take it on one host.
   const readPath = path.replace(trailingSlashRegex, '')
@@ -458,7 +462,9 @@ const compileRowTemplate = ({
   // A read takes a URL under either scheme and a parameter by its name, so neither is text that
   // stands where another template takes a value.
   const fixedText = unmarkBraces(
-    [host, readPath, ...toPairParts(parsedQuery)].join('').replace(placeholderRegex, ''),
+    [host, readPath, ...query.nameFlags, ...query.params.map((param) => param.value)]
+      .join('')
+      .replace(placeholderRegex, ''),
   )
   // A `#` is in no template, so an open template shares its shape with no template that is not.
   const shape = `${shapePath}${isOpenEnded ? '#' : ''}?${shapeQuery}`
@@ -807,9 +813,8 @@ const compileRowTemplate = ({
     }
 
     if (!listNames.has(name)) {
-      // A flag's value sits in its name, so it is spelled as a name.
-      return compiledQuery.nameValueNames.includes(name)
-        ? compiledQuery.spellText(value, true)
+      return flagValueNames.has(name)
+        ? query.spellText(value, true)
         : compiled.spellUrlText(value, part)
     }
 
@@ -838,10 +843,24 @@ const compileRowTemplate = ({
       setKey(rawValues, 'base', [...origin.writtenBase])
     }
 
-    const rawPassed = compiledQuery.readRawPassed(rawRead.pairs, rawRead.values)
+    const { passedName } = query
+    const passed = passedName === undefined ? undefined : rawRead.values[passedName]
 
-    if (rawPassed) {
-      setKey(rawValues, ...rawPassed)
+    if (passedName !== undefined && isPlainObject(passed)) {
+      const toRawItems = (name: string): string | Array<string> => {
+        const items = rawRead.pairs.filter((pair) => isNamed(pair, name))
+        const texts = items.map((pair) => pair.rawValue ?? '')
+
+        return texts.length === 1 ? texts[0] : texts
+      }
+
+      const names = Object.keys(passed)
+
+      setKey(
+        rawValues,
+        passedName,
+        Object.fromEntries(names.map((name) => [name, toRawItems(name)])),
+      )
     }
 
     return rawValues
@@ -888,7 +907,7 @@ const compileRowTemplate = ({
       return fill(text, part, (literal) => encodeLiteral(literal, part))
     }
     const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
-    const pairs = compiledQuery.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
+    const pairs = query.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
     const filledPath = fillText(path, 'path')
     const hash =
       parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
@@ -898,7 +917,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const writtenPairs = compiledQuery.orderPairs([...pairs, ...keptPairs], rawRead.values)
+    const writtenPairs = query.orderPairs([...pairs, ...keptPairs], rawRead.values)
 
     return {
       base: writeBase(`${origin}${filledPath}`, writtenPairs),
@@ -996,9 +1015,7 @@ const compileRowTemplate = ({
     isAlias,
     text: built.text,
     names: built.names,
-    pairs: {
-      query: toPairsTemplate(parsedQuery, compiledQuery, lenient?.textCase === true),
-    },
+    pairs: compiled.pairs,
     hostNames,
     asGivenRegex,
     getOptionalWwwRegex,
@@ -1021,7 +1038,7 @@ const compileRowTemplate = ({
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
     restName,
     hasFragment: parsed.fragment !== undefined,
-    nameFlagCount: parsedQuery.nameFlags.length,
+    nameFlagCount: query.nameFlags.length,
     checkNames,
     getUrl,
     fillUrl: (params) => {
