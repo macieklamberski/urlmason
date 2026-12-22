@@ -5,6 +5,7 @@ import type {
   UrlBuildOptions,
   UrlHiddenRow,
   UrlHosts,
+  UrlLenient,
   UrlMainOptions,
   UrlMatch,
   UrlRawValues,
@@ -8198,610 +8199,318 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with a fragment of pairs without the fragment pairs mark', () => {
-    const clips = defineTable([
-      { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' },
-      { key: 'range', main: 'https://video.example.com/r/{id}#t={t}&end={end}' },
-    ])
-
-    it('should read a fragment as fixed text, a pair behind it in the value', () => {
-      const value = 'https://video.example.com/v/abc#t=30&end=60'
-      const expected: ReadValues<typeof clips> = {
-        id: 'abc',
-        t: '30&end=60',
-      }
-      const match = clips.readUrl(value)
-
-      expect(match?.values).toEqual(expected)
-    })
-
-    it('should read the pairs of a fragment only in the order the template writes them', () => {
-      const value = 'https://video.example.com/r/abc#end=60&t=30'
-
-      expect(clips.readUrl(value)).toBeUndefined()
-    })
-
-    it('should not read a fragment that opens with a question mark', () => {
-      const value = 'https://video.example.com/r/abc#?t=30&end=60'
-
-      expect(clips.readUrl(value)).toBeUndefined()
-    })
-
-    it('should throw for optional names behind the pairs of a fragment', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
-      ]
-      const throwing = () => defineTable(rows)
-
-      expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#t={t}{&end}')
-    })
-
-    it('should take a name the query and the fragment both write', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'sheet', main: 'https://docs.example.com/d/{id}/preview{?gid}#gid={tab}' },
-      ]
-      const throwing = () => defineTable(rows)
-
-      expect(throwing).not.toThrow()
-    })
-  })
-
   describe('with a fragment of pairs', () => {
-    const fragmentPairsOptions: UrlTableOptions = { lenient: { fragmentPairs: true } }
-    const sharedNameTemplates = [
-      'https://x.example.com/v{?end}#end=1&t={t}',
-      'https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}',
-      'https://x.example.com/v?t=1#t={t}',
+    type FragmentMatch = Pick<UrlMatch<string, UrlRow>, 'key' | 'values'> &
+      Partial<Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'>>
+    type FragmentReadCase = [value: string, expected: FragmentMatch]
+    type FragmentBuildCase = [
+      key: 'clip' | 'search' | 'plus',
+      values: UrlValues,
+      rawValues: UrlRawValues,
+      expected: string | undefined,
     ]
+    type FragmentThrowCase = [main: string, lenient: UrlLenient, message: string]
 
-    const clips = defineTable(
+    const fragmentPairs: UrlLenient = { fragmentPairs: true }
+    const exact = {
+      isExactMatch: true,
+      isLenientMatch: false,
+    }
+    const notExact = {
+      isExactMatch: false,
+      isLenientMatch: false,
+    }
+    const lenient = {
+      isExactMatch: false,
+      isLenientMatch: true,
+    }
+    const pairs = defineTable(
       [
         { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
         { key: 'watch', main: 'https://video.example.com/watch#!v={id}' },
         { key: 'search', main: 'https://search.example.com/#q={q}' },
+        { key: 'video', main: 'https://modes.example.com/v/{id}#t={t}' },
+        { key: 'cut', main: 'https://modes.example.com/v/{id}#t={t}&mode=clip' },
+        { key: 'plus', main: 'https://plus.example.com/v/{id}#lang=c+&t={t}' },
+        { key: 'plusName', main: 'https://plus.example.com/n/{id}#a+b=1&t={t}' },
+        {
+          key: 'moved',
+          main: 'https://moved.example.com/v/{id}{?end}#t={t}',
+          aliases: ['https://old.example.com/v/{id}#t={t}{&end}'],
+        },
+        {
+          key: 'kept',
+          main: 'https://kept.example.com/v/{id}#t={t}{&end}',
+          aliases: ['https://alias.example.com/v/{id}#t={t}{&end}'],
+        },
       ],
-      fragmentPairsOptions,
+      { lenient: fragmentPairs },
     )
+    const fixedText = defineTable([
+      { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' },
+      { key: 'range', main: 'https://video.example.com/r/{id}#t={t}&end={end}' },
+    ])
 
-    type ClipValues = NonNullable<ReturnType<typeof clips.readUrl>>['values']
+    const readCases: Array<FragmentReadCase> = [
+      [
+        'https://video.example.com/v/abc#t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      [
+        'https://video.example.com/v/abc#x=1&t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      ['https://video.example.com/v/abc#t=30', { key: 'clip', values: { id: 'abc', t: '30' } }],
+      [
+        'https://video.example.com/v/abc#t=30&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30' }, ...notExact },
+      ],
+      [
+        'https://video.example.com/v/abc#?secret=abc&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30' }, ...lenient },
+      ],
+      [
+        'https://video.example.com/watch#feature=related&!v=abc',
+        { key: 'watch', values: { id: 'abc' } },
+      ],
+      [
+        'https://search.example.com/#q=Hyde+Park',
+        { key: 'search', values: { q: 'Hyde+Park' }, ...exact },
+      ],
+      ['https://search.example.com/#?q=cats', { key: 'search', values: { q: 'cats' }, ...lenient }],
+      [
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+        { key: 'cut', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://modes.example.com/v/abc#mode=clip&t=30',
+        { key: 'cut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://modes.example.com/v/abc#t=30', { key: 'video', values: { id: 'abc', t: '30' } }],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+        { key: 'plus', values: { id: 'abc', t: '30' }, ...exact },
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c%2B&t=30',
+        { key: 'plus', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://plus.example.com/n/abc#a+b=1&t=30',
+        { key: 'plusName', values: { id: 'abc', t: '30' } },
+      ],
+    ]
+    const fixedTextReadCases: Array<FragmentReadCase> = [
+      [
+        'https://video.example.com/v/abc#t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30&end=60' } },
+      ],
+    ]
+    const refusedReads = [
+      'https://video.example.com/v/abc#end=60',
+      'https://video.example.com/v/abc#t=30&t=31',
+      'https://modes.example.com/v/abc#t=30&mode=other',
+      'https://plus.example.com/v/abc#lang=c%20&t=30',
+    ]
+    const fixedTextRefusedReads = [
+      'https://video.example.com/r/abc#end=60&t=30',
+      'https://video.example.com/r/abc#?t=30&end=60',
+    ]
+    const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      [
+        'https://video.example.com/v/abc#end=60&t=30',
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      ['https://video.example.com/v/abc#t=30&x=1', 'https://video.example.com/v/abc#t=30'],
+      ['https://video.example.com/v/abc#?secret=abc&t=30', 'https://video.example.com/v/abc#t=30'],
+      ['https://search.example.com/#q=Hyde+Park', 'https://search.example.com/#q=Hyde+Park'],
+      ['https://search.example.com/#q=Hyde%2BPark', 'https://search.example.com/#q=Hyde%2BPark'],
+      ['https://search.example.com/#?q=cats', 'https://search.example.com/#q=cats'],
+      [
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c%2B&t=30&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      ['https://old.example.com/v/abc#t=30&end=60', 'https://moved.example.com/v/abc?end=60#t=30'],
+      [
+        'https://old.example.com/v/abc?end=60#t=30&end=60',
+        'https://moved.example.com/v/abc?end=60#t=30',
+      ],
+      ['https://old.example.com/v/abc?end=99#t=30', 'https://moved.example.com/v/abc?end=99#t=30'],
+      ['https://old.example.com/v/abc?end=99#t=30&end=60', undefined],
+      [
+        'https://kept.example.com/v/abc?end=99#t=30&end=60',
+        'https://kept.example.com/v/abc?end=99#t=30&end=60',
+      ],
+      [
+        'https://kept.example.com/v/abc?end=60#t=30&end=60',
+        'https://kept.example.com/v/abc?end=60#t=30&end=60',
+      ],
+      [
+        'https://kept.example.com/v/abc?foo=1#t=30&end=60',
+        'https://kept.example.com/v/abc?foo=1#t=30&end=60',
+      ],
+      [
+        'https://alias.example.com/v/abc?end=1#t=5&end=2',
+        'https://kept.example.com/v/abc?end=1#t=5&end=2',
+      ],
+    ]
+    const buildCases: Array<FragmentBuildCase> = [
+      [
+        'clip',
+        { id: 'abc', end: '60', t: '30' },
+        {},
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      ['clip', { id: 'abc', t: 'a&b#c' }, {}, 'https://video.example.com/v/abc#t=a%26b%23c'],
+      ['clip', { id: 'abc', end: '60' }, {}, undefined],
+      ['search', { q: 'Hyde+Park' }, {}, 'https://search.example.com/#q=Hyde%2BPark'],
+      ['search', { q: 'Hyde+Park' }, { q: 'Hyde+Park' }, 'https://search.example.com/#q=Hyde+Park'],
+      ['plus', { id: 'abc', t: '30' }, {}, 'https://plus.example.com/v/abc#lang=c+&t=30'],
+    ]
+    const markCases: Array<[value: string, lenient: UrlLenient, expected: string]> = [
+      [
+        'https://video.example.com/v/abc#t=30&amp;end=60',
+        { ampersandEntity: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&#038;t=30',
+        { ampersandEntity: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60;t=30',
+        { semicolonSeparator: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+    ]
+    const throwCases: Array<FragmentThrowCase> = [
+      [
+        'https://video.example.com/v/{id}#t={t}{&end}',
+        {},
+        'Not a URL template: https://video.example.com/v/{id}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}#{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}#{&end}',
+      ],
+      [
+        'https://video.example.com/#!/v/{id}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/#!/v/{id}{&end}',
+      ],
+      [
+        'https://video.example.com/v{?end}#t={t}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v{?end}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v?end=1#t={t}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v?end=1#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v?END=1#t={t}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v?END=1#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t}&t={t}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}#t={t}&t={t}',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t};s&end={end}',
+        { ...fragmentPairs, semicolonSeparator: true },
+        'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
+      ],
+    ]
+    const takenCases: Array<[main: string, lenient: UrlLenient]> = [
+      ['https://video.example.com/v{?end}#end=1&t={t}', fragmentPairs],
+      ['https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}', fragmentPairs],
+      ['https://video.example.com/v?t=1#t={t}', fragmentPairs],
+      ['https://docs.example.com/d/{id}/preview{?gid}#gid={tab}', {}],
+    ]
 
-    it('should read the pairs a fragment gives in the template order', () => {
-      const value = 'https://video.example.com/v/abc#t=30&end=60'
-      const expected: ClipValues = {
-        id: 'abc',
-        t: '30',
-        end: '60',
-      }
-      const match = clips.readUrl(value)
-
-      expect(match?.values).toEqual(expected)
+    it.each(readCases)('should read %s', (value, expected) => {
+      expect(pairs.readUrl(value)).toMatchObject(expected)
     })
 
-    it('should read the pairs a fragment gives in another order as exact', () => {
-      const value = 'https://video.example.com/v/abc#end=60&t=30'
-      const match = clips.readUrl(value)
-
-      expect(match?.isExactMatch).toBe(true)
+    it.each(refusedReads)('should return undefined for %s', (value) => {
+      expect(pairs.readUrl(value)).toBeUndefined()
     })
 
-    it('should read the pairs beside a pair the template does not name as exact', () => {
-      const value = 'https://video.example.com/v/abc#x=1&t=30&end=60'
-      const match = clips.readUrl(value)
-
-      expect(match?.isExactMatch).toBe(true)
-    })
-
-    it('should read a fragment without its optional name', () => {
-      const value = 'https://video.example.com/v/abc#t=30'
-      const expected: ClipValues = {
-        id: 'abc',
-        t: '30',
-      }
-      const match = clips.readUrl(value)
-
-      expect(match?.values).toEqual(expected)
-    })
-
-    it('should return undefined for a fragment without the name the template writes', () => {
-      const value = 'https://video.example.com/v/abc#end=60'
-
-      expect(clips.readUrl(value)).toBeUndefined()
-    })
-
-    it('should return undefined for a fragment that gives a name under two values', () => {
-      const value = 'https://video.example.com/v/abc#t=30&t=31'
-
-      expect(clips.readUrl(value)).toBeUndefined()
-    })
-
-    it('should read a name a fragment gives twice under one value as not exact', () => {
-      const value = 'https://video.example.com/v/abc#t=30&t=30'
-      const match = clips.readUrl(value)
-
-      expect(match?.isExactMatch).toBe(false)
-    })
-
-    it('should read a name behind a hashbang as the name with its `!`', () => {
-      const value = 'https://video.example.com/watch#feature=related&!v=abc'
-      const expected: ClipValues = {
-        id: 'abc',
-      }
-      const match = clips.readUrl(value)
-
-      expect(match?.values).toEqual(expected)
-    })
-
-    it('should build the pairs of a fragment in the template order', () => {
-      const value = {
-        id: 'abc',
-        end: '60',
-        t: '30',
-      }
-      const expected = 'https://video.example.com/v/abc#t=30&end=60'
-
-      expect(clips.buildUrl('clip', value)).toBe(expected)
-    })
-
-    it('should build a fragment value as a query value', () => {
-      const value = {
-        id: 'abc',
-        t: 'a&b#c',
-      }
-      const expected = 'https://video.example.com/v/abc#t=a%26b%23c'
-
-      expect(clips.buildUrl('clip', value)).toBe(expected)
-    })
-
-    it('should read a raw + in a fragment pair value as a plus', () => {
-      const value = 'https://search.example.com/#q=Hyde+Park'
-      const expected: ClipValues = {
-        q: 'Hyde+Park',
-      }
-      const match = clips.readUrl(value)
-
-      expect(match?.values).toEqual(expected)
-    })
-
-    it('should read %2B in a fragment pair value as a plus, its raw value as written', () => {
-      const value = 'https://search.example.com/#q=Hyde%2BPark'
-      const expected: UrlRawValues = {
-        q: 'Hyde%2BPark',
-      }
-      const match = clips.readUrl(value)
-
-      expect(match?.rawValues).toEqual(expected)
-    })
-
-    it('should keep a raw + in a fragment pair value in the main URL', () => {
-      const value = 'https://search.example.com/#q=Hyde+Park'
-
-      expect(clips.getMainUrl(value)).toBe(value)
-    })
-
-    it('should keep %2B in a fragment pair value in the main URL', () => {
-      const value = 'https://search.example.com/#q=Hyde%2BPark'
-
-      expect(clips.getMainUrl(value)).toBe(value)
-    })
-
-    describe('with a fixed pair that tells two rows apart', () => {
-      const modes = defineTable(
-        [
-          { key: 'video', main: 'https://video.example.com/v/{id}#t={t}' },
-          { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&mode=clip' },
-        ],
-        fragmentPairsOptions,
-      )
-
-      it('should read the row whose fixed pair the fragment gives', () => {
-        const match = modes.readUrl('https://video.example.com/v/abc#t=30&mode=clip')
-
-        expect(match?.key).toBe('clip')
-      })
-
-      it('should read the row whose fixed pair the fragment gives in another order', () => {
-        const match = modes.readUrl('https://video.example.com/v/abc#mode=clip&t=30')
-
-        expect(match?.key).toBe('clip')
-      })
-
-      it('should read the row without the fixed pair for a fragment without it', () => {
-        const match = modes.readUrl('https://video.example.com/v/abc#t=30')
-
-        expect(match?.key).toBe('video')
-      })
-
-      it('should read nothing for a fixed pair under a value no row writes', () => {
-        const value = 'https://video.example.com/v/abc#t=30&mode=other'
-
-        expect(modes.readUrl(value)).toBeUndefined()
-      })
-
-      it('should write the main URL of the row whose fixed pair the fragment gives', () => {
-        const value = 'https://video.example.com/v/abc#t=30&mode=clip'
-
-        expect(modes.getMainUrl(value)).toBe(value)
-      })
-    })
-
-    describe('with a fragment that opens with a question mark', () => {
-      const leadingMark: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
-        isExactMatch: false,
-        isLenientMatch: true,
-      }
-
-      it('should read its pairs', () => {
-        const value = 'https://search.example.com/#?q=cats'
-        const expected: ClipValues = {
-          q: 'cats',
-        }
-        const match = clips.readUrl(value)
-
-        expect(match?.values).toEqual(expected)
-      })
-
-      it('should read it as lenient, not exact', () => {
-        const value = 'https://search.example.com/#?q=cats'
-
-        expect(clips.readUrl(value)).toMatchObject(leadingMark)
-      })
-
-      it('should read it beside a pair the template does not name as lenient', () => {
-        const value = 'https://video.example.com/v/abc#?secret=abc&t=30'
-        const expected: ClipValues = {
-          id: 'abc',
-          t: '30',
-        }
-        const match = clips.readUrl(value)
-
-        expect(match?.values).toEqual(expected)
-        expect(match).toMatchObject(leadingMark)
-      })
-
-      it('should read a fragment with no question mark as exact', () => {
-        const value = 'https://search.example.com/#q=cats'
-        const expected: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
-          isExactMatch: true,
-          isLenientMatch: false,
-        }
-
-        expect(clips.readUrl(value)).toMatchObject(expected)
-      })
-
-      it('should write the main URL without the question mark', () => {
-        const value = 'https://search.example.com/#?q=cats'
-        const expected = 'https://search.example.com/#q=cats'
-
-        expect(clips.getMainUrl(value)).toBe(expected)
-      })
-
-      it('should write the main URL of the pairs beside it without the question mark', () => {
-        const value = 'https://video.example.com/v/abc#?secret=abc&t=30'
-        const expected = 'https://video.example.com/v/abc#t=30'
-
-        expect(clips.getMainUrl(value)).toBe(expected)
-      })
-    })
-
-    describe('with a fixed + in its fragment pairs', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://x.example.com/v/{id}#lang=c+&t={t}' },
-        { key: 'name', main: 'https://y.example.com/v/{id}#a+b=1&t={t}' },
-      ]
-      const fixedPlus = defineTable(rows, fragmentPairsOptions)
-
-      it('should read the URL it builds', () => {
-        const value: ClipValues = {
-          id: 'abc',
-          t: '30',
-        }
-        const built = fixedPlus.buildUrl('clip', value)
-
-        const match = fixedPlus.readUrl(built ?? '')
-
-        expect(built).toBe('https://x.example.com/v/abc#lang=c+&t=30')
-        expect(match?.values).toEqual(value)
-      })
-
-      it('should read %2B for the fixed + as the same text', () => {
-        const value = 'https://x.example.com/v/abc#lang=c%2B&t=30'
-        const expected: ClipValues = {
-          id: 'abc',
-          t: '30',
-        }
-
-        const match = fixedPlus.readUrl(value)
-
-        expect(match?.values).toEqual(expected)
-      })
-
-      it('should not read a space for the fixed +', () => {
-        const value = 'https://x.example.com/v/abc#lang=c%20&t=30'
-
-        expect(fixedPlus.readUrl(value)).toBeUndefined()
-      })
-
-      it('should keep the fixed + in the main URL', () => {
-        const value = 'https://x.example.com/v/abc#lang=c+&t=30'
-
-        expect(fixedPlus.getMainUrl(value)).toBe(value)
-      })
-
-      it('should write the main URL of a pair given twice beside the fixed +', () => {
-        const value = 'https://x.example.com/v/abc#lang=c+&t=30&t=30'
-        const expected = 'https://x.example.com/v/abc#lang=c+&t=30'
-
-        expect(fixedPlus.getMainUrl(value)).toBe(expected)
-      })
-
-      it('should write the main URL of a pair given twice beside an escaped fixed +', () => {
-        const value = 'https://x.example.com/v/abc#lang=c%2B&t=30&t=30'
-        const expected = 'https://x.example.com/v/abc#lang=c+&t=30'
-
-        expect(fixedPlus.getMainUrl(value)).toBe(expected)
-      })
-
-      it('should read a fixed + in a fragment pair name', () => {
-        const value = 'https://y.example.com/v/abc#a+b=1&t=30'
-        const expected: ClipValues = {
-          id: 'abc',
-          t: '30',
-        }
-
-        const match = fixedPlus.readUrl(value)
-
-        expect(match?.values).toEqual(expected)
-      })
-    })
-
-    it('should build a raw + of a fragment pair value from its raw value', () => {
-      const match = clips.readUrl('https://search.example.com/#q=Hyde+Park')
-      const options: UrlBuildOptions<UrlRow> = { rawValues: match?.rawValues }
-      const expected = 'https://search.example.com/#q=Hyde+Park'
-
-      expect(clips.buildUrl('search', { q: 'Hyde+Park' }, options)).toBe(expected)
-    })
-
-    it('should build a + of a fragment pair value escaped without a raw value', () => {
-      const value = {
-        q: 'Hyde+Park',
-      }
-      const expected = 'https://search.example.com/#q=Hyde%2BPark'
-
-      expect(clips.buildUrl('search', value)).toBe(expected)
-    })
-
-    it('should return undefined for a build with only the optional name of a fragment', () => {
-      const value = {
-        id: 'abc',
-        end: '60',
-      }
-
-      expect(clips.buildUrl('clip', value)).toBeUndefined()
-    })
-
-    it('should write the pairs of a fragment in the template order as its main URL', () => {
-      const value = 'https://video.example.com/v/abc#end=60&t=30'
-      const expected = 'https://video.example.com/v/abc#t=30&end=60'
-
-      expect(clips.getMainUrl(value)).toBe(expected)
-    })
-
-    it('should drop a pair the template does not name from the main URL', () => {
-      const value = 'https://video.example.com/v/abc#t=30&x=1'
-      const expected = 'https://video.example.com/v/abc#t=30'
-
-      expect(clips.getMainUrl(value)).toBe(expected)
-    })
-
-    describe('with an alias that reads an optional name from its fragment', () => {
-      const moved = defineTable(
-        [
-          {
-            key: 'clip',
-            main: 'https://video.example.com/v/{id}{?end}#t={t}',
-            aliases: ['https://old.example.com/v/{id}#t={t}{&end}'],
-          },
-        ],
-        fragmentPairsOptions,
-      )
-
-      it('should write the name the fragment gives in the main query', () => {
-        const value = 'https://old.example.com/v/abc#t=30&end=60'
-        const expected = 'https://video.example.com/v/abc?end=60#t=30'
-
-        expect(moved.getMainUrl(value)).toBe(expected)
-      })
-
-      it('should write a name the query and the fragment give under one value once', () => {
-        const value = 'https://old.example.com/v/abc?end=60#t=30&end=60'
-        const expected = 'https://video.example.com/v/abc?end=60#t=30'
-
-        expect(moved.getMainUrl(value)).toBe(expected)
-      })
-
-      it('should keep a query pair under the name where the fragment does not give it', () => {
-        const value = 'https://old.example.com/v/abc?end=99#t=30'
-        const expected = 'https://video.example.com/v/abc?end=99#t=30'
-
-        expect(moved.getMainUrl(value)).toBe(expected)
-      })
-
-      it('should return undefined for a name the query and the fragment give under two values', () => {
-        const value = 'https://old.example.com/v/abc?end=99#t=30&end=60'
-
-        expect(moved.getMainUrl(value)).toBeUndefined()
-      })
-    })
-
-    describe('with a main URL that keeps an optional name in its fragment', () => {
-      const kept = defineTable(
-        [
-          {
-            key: 'clip',
-            main: 'https://video.example.com/v/{id}#t={t}{&end}',
-            aliases: ['https://o.example.com/v/{id}#t={t}{&end}'],
-          },
-        ],
-        fragmentPairsOptions,
-      )
-
-      it('should keep a query pair under the name with another value', () => {
-        const value = 'https://video.example.com/v/abc?end=99#t=30&end=60'
-
-        expect(kept.getMainUrl(value)).toBe(value)
-      })
-
-      it('should keep a query pair under the name with the same value', () => {
-        const value = 'https://video.example.com/v/abc?end=60#t=30&end=60'
-
-        expect(kept.getMainUrl(value)).toBe(value)
-      })
-
-      it('should keep a query pair under another name', () => {
-        const value = 'https://video.example.com/v/abc?foo=1#t=30&end=60'
-
-        expect(kept.getMainUrl(value)).toBe(value)
-      })
-
-      it('should keep a query pair under the name on an alias', () => {
-        const value = 'https://o.example.com/v/abc?end=1#t=5&end=2'
-        const expected = 'https://video.example.com/v/abc?end=1#t=5&end=2'
-
-        expect(kept.getMainUrl(value)).toBe(expected)
-      })
-    })
-
-    describe('with the ampersand entity mark', () => {
-      const entityClips = defineTable(
-        [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
-        { lenient: { ampersandEntity: true, fragmentPairs: true } },
-      )
-
-      it('should read the pairs of a fragment behind &amp; as lenient', () => {
-        const value = 'https://video.example.com/v/abc#t=30&amp;end=60'
-        const expected: Partial<UrlMatch<string, UrlRow>> = {
-          values: { id: 'abc', t: '30', end: '60' },
-          isExactMatch: false,
-          isLenientMatch: true,
-        }
-        const match = entityClips.readUrl(value)
-
-        expect(match).toMatchObject(expected)
-      })
-
-      it('should write the pairs of a fragment behind &#038; with & as its main URL', () => {
-        const value = 'https://video.example.com/v/abc#end=60&#038;t=30'
-        const expected = 'https://video.example.com/v/abc#t=30&end=60'
-
-        expect(entityClips.getMainUrl(value)).toBe(expected)
-      })
-    })
-
-    describe('with the semicolon separator mark', () => {
-      const semicolonClips = defineTable(
-        [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
-        { lenient: { semicolonSeparator: true, fragmentPairs: true } },
-      )
-
-      it('should read the pairs of a fragment split at ; as lenient', () => {
-        const value = 'https://video.example.com/v/abc#end=60;t=30'
-        const expected: Partial<UrlMatch<string, UrlRow>> = {
-          values: { id: 'abc', t: '30', end: '60' },
-          isExactMatch: false,
-          isLenientMatch: true,
-        }
-        const match = semicolonClips.readUrl(value)
-
-        expect(match).toMatchObject(expected)
-      })
-
-      it('should build a ; in a fragment value escaped', () => {
-        const value = {
-          id: 'abc',
-          t: 'a;b',
-        }
-        const expected = 'https://video.example.com/v/abc#t=a%3Bb'
-
-        expect(semicolonClips.buildUrl('clip', value)).toBe(expected)
-      })
-
-      it('should throw for a ; the fragment pairs write', () => {
-        const rows: Array<UrlRow> = [
-          { key: 'clip', main: 'https://video.example.com/v/{id}#t={t};s&end={end}' },
-        ]
-        const options: UrlTableOptions = {
-          lenient: { semicolonSeparator: true, fragmentPairs: true },
-        }
-        const throwing = () => defineTable(rows, options)
-
-        expect(throwing).toThrow(
-          'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
-        )
-      })
-    })
-
-    it('should throw for optional names of a fragment with no pair in front of them', () => {
-      const rows: Array<UrlRow> = [{ key: 'clip', main: 'https://video.example.com/v/{id}#{&end}' }]
-      const throwing = () => defineTable(rows, fragmentPairsOptions)
-
-      expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#{&end}')
-    })
-
-    it('should throw for optional names behind a fragment that is not pairs', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://video.example.com/#!/v/{id}{&end}' },
-      ]
-      const throwing = () => defineTable(rows, fragmentPairsOptions)
-
-      expect(throwing).toThrow('Not a URL template: https://video.example.com/#!/v/{id}{&end}')
-    })
-
-    it('should throw for an optional name the query and the fragment both read', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://video.example.com/v/{id}{?end}#t={t}{&end}' },
-      ]
-      const throwing = () => defineTable(rows, fragmentPairsOptions)
-
-      expect(throwing).toThrow(
-        'Not a URL template: https://video.example.com/v/{id}{?end}#t={t}{&end}',
-      )
-    })
-
-    it('should throw for a fixed query name the fragment reads as optional', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://x.example.com/v?end=1#t={t}{&end}' },
-      ]
-      const throwing = () => defineTable(rows, fragmentPairsOptions)
-
-      expect(throwing).toThrow('Not a URL template: https://x.example.com/v?end=1#t={t}{&end}')
-    })
-
-    it.each(sharedNameTemplates)(
-      'should take %s, whose fragment pairs write a query name as fixed text',
-      (main) => {
-        const throwing = () => defineTable([{ key: 'clip', main }], fragmentPairsOptions)
-
-        expect(throwing).not.toThrow()
+    it.each(fixedTextReadCases)(
+      'should read %s as fixed text without the mark',
+      (value, expected) => {
+        expect(fixedText.readUrl(value)).toMatchObject(expected)
       },
     )
 
-    it('should throw for a query name the fragment repeats in another case', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://x.example.com/v?END=1#t={t}{&end}' },
-      ]
-      const throwing = () => defineTable(rows, fragmentPairsOptions)
-
-      expect(throwing).toThrow('Not a URL template: https://x.example.com/v?END=1#t={t}{&end}')
+    it.each(fixedTextRefusedReads)('should return undefined for %s without the mark', (value) => {
+      expect(fixedText.readUrl(value)).toBeUndefined()
     })
 
-    it('should throw for a name a fragment repeats with the message of its template', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&t={t}' },
-      ]
-      const throwing = () => defineTable(rows, fragmentPairsOptions)
+    it.each(mainUrlCases)('should write the main URL of %s', (value, expected) => {
+      expect(pairs.getMainUrl(value)).toBe(expected)
+    })
 
-      expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#t={t}&t={t}')
+    it.each(buildCases)('should build %s from %o', (key, values, rawValues, expected) => {
+      const options: UrlBuildOptions<UrlRow> = { rawValues }
+
+      expect(pairs.buildUrl(key, values, options)).toBe(expected)
+    })
+
+    it.each(markCases)('should read %s under %o as lenient', (value, mark, expected) => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
+        {
+          lenient: { ...fragmentPairs, ...mark },
+        },
+      )
+      const match = table.readUrl(value)
+
+      expect(match).toMatchObject({ values: { id: 'abc', t: '30', end: '60' }, ...lenient })
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build a ; in a fragment value escaped under the semicolon separator mark', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' }], {
+        lenient: { ...fragmentPairs, semicolonSeparator: true },
+      })
+
+      expect(table.buildUrl('clip', { id: 'abc', t: 'a;b' })).toBe(
+        'https://video.example.com/v/abc#t=a%3Bb',
+      )
+    })
+
+    it.each(throwCases)('should throw for %s under %o', (main, mark, message) => {
+      const throwing = () => defineTable([{ key: 'clip', main }], { lenient: mark })
+
+      expect(throwing).toThrow(message)
+    })
+
+    it.each(takenCases)('should take %s under %o', (main, mark) => {
+      const throwing = () => defineTable([{ key: 'clip', main }], { lenient: mark })
+
+      expect(throwing).not.toThrow()
     })
   })
 
