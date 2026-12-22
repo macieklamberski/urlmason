@@ -8532,6 +8532,33 @@ describe('defineTable', () => {
       )
     })
 
+    it('should throw for a fixed query name the fragment reads as optional', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://x.example.com/v?end=1#t={t}{&end}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow('Not a URL template: https://x.example.com/v?end=1#t={t}{&end}')
+    })
+
+    it('should throw for an optional query name the fragment writes as a pair', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://x.example.com/v{?end}#end=1&t={t}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow('Not a URL template: https://x.example.com/v{?end}#end=1&t={t}')
+    })
+
+    it('should throw for a query name the fragment repeats in another case', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://x.example.com/v?END=1#t={t}{&end}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow('Not a URL template: https://x.example.com/v?END=1#t={t}{&end}')
+    })
+
     it('should throw for a name a fragment repeats with the message of its template', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&t={t}' },

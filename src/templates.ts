@@ -911,7 +911,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   }
 
   validateQueryValueNames(names)
-  validateParamNames(template, paramNames)
+  validateParamNames(template, [...paramNames, ...(fragmentPairs?.takenNames ?? [])])
   validateParamNames(template, names.queryValueNames)
   validatePrototypeNames(names)
 
