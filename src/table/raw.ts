@@ -301,8 +301,8 @@ export const createRawReads = (context: RawContext): RawReads => {
       return
     }
 
-    const respelledPairs = compiled.query.readRaw({
-      pairs: readQuery(tableUrl).pairs,
+    const respelledPairs = compiled.pairs.query.readRaw({
+      pairs: compiled.pairs.query.readUrl(tableUrl).pairs,
       matches,
       values: params,
       lowercaseNames,

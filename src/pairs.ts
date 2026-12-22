@@ -10,7 +10,7 @@ import {
 } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
 import type { TemplateNameLists } from './rules.js'
-import type { RawParams, RowTemplate } from './table/context.js'
+import type { RawParams } from './table/context.js'
 import type { RawPartReads, WrittenPart } from './table/raw.js'
 import type {
   Captured,
@@ -51,14 +51,20 @@ import {
   isEntityText,
   isNamed,
   isNameOf,
+  type Pair,
   parseQuery,
-  type QueryPair,
   toFlagNames,
   toPair,
 } from './utils/queries.js'
 import type { MapText } from './utils/texts.js'
-import { toShapePlaceholder } from './utils/urls.js'
+import { readQuery, type TableUrl, toShapePlaceholder } from './utils/urls.js'
 import { encodeSlot, toMapEntries } from './utils/values.js'
+
+// The pairs of a part of a URL, and their names and values decoded.
+export type UrlPairs = {
+  pairs: Array<Pair>
+  searchParams: URLSearchParams
+}
 
 // The marks that split the pairs of a part another way than at `&`.
 export type PairsMark = 'ampersandEntity' | 'semicolonSeparator'
@@ -71,6 +77,33 @@ export type PairsSettings = {
   valuePart: SpelledPart
   namePart: SpelledPart
   marks: Array<PairsMark>
+  // The pairs as written split into pairs, and the pairs of a URL, parsed once.
+  split: (text: string) => Array<Pair>
+  readUrl: (tableUrl: TableUrl) => UrlPairs
+}
+
+// A row template's pairs of one part: the names it sets, takes and may leave out, its fixed
+// pairs, and the reads and spelling of a pair.
+export type PairsTemplate = {
+  ownNames: Array<string>
+  optionalNames: Array<string>
+  takenNames: Array<string>
+  passedName?: string
+  carriedNames: Array<string>
+  // The parameters it sets to a fixed value, as `alt=rss`, and the ones it reads a value from,
+  // as `id={id}`.
+  fixedPairs: Array<[name: string, value: string]>
+  valueNames: Array<string>
+  // The values it reads from a pair it sets itself or a flag of it, or undefined where the pair
+  // holds another value than the template takes, or spells or escapes the name otherwise.
+  readOwnPair: (
+    pair: Pair,
+    values: Record<string, UrlValue>,
+  ) => Array<[name: string, value: string]> | undefined
+  // Whether a pair is one of the flags whose name holds a value.
+  isFlagPair: (pair: Pair, values: Record<string, UrlValue>) => boolean
+  // A pair as a URL spells it, in the spelling a build of the row writes.
+  spellPair: (pair: Pair, encoding?: UrlEncoding) => Pair
 }
 
 // A parameter a template sets itself, as `alt=rss`, `id={id}` or the flag `rss`.
@@ -104,7 +137,7 @@ export type ParsedPairs = {
   writtenNameFlags: Array<string>
   // The names of the pairs as written, a flag whose name holds a value included.
   pairOrder: Array<string>
-  // The pairs no other part of the template names, as `query` of `{?query*}`.
+  // The pairs no other part of the template names, as `rest` of `{?rest*}`.
   passedName?: string
   // The names a URL may leave out: the optional ones, then the passed one.
   carriedNames: Array<string>
@@ -116,7 +149,7 @@ type ParseOptions = {
   text: string | undefined
   optional: OptionalPairs | undefined
   // The names the other parts of the template read.
-  names: Omit<TemplateNameLists, 'queryValueNames'>
+  names: Omit<TemplateNameLists, 'pairValueNames'>
 }
 
 type CompiledParam = TemplateParam & {
@@ -124,9 +157,9 @@ type CompiledParam = TemplateParam & {
   writtenName: string
   // The pair as the template writes it: whole for a flag and a fixed value, `name=` where a value
   // fills it.
-  pair: QueryPair
+  pair: Pair
   // The pair a strict build writes for a fixed value.
-  strictPair: QueryPair
+  strictPair: Pair
   // The values the template takes, decoded.
   regex: ReadRegex
 }
@@ -165,7 +198,7 @@ type ReadOptions = {
 
 // The raw read of the pairs of a URL a decoded read took.
 type RawReadOptions = {
-  pairs: Array<QueryPair>
+  pairs: Array<Pair>
   matches: ReadMatches
   values: Record<string, UrlValue>
   lowercaseNames: Array<string>
@@ -179,11 +212,12 @@ type RawWriteOptions = {
   fill: (text: string, part: TemplatePart, mapLiteral?: MapText) => string
   fillValue: (name: string, part: TemplatePart) => string
   rawParams: RawParams
-  pairs: Array<QueryPair>
+  pairs: Array<Pair>
 }
 
 export type CompiledPairs = {
   part: TemplatePart
+  readUrl: PairsSettings['readUrl']
   // The values of the pairs of a URL, set beside the ones read elsewhere, or false where the URL
   // lacks a parameter the template sets.
   read: (options: ReadOptions) => boolean
@@ -192,25 +226,25 @@ export type CompiledPairs = {
     values: Record<string, UrlValue>,
     encoding: UrlEncoding,
     rawValues: UrlRawValues,
-  ) => Array<QueryPair>
+  ) => Array<Pair>
   // The pairs in the order the template writes them, and every other pair behind them as given.
-  orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
+  orderPairs: (pairs: Array<Pair>, values: Record<string, UrlValue>) => Array<Pair>
   // The values the template reads from a pair it sets itself or a flag of it, or undefined where
   // the pair holds another value than the template takes, or spells or escapes the name otherwise.
   readOwnPair: (
-    pair: QueryPair,
+    pair: Pair,
     values: Record<string, UrlValue>,
     isCaseFree: boolean,
   ) => Array<[name: string, value: string]> | undefined
   // Whether a pair is one of the flags whose name holds a value.
-  isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
+  isFlagPair: (pair: Pair, values: Record<string, UrlValue>) => boolean
   // The pairs of a URL as the template writes them, their values set in the raw values, or
   // undefined where a pair is given twice or spelled otherwise.
-  readRaw: (options: RawReadOptions) => Array<QueryPair> | undefined
-  writeRaw: (options: RawWriteOptions) => Array<QueryPair>
+  readRaw: (options: RawReadOptions) => Array<Pair> | undefined
+  writeRaw: (options: RawWriteOptions) => Array<Pair>
   // The passed map as the URL spells its items.
   readRawPassed: (
-    pairs: Array<QueryPair>,
+    pairs: Array<Pair>,
     values: Record<string, UrlValue>,
   ) => [name: string, map: UrlMap] | undefined
   // The values a flag's name holds, which are spelled as a name.
@@ -219,7 +253,7 @@ export type CompiledPairs = {
   // writes.
   encodeValue: MapText
   spellText: (text: string, isName: boolean, encoding?: UrlEncoding) => string
-  spellPair: (pair: QueryPair, encoding?: UrlEncoding) => QueryPair
+  spellPair: (pair: Pair, encoding?: UrlEncoding) => Pair
 }
 
 export type Pairs = {
@@ -230,31 +264,21 @@ export type Pairs = {
   compile: (options: CompileOptions) => CompiledPairs
 }
 
-// The main URL's template and the template that read a URL, as their pairs tell them.
-type MainPairsTemplate = Pick<
-  RowTemplate,
-  | 'ownNames'
-  | 'optionalNames'
-  | 'takenNames'
-  | 'passedName'
-  | 'checkNames'
-  | 'isFlagPair'
-  | 'readOwnPair'
-  | 'spellUrlPair'
->
-
 type KeptPairsOptions = {
-  pairs: Array<QueryPair>
-  template: MainPairsTemplate
-  main: MainPairsTemplate
+  pairs: Array<Pair>
+  template: PairsTemplate
+  main: PairsTemplate
+  // Every value the main URL writes, which takes a value the template reads under an optional
+  // name.
+  mainCheckNames: Array<string>
   values: Record<string, UrlValue>
-  isQueryKept: boolean | undefined
+  isOtherKept: boolean | undefined
 }
 
 type OtherMainPairOptions = {
-  pairs: Array<QueryPair>
-  template: MainPairsTemplate
-  main: MainPairsTemplate
+  pairs: Array<Pair>
+  template: PairsTemplate
+  main: PairsTemplate
   values: Record<string, UrlValue>
   isSameRead: (name: string, value: UrlValue | undefined) => boolean
 }
@@ -268,7 +292,7 @@ type UnlistedPairOptions = {
 }
 
 // Names a URL may carry, as `{?max-results,q}`, and behind fixed pairs `{&q}`. A name may hold a
-// hyphen, as the platforms write them. The last may be a passed query, as `{?page,query*}`.
+// hyphen, as the platforms write them. The last may be passed pairs, as `{?page,rest*}`.
 const optionalRegex = /\{(?<operator>[?&])(?<names>[\w-]+(?:,[\w-]+)*\*?)\}$/
 
 const encodings: Array<UrlEncoding> = ['pretty', 'strict']
@@ -277,25 +301,25 @@ const throwInvalidTemplate = (template: string): never => {
   throw new Error(t(locales.errors.invalidTemplate, { template }))
 }
 
-// `{?a,b}` reads a template with no query, and `{&a,b}` one with a query.
+// `{?a,b}` reads a template with no pairs, and `{&a,b}` one with pairs.
 export const validateOptionalPlacement = (
   template: string,
   operator: string | undefined,
-  search: string | undefined,
+  text: string | undefined,
 ): void => {
-  if (operator !== undefined && (operator === '?') === Boolean(search)) {
+  if (operator !== undefined && (operator === '?') === Boolean(text)) {
     throwInvalidTemplate(template)
   }
 }
 
 // A placeholder names a parameter only in a flag, as `?article{id}`, and never one with a value,
 // as `?{name}=1`. A flag never writes one escaped, as `?%7Bname%7D`, which a value holds as fixed
-// text. A list in the query is built joined by commas and read back as one value.
-export const validateQueryPlaceholders = (
+// text. A list in a pair is built joined by commas and read back as one value.
+export const validatePairPlaceholders = (
   template: string,
   nameFlags: Array<string>,
   valueEntries: Array<[string, string]>,
-  search: string | undefined,
+  text: string | undefined,
 ): void => {
   const countPlaceholders = (text: string): number => {
     return toPlaceholderNames(text).length
@@ -303,27 +327,27 @@ export const validateQueryPlaceholders = (
   const decodedTexts = [...nameFlags, ...valueEntries.flat()]
   const decodedCount = decodedTexts.reduce((count, text) => count + countPlaceholders(text), 0)
   // An escaped brace in a name decodes to a placeholder the template does not write, as `%7Bid%7D`.
-  const isEscapedPlaceholder = decodedCount !== countPlaceholders(search ?? '')
+  const isEscapedPlaceholder = decodedCount !== countPlaceholders(text ?? '')
 
   const hasNamedValue = valueEntries.some(([name]) => name.includes('{'))
 
-  if (isEscapedPlaceholder || hasNamedValue || search?.includes('{/')) {
+  if (isEscapedPlaceholder || hasNamedValue || text?.includes('{/')) {
     throwInvalidTemplate(template)
   }
 }
 
-// A name read from the query and a placeholder of the same name would give one value two sources.
-export const validateQueryValueNames = (names: TemplateNameLists): void => {
+// A name read from pairs and a placeholder of the same name would give one value two sources.
+export const validatePairValueNames = (names: TemplateNameLists): void => {
   const otherNames = new Set([...names.placeholderNames, ...names.reservedNames])
 
-  if (names.queryValueNames.some((name) => otherNames.has(name))) {
+  if (names.pairValueNames.some((name) => otherNames.has(name))) {
     throwInvalidTemplate(names.template)
   }
 }
 
 // A parameter the template names twice, as `types=page&types=post`, has no one value to read.
 export const validateParamNames = (template: string, paramNames: Array<string>): void => {
-  // Query names match in any case, so `a` and `A` name one parameter.
+  // Pair names match in any case, so `a` and `A` name one parameter.
   const names = paramNames.map((name) => name.toLowerCase())
 
   if (new Set(names).size !== names.length) {
@@ -350,14 +374,14 @@ export const validateEntityNames = (
   }
 }
 
-// A `;` the row writes in its own query is a separator to a table under the mark.
+// A `;` the row writes in its own pairs is a separator to a table under the mark.
 export const validateSemicolons = (
   key: string,
-  search: string | undefined,
+  text: string | undefined,
   lenient: UrlLenient | undefined,
 ): void => {
-  if (lenient?.semicolonSeparator === true && search?.includes(';')) {
-    throw new Error(t(locales.errors.semicolonInQuery, { key }))
+  if (lenient?.semicolonSeparator === true && text?.includes(';')) {
+    throw new Error(t(locales.errors.semicolonInPairs, { key }))
   }
 }
 
@@ -393,11 +417,11 @@ export const toPairsShape = (parsed: Pick<ParsedPairs, 'params' | 'nameFlags'>):
     .join('&')
 }
 
-// The pairs a passed query takes: every pair no other part of the template names.
+// The pairs the passed name takes: every pair no other part of the template names.
 export const toPassedPairs = (
-  template: Pick<ParsedPairs, 'passedName' | 'takenNames'>,
-  pairs: Array<QueryPair>,
-): Array<QueryPair> => {
+  template: Pick<PairsTemplate, 'passedName' | 'takenNames'>,
+  pairs: Array<Pair>,
+): Array<Pair> => {
   if (template.passedName === undefined) {
     return []
   }
@@ -407,21 +431,22 @@ export const toPassedPairs = (
 
 // The pairs of a URL a template read that its row's main URL keeps beside the ones it writes. A
 // parameter the main URL does not name stays, only when its `{?a,b}` names it where it has one,
-// and never under `isQueryKept: false`.
+// and never where the table keeps no other pair.
 export const toKeptPairs = ({
   pairs,
   template,
   main,
+  mainCheckNames,
   values,
-  isQueryKept,
-}: KeptPairsOptions): Array<QueryPair> => {
-  const isKept = (pair: QueryPair): boolean => {
-    // A passed query takes every pair, so each one is a value of the main URL.
+  isOtherKept,
+}: KeptPairsOptions): Array<Pair> => {
+  const isKept = (pair: Pair): boolean => {
+    // A passed name takes every pair, so each one is a value of the main URL.
     if (main.passedName !== undefined) {
       return true
     }
 
-    if (main.optionalNames.length > 0 || isQueryKept === false) {
+    if (main.optionalNames.length > 0 || isOtherKept === false) {
       return isNamed(pair, main.optionalNames)
     }
 
@@ -429,15 +454,15 @@ export const toKeptPairs = ({
   }
 
   // A value the alias reads under an optional name is written where the main URL writes it.
-  const movedNames = template.optionalNames.filter((name) => main.checkNames.includes(name))
+  const movedNames = template.optionalNames.filter((name) => mainCheckNames.includes(name))
   const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
-  const isOwnFlag = (pair: QueryPair): boolean => {
+  const isOwnFlag = (pair: Pair): boolean => {
     return template.isFlagPair(pair, values) || main.isFlagPair(pair, values)
   }
 
   return pairs
     .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-    .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
+    .map((pair) => (main.passedName === undefined ? pair : main.spellPair(pair)))
 }
 
 // Whether a parameter or a flag the main URL sets is given under another value, or a parameter
@@ -474,14 +499,14 @@ export const hasOtherMainPair = ({
 }
 
 // The pairs of a strict build of a main URL: the ones the build wrote, every pair the row names
-// included, then the others of the main URL spelled strictly, which a passed query took instead.
+// included, then the others of the main URL spelled strictly, which a passed name took instead.
 export const toStrictPairs = (
-  builtSearch: string,
-  mainSearch: string,
-  main: MainPairsTemplate,
+  builtPairs: Array<Pair>,
+  mainPairs: Array<Pair>,
+  main: PairsTemplate,
   values: Record<string, UrlValue>,
-): Array<QueryPair> => {
-  const keptPairs = parseQuery(mainSearch)
+): Array<Pair> => {
+  const keptPairs = mainPairs
     .filter((pair) => {
       return (
         pair.text &&
@@ -490,9 +515,9 @@ export const toStrictPairs = (
         main.passedName === undefined
       )
     })
-    .map((pair) => main.spellUrlPair(pair, 'strict'))
+    .map((pair) => main.spellPair(pair, 'strict'))
 
-  return [...parseQuery(builtSearch), ...keptPairs]
+  return [...builtPairs, ...keptPairs]
 }
 
 // A fixed value in another case, as `type=Post` for `type=post`, can be another feed on the
@@ -558,6 +583,26 @@ export const hasUnlistedPair = ({
   })
 }
 
+// A row template's pairs of one part, a name in another case read only under the fixed case mark.
+export const toPairsTemplate = (
+  parsed: ParsedPairs,
+  compiled: CompiledPairs,
+  isCaseFree: boolean,
+): PairsTemplate => {
+  return {
+    ownNames: parsed.params.map((param) => param.name),
+    optionalNames: parsed.optionalNames,
+    takenNames: parsed.takenNames,
+    passedName: parsed.passedName,
+    carriedNames: parsed.carriedNames,
+    fixedPairs: toFixedPairs(parsed),
+    valueNames: toValuePairNames(parsed),
+    readOwnPair: (pair, values) => compiled.readOwnPair(pair, values, isCaseFree),
+    isFlagPair: compiled.isFlagPair,
+    spellPair: compiled.spellPair,
+  }
+}
+
 export const createPairs = (settings: PairsSettings): Pairs => {
   const { part, valuePart, namePart } = settings
   const decode: MapText = settings.decoding === 'form' ? decodeFormPart : decodePercent
@@ -586,7 +631,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
     const passedName = optionalNames.at(-1)?.endsWith('*')
       ? optionalNames.pop()?.slice(0, -1)
       : undefined
-    const pairs = parseQuery(text ?? '').filter((pair) => pair.text)
+    const pairs = settings.split(text ?? '').filter((pair) => pair.text)
     // An escaped brace is fixed text in a name as in a value, so no placeholder is read in it.
     const entries = pairs.map((pair): [string, string] => {
       return [
@@ -605,7 +650,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
       .map((pair) => pair.rawName)
     const valuePairs = pairs.filter((_pair, index) => !isNameFlag(entries[index]))
 
-    validateQueryPlaceholders(template, nameFlags, valueEntries, text)
+    validatePairPlaceholders(template, nameFlags, valueEntries, text)
 
     // A name with no value, such as `?rss`, is a flag, built with no value.
     const params = valueEntries.map(([name, value], index): TemplateParam => {
@@ -628,7 +673,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
     ]
     const carriedNames = paramNames.slice(params.length)
 
-    validateQueryValueNames({ ...names, queryValueNames: carriedNames })
+    validatePairValueNames({ ...names, pairValueNames: carriedNames })
     validateParamNames(template, paramNames)
 
     return {
@@ -689,7 +734,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
     const encodeFixedText: MapText = (text) => spellPairText(text, false)
     const encodeFixedName: MapText = (text) => spellPairText(text, true)
     // A pair that opens with `amp;` or `%23038;` reads as one behind `&amp;` under the entity mark.
-    const toWrittenPair = (text: string): QueryPair => {
+    const toWrittenPair = (text: string): Pair => {
       if (isMarked('ampersandEntity') && isEntityText(text)) {
         return toPair(text.replace(';', '%3B'))
       }
@@ -707,7 +752,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
     }
     const params = parsed.params.map((param): CompiledParam => {
       const writtenName = encodeFixedName(param.rawName)
-      const toOwnPair = (name: string, text: string): QueryPair => {
+      const toOwnPair = (name: string, text: string): Pair => {
         return toPair(param.isFlag ? name : `${name}=${param.isFilled ? '' : text}`)
       }
 
@@ -821,7 +866,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
     const flagPlaces = [...namedParts.keys()].filter((place) => namedParts[place] === undefined)
     const orderPairs: CompiledPairs['orderPairs'] = (pairs, values) => {
       const flagIndexes = claimFlags(toFlagNames(pairs), values)
-      const toPlace = (pair: QueryPair, index: number): number => {
+      const toPlace = (pair: Pair, index: number): number => {
         const flagIndex = flagIndexes.indexOf(index)
         const place =
           flagIndex === -1
@@ -1016,7 +1061,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
           encodeFixed,
         )
       }
-      const pairs: Array<QueryPair> = []
+      const pairs: Array<Pair> = []
 
       for (const own of params) {
         const ownPair = isStrict ? own.strictPair : own.pair
@@ -1151,7 +1196,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
         const decodedName = toDecodedText(name)
         const named = pairs.filter((_, index) => isNameOf(decodedNames[index], decodedName))
 
-        const isSpelled = (pair: QueryPair): boolean => {
+        const isSpelled = (pair: Pair): boolean => {
           const rawName = toFolded(toUpperCaseEscapes(pair.rawName))
           const folded = spellings.map(toFolded)
 
@@ -1340,7 +1385,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
         return
       }
 
-      // A passed query takes every pair no other part of the template names.
+      // A passed name takes every pair no other part of the template names.
       if (passedName !== undefined && lowercaseNames.includes(passedName)) {
         for (const [index, pair] of pairs.entries()) {
           if (!flagIndexes.includes(index) && !isNamed(pair, takenNames)) {
@@ -1407,6 +1452,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
 
     return {
       part,
+      readUrl: settings.readUrl,
       read,
       fill,
       orderPairs,
@@ -1432,4 +1478,23 @@ export const queryPairs: Pairs = createPairs({
   valuePart: 'query',
   namePart: 'queryName',
   marks: ['ampersandEntity', 'semicolonSeparator'],
+  split: parseQuery,
+  readUrl: readQuery,
 })
+
+// A value for each pairs part of a template, and the pairs instance of each.
+export type PartPairs<T> = {
+  query: T
+}
+
+export type PairsPart = keyof PartPairs<unknown>
+
+export const mapPartPairs = <T>(map: (part: PairsPart) => T): PartPairs<T> => {
+  return { query: map('query') }
+}
+
+export const pairsParts: Array<PairsPart> = ['query']
+
+export const partPairs: PartPairs<Pairs> = {
+  query: queryPairs,
+}

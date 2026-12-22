@@ -13,7 +13,13 @@ import {
   trimArray,
   trimObject,
 } from 'trousse'
-import { type CompiledPairs, type ParsedPairs, queryPairs, toPairParts } from './pairs.js'
+import {
+  type CompiledPairs,
+  type ParsedPairs,
+  type PartPairs,
+  queryPairs,
+  toPairParts,
+} from './pairs.js'
 import {
   type TemplateNameLists,
   validateAdjacentValues,
@@ -100,9 +106,9 @@ export type TemplateJobs = {
   parentName?: string
 }
 
-// A template read into its parts, its query's pairs among them. Its text writes a list as
-// `{/name*}` and the open tail as `{/tail*}`.
-export type ParsedTemplate = ParsedPairs & {
+// A template read into its parts. Its text writes a list as `{/name*}` and the open tail as
+// `{/tail*}`.
+export type ParsedTemplate = {
   text: string
   scheme: string
   host: string
@@ -124,6 +130,8 @@ export type ParsedTemplate = ParsedPairs & {
   // The fragment without its `#`, as `!/video/{id}`, each reserved value written as `{name}`.
   fragment?: string
   fragmentReservedNames: Array<string>
+  // The pairs of each part made of them.
+  pairs: PartPairs<ParsedPairs>
 }
 
 // The fragment pattern of a URL read decoded or as written.
@@ -175,8 +183,8 @@ export type CopyRead = Pick<TemplateRead, 'isCaseBlind'>
 export type ReadRegex = Pick<RegExp, 'exec'>
 
 export type CompiledTemplate = {
-  // The query's pairs, read, built and written as a pairs part is.
-  query: CompiledPairs
+  // The pairs of each part made of them, read, built and written as a pairs part is.
+  pairs: PartPairs<CompiledPairs>
   // The path matched on the decoded path without its trailing slash, with the open tail behind it
   // read as `tail`.
   readPathSource: string
@@ -275,7 +283,7 @@ export const toValueParts = (parsed: ParsedTemplate): Array<string> => {
   return [
     ...parsed.host.split('.'),
     ...splitPath(parsed.path),
-    ...toPairParts(parsed),
+    ...toPairParts(parsed.pairs.query),
     ...splitPath(parsed.fragment ?? ''),
   ]
 }
@@ -709,7 +717,7 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     reservedNames: [...reservedNames, ...fragmentReservedNames],
   }
   const pairs = queryPairs.parse({ template, text: search, optional, names: otherNames })
-  const names: TemplateNameLists = { ...otherNames, queryValueNames: pairs.carriedNames }
+  const names: TemplateNameLists = { ...otherNames, pairValueNames: pairs.carriedNames }
 
   validatePrototypeNames(names)
 
@@ -753,12 +761,12 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     isOpen,
     jobs,
     names: toPlaceholderNames(templateText),
-    ...pairs,
     reservedNames,
     restName: isRest ? lastName : undefined,
     listSplit,
     fragment,
     fragmentReservedNames,
+    pairs: { query: pairs },
   }
 }
 
@@ -879,7 +887,7 @@ export const compileTemplate = ({
   }
 
   const query = queryPairs.compile({
-    parsed,
+    parsed: parsed.pairs.query,
     lenient,
     toRegex: toPairRegex,
     getCaptured,
@@ -1096,7 +1104,7 @@ export const compileTemplate = ({
 
     // An optional name with no value, or a list with no item, is left out of the URL. An empty
     // string is a value, written as `name=`, as RFC 6570 writes it.
-    for (const name of parsed.carriedNames) {
+    for (const name of parsed.pairs.query.carriedNames) {
       const value = getPlaceholderValue(givenParams, name)
 
       if (value !== undefined) {
@@ -1211,7 +1219,7 @@ export const compileTemplate = ({
   }
 
   return {
-    query,
+    pairs: { query },
     readPathSource,
     caseKeptPathSource,
     captureIn,

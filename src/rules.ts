@@ -39,7 +39,7 @@ export type ReservedPlacement = {
 // The names a template reads from the query, and the ones its other parts read.
 export type TemplateNameLists = {
   template: string
-  queryValueNames: Array<string>
+  pairValueNames: Array<string>
   placeholderNames: Array<string>
   reservedNames: Array<string>
 }
@@ -340,7 +340,7 @@ export const validateReservedPlacement = (placement: ReservedPlacement): void =>
 // A name `Object.prototype` holds, as `constructor`, is found on every object of values, so a read
 // never takes it and a build given no value writes the member the object inherits.
 export const validatePrototypeNames = (names: TemplateNameLists): void => {
-  const name = [...names.placeholderNames, ...names.reservedNames, ...names.queryValueNames].find(
+  const name = [...names.placeholderNames, ...names.reservedNames, ...names.pairValueNames].find(
     (name) => Object.hasOwn(Object.prototype, name),
   )
 

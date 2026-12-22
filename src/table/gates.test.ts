@@ -19,10 +19,14 @@ const createRead = (url: string, template: Partial<GateRead['template']> = {}): 
   return {
     template: {
       rowIndex: 0,
-      fixedQuery: [['alt', 'rss']],
-      valueNames: [],
-      optionalNames: [],
-      passedName: undefined,
+      pairs: {
+        query: {
+          fixedPairs: [['alt', 'rss']],
+          valueNames: [],
+          optionalNames: [],
+          passedName: undefined,
+        },
+      },
       readRawParams: () => rawRead,
       toRefusal: () => undefined,
       ...template,
@@ -39,9 +43,9 @@ const createContext = (lenient: UrlLenient): GateContext => {
   return {
     lenient,
     rows: [{ key: 'feed' }],
-    compiledRows: [[{ fixedQuery: [['alt', 'rss']] }]],
-    keySelectorNames: { feed: ['alt'] },
-    fixedQueryTemplates: [],
+    compiledRows: [[{ pairs: { query: { fixedPairs: [['alt', 'rss']] } } }]],
+    keySelectorNames: { feed: { query: ['alt'] } },
+    fixedPairTemplates: [],
   }
 }
 

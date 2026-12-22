@@ -3,7 +3,7 @@ import { hasOtherMainPair, toKeptPairs, toStrictPairs } from '../pairs.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
-import { cutHref, writeBase, writeQuery } from '../utils/queries.js'
+import { cutHref, parseQuery, writeBase, writeQuery } from '../utils/queries.js'
 import { readQuery, readWrittenRest, type TableUrl } from '../utils/urls.js'
 import { isSameValue } from '../utils/values.js'
 import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } from './context.js'
@@ -65,10 +65,11 @@ export const createMains = <Row extends UrlRow>(
     const otherHash = context.options.isFragmentKept === false ? '' : readQuery(tableUrl).hash
     const keptPairs = toKeptPairs({
       pairs,
-      template,
-      main,
+      template: template.pairs.query,
+      main: main.pairs.query,
+      mainCheckNames: main.checkNames,
       values: rawRead.values,
-      isQueryKept: context.options.isQueryKept,
+      isOtherKept: context.options.isQueryKept,
     })
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
@@ -88,8 +89,8 @@ export const createMains = <Row extends UrlRow>(
 
     const isOtherRead = hasOtherMainPair({
       pairs,
-      template,
-      main,
+      template: template.pairs.query,
+      main: main.pairs.query,
       values: rawRead.values,
       isSameRead: (name, value) => isSameRead(main, name, value, rawRead.values[name]),
     })
@@ -140,7 +141,12 @@ export const createMains = <Row extends UrlRow>(
     const hash = main.hasFragment ? builtUrl.slice(hashStart) : cutHref(parsedMainUrl).hash
     const builtBody = builtUrl.slice(0, hashStart)
     const queryStart = builtBody.includes('?') ? builtBody.indexOf('?') : builtBody.length
-    const pairs = toStrictPairs(builtBody.slice(queryStart), parsedMainUrl.search, main, values)
+    const pairs = toStrictPairs(
+      parseQuery(builtBody.slice(queryStart)),
+      parseQuery(parsedMainUrl.search),
+      main.pairs.query,
+      values,
+    )
     const base = writeBase(builtBody.slice(0, queryStart), pairs)
 
     return `${base}${writeQuery(pairs)}${hash}`
@@ -195,7 +201,7 @@ export const createMains = <Row extends UrlRow>(
 
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
     // `{board}_by_{user}`, so the main URL reads under other values.
-    const { carriedNames } = readBack.template
+    const { carriedNames } = readBack.template.pairs.query
     const isReadAsWritten = Object.entries(readBack.params).every(([name, value]) => {
       const sourceValue = source.params[name]
 

@@ -1,4 +1,4 @@
-import type { CompiledPairs } from '../pairs.js'
+import type { PairsTemplate, PartPairs } from '../pairs.js'
 import type { CheckNames } from '../rules.js'
 import type {
   ParsedTemplate,
@@ -21,7 +21,7 @@ import type {
   UrlWriteOptions,
 } from '../types.js'
 import type { CheckFunction, RowCheckFunction } from '../utils/checks.js'
-import type { QueryPair } from '../utils/queries.js'
+import type { Pair } from '../utils/queries.js'
 import type { SiteOrigin, TableUrl } from '../utils/urls.js'
 
 // One URL of a row: its main one or an alias.
@@ -33,24 +33,13 @@ export type RowTemplate = {
   text: string
   // The placeholders but the open tail, a list as `name*`.
   names: Array<string>
-  // The query names a URL may carry, as `{?max-results,q}` or, behind a query, `{&q}`.
-  optionalNames: Array<string>
-  // The query names a pair is taken under: the template's own and its optional ones.
-  takenNames: Array<string>
   // The one that ends a template with no query, and takes the rest of a URL, its query included.
   restName?: string
-  // The pairs no other part of the template names, as `query` of `{?query*}`.
-  passedName?: string
-  // The query names a URL may leave out: the optional ones, then the passed one.
-  carriedNames: Array<string>
-  // The query parameters the template sets itself.
-  ownNames: Array<string>
+  // The pairs of each part made of them: the names it sets, takes and may leave out, and the reads
+  // of a pair.
+  pairs: PartPairs<PairsTemplate>
   // The placeholders of the host, which a URL reads in any case.
   hostNames: Array<string>
-  // The parameters the template sets to a fixed value, as `alt=rss`, and the ones it reads a
-  // value from, as `id={id}`.
-  fixedQuery: Array<[name: string, value: string]>
-  valueNames: Array<string>
   // The names the template reads as written, `{+name}` and `{#name}`.
   reservedValueNames: Array<string>
   // The reserved values of the path and the fragment the pipe escape mark covers.
@@ -109,14 +98,6 @@ export type RowTemplate = {
     isTailTaken?: boolean,
     isFlagFolded?: boolean,
   ) => RawRead | undefined
-  // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-  // the pair holds another value than the template takes, or spells or escapes the name otherwise.
-  readOwnPair: (
-    pair: QueryPair,
-    values: Record<string, UrlValue>,
-  ) => Array<[name: string, value: string]> | undefined
-  // Whether a pair is one of the flags whose name holds a value.
-  isFlagPair: (pair: QueryPair, values: Record<string, UrlValue>) => boolean
   // Each value as the URL spells it: a list as its segments, a passed query as a map, and the
   // scheme, host and base of an any-host read as the origin gives them.
   toRawValues: (rawRead: RawRead, origin?: ReadOrigin) => UrlRawValues
@@ -143,9 +124,7 @@ export type RowTemplate = {
   // The scheme the template writes itself, which its main URL writes whatever the URL has.
   fixedScheme: string | undefined
   // The template's URL with values written as they were read, and the pairs no row names kept.
-  getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
-  // A pair as a URL spells it, in the spelling a build of the row writes.
-  spellUrlPair: CompiledPairs['spellPair']
+  getRawUrl: (rawRead: RawRead, keptPairs: Array<Pair>) => RawUrl | undefined
 }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
@@ -171,7 +150,7 @@ export type RawRead = {
   // The values read, in lowercase where a value case mark covers them.
   values: Record<string, UrlValue>
   pathname: string
-  pairs: Array<QueryPair>
+  pairs: Array<Pair>
   // The fragment of a template that writes one, with its `#`.
   hash?: string
   // The query and the fragment as written behind the value that ends the template, which holds
@@ -188,7 +167,7 @@ export type RawRead = {
 // A URL a template writes from raw values, before its query, with its pairs in the template order.
 export type RawUrl = {
   base: string
-  pairs: Array<QueryPair>
+  pairs: Array<Pair>
   // The fragment of a template that writes one, with its `#`.
   hash?: string
 }

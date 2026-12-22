@@ -30,7 +30,7 @@ const parseText = (text: string, optional?: OptionalPairs): ParsedPairs => {
 const readValues = (template: string, search: string): Record<string, UrlValue> | undefined => {
   const compiled = compileTemplate({ parsed: parseTemplate(template) })
   const values: Record<string, UrlValue> = {}
-  const isRead = compiled.query.read({
+  const isRead = compiled.pairs.query.read({
     getSearchParams: () => new URLSearchParams(search),
     values,
     matches: { params: {}, flags: [] },
@@ -51,7 +51,7 @@ const fillQuery = (
 ): string => {
   const compiled = compileTemplate({ parsed: parseTemplate(template), lenient })
 
-  return writeQuery(compiled.query.fill(values, 'pretty', {}))
+  return writeQuery(compiled.pairs.query.fill(values, 'pretty', {}))
 }
 
 describe('cutOptional', () => {
@@ -292,7 +292,7 @@ describe('orderPairs', () => {
     const value = parseQuery('page=2&utm_source=mail&id=5&alt=rss')
     const expected = '?alt=rss&id=5&page=2&utm_source=mail'
 
-    expect(writeQuery(compiled.query.orderPairs(value, {}))).toBe(expected)
+    expect(writeQuery(compiled.pairs.query.orderPairs(value, {}))).toBe(expected)
   })
 })
 
@@ -305,33 +305,33 @@ describe('readOwnPair', () => {
     const value = parseQuery('type=post')[0]
     const expected: Array<[string, string]> = [['type', 'post']]
 
-    expect(compiled.query.readOwnPair(value, {}, false)).toEqual(expected)
+    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toEqual(expected)
   })
 
   it('should read the values of a flag whose name holds one', () => {
     const value = parseQuery('article12')[0]
     const expected: Array<[string, string]> = [['id', '12']]
 
-    expect(compiled.query.readOwnPair(value, {}, false)).toEqual(expected)
+    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toEqual(expected)
   })
 
   it('should read nothing of a name in another case without the fixed case mark', () => {
     const value = parseQuery('TYPE=post')[0]
 
-    expect(compiled.query.readOwnPair(value, {}, false)).toBeUndefined()
+    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toBeUndefined()
   })
 
   it('should read a name in another case under the fixed case mark', () => {
     const value = parseQuery('TYPE=post')[0]
     const expected: Array<[string, string]> = [['type', 'post']]
 
-    expect(compiled.query.readOwnPair(value, {}, true)).toEqual(expected)
+    expect(compiled.pairs.query.readOwnPair(value, {}, true)).toEqual(expected)
   })
 
   it('should read nothing of a name escaped where the template writes it otherwise', () => {
     const value = parseQuery('%74ype=post')[0]
 
-    expect(compiled.query.readOwnPair(value, {}, false)).toBeUndefined()
+    expect(compiled.pairs.query.readOwnPair(value, {}, false)).toBeUndefined()
   })
 })
 
