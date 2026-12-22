@@ -115,6 +115,7 @@ import {
   isNameOf,
   type QueryPair,
   toPair,
+  toSearchParams,
   writeBase,
 } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
@@ -475,6 +476,7 @@ const compileRowTemplate = ({
   const flagValueNames = new Set(parsed.nameFlags.flatMap(toPlaceholderNames))
   const pipeNames = isPipeFree ? everyReservedName : []
   const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
+  const fragmentParams = compiled.fragmentPairs?.params ?? []
   const flagShapes = parsed.nameFlags.map((text) =>
     text.replace(placeholderRegex, toShapePlaceholder),
   )
@@ -1145,6 +1147,21 @@ const compileRowTemplate = ({
     hostNames,
     fixedQuery: fixedParams.map((param) => [param.name, unmarkBraces(param.value)]),
     valueNames: ownParams.filter((param) => param.value.includes('{')).map((param) => param.name),
+    fixedFragment: fragmentParams
+      .filter((param) => !param.value.includes('{'))
+      .map((param) => [param.name, unmarkBraces(param.value)]),
+    fragmentValueNames: fragmentParams
+      .filter((param) => param.value.includes('{'))
+      .map((param) => param.name),
+    readFragmentParams: (tableUrl) => {
+      if (!parsed.fragmentPairs) {
+        return []
+      }
+
+      const pairs = compiled.toFragmentPairs(readQuery(tableUrl).hash.slice(1))
+
+      return [...toSearchParams(pairs, decodePercent)]
+    },
     readOwnPair,
     asGivenRegex,
     getOptionalWwwRegex,

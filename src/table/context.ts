@@ -51,6 +51,10 @@ export type RowTemplate = {
   // value from, as `id={id}`.
   fixedQuery: Array<[name: string, value: string]>
   valueNames: Array<string>
+  // The same of the fragment pairs, and those the URL gives, decoded as the read takes them.
+  fixedFragment: Array<[name: string, value: string]>
+  fragmentValueNames: Array<string>
+  readFragmentParams: (tableUrl: TableUrl) => Array<[name: string, value: string]>
   // The names the template reads as written, `{+name}` and `{#name}`.
   reservedValueNames: Array<string>
   // The reserved values of the path and the fragment the pipe escape mark covers.

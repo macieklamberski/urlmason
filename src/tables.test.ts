@@ -8326,6 +8326,43 @@ describe('defineTable', () => {
       expect(clips.getMainUrl(value)).toBe(value)
     })
 
+    describe('with a fixed pair that tells two rows apart', () => {
+      const modes = defineTable([
+        { key: 'video', main: 'https://video.example.com/v/{id}#t={t}' },
+        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&mode=clip' },
+      ])
+
+      it('should read the row whose fixed pair the fragment gives', () => {
+        const match = modes.readUrl('https://video.example.com/v/abc#t=30&mode=clip')
+
+        expect(match?.key).toBe('clip')
+      })
+
+      it('should read the row whose fixed pair the fragment gives in another order', () => {
+        const match = modes.readUrl('https://video.example.com/v/abc#mode=clip&t=30')
+
+        expect(match?.key).toBe('clip')
+      })
+
+      it('should read the row without the fixed pair for a fragment without it', () => {
+        const match = modes.readUrl('https://video.example.com/v/abc#t=30')
+
+        expect(match?.key).toBe('video')
+      })
+
+      it('should read nothing for a fixed pair under a value no row writes', () => {
+        const value = 'https://video.example.com/v/abc#t=30&mode=other'
+
+        expect(modes.readUrl(value)).toBeUndefined()
+      })
+
+      it('should write the main URL of the row whose fixed pair the fragment gives', () => {
+        const value = 'https://video.example.com/v/abc#t=30&mode=clip'
+
+        expect(modes.getMainUrl(value)).toBe(value)
+      })
+    })
+
     describe('with a fragment that opens with a question mark', () => {
       const leadingMark: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
         isExactMatch: false,
