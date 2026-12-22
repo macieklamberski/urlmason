@@ -8249,6 +8249,7 @@ describe('defineTable', () => {
         },
         { key: 'quote', main: "https://quote.example.com/v/{id}#name=o'neil&t={t}" },
         { key: 'equals', main: 'https://equals.example.com/v/{id}#a%3Db=1&t={t}' },
+        { key: 'stray', main: 'https://stray.example.com/v/{id}#t={t}&' },
         { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
         {
           key: 'moved',
@@ -8269,6 +8270,10 @@ describe('defineTable', () => {
     ])
 
     const readCases: Array<FragmentReadCase> = [
+      [
+        'https://stray.example.com/v/abc#x=1&t=30',
+        { key: 'stray', values: { id: 'abc', t: '30' } },
+      ],
       [
         'https://equals.example.com/v/abc#t=1&a%3Db=1',
         { key: 'equals', values: { id: 'abc', t: '1' } },
@@ -8367,6 +8372,7 @@ describe('defineTable', () => {
       'https://video.example.com/r/abc#?t=30&end=60',
     ]
     const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      ['https://stray.example.com/v/abc#x=1&t=30', 'https://stray.example.com/v/abc#t=30'],
       [
         'https://equals.example.com/v/abc#t=1&a%3Db=1',
         'https://equals.example.com/v/abc#a%3Db=1&t=1',
@@ -8530,6 +8536,8 @@ describe('defineTable', () => {
       ['https://docs.example.com/d/{id}/preview{?gid}#gid={tab}', {}],
       ['https://video.example.com/v/{id}#t={t}&muted', {}],
       ['https://video.example.com/#!/video/{id}', fragmentPairs],
+      ['https://video.example.com/#!/video/{id}&autoplay=1', fragmentPairs],
+      ['https://video.example.com/v/{id}#t={t}&', fragmentPairs],
     ]
 
     it.each(readCases)('should read %s', (value, expected) => {

@@ -575,13 +575,28 @@ describe('validateFragment', () => {
 })
 
 describe('validateBareNames', () => {
-  const takenFragments: Array<string> = ['t={t}&muted=', 't={t}{&end}', '!/video/{id}', 'muted']
+  const takenFragments: Array<string> = [
+    't={t}&muted=',
+    't={t}{&end}',
+    '!/video/{id}',
+    'muted',
+    '!/video/{id}&autoplay=1',
+    't={t}&',
+    '&t={t}',
+  ]
 
   it('should throw for a name with no = beside the pairs of a fragment', () => {
     const value = 'https://example.com/watch#t={t}&muted'
     const throwing = () => validateBareNames(value, 't={t}&muted')
 
     expect(throwing).toThrow('Not a URL template: https://example.com/watch#t={t}&muted')
+  })
+
+  it('should throw for a name with no = beside pairs and an empty part', () => {
+    const value = 'https://example.com/watch#t={t}&&muted'
+    const throwing = () => validateBareNames(value, 't={t}&&muted')
+
+    expect(throwing).toThrow('Not a URL template: https://example.com/watch#t={t}&&muted')
   })
 
   it.each(takenFragments)('should take %s', (fragment) => {
@@ -599,6 +614,10 @@ describe('isPairFragment', () => {
     '!v={id}&feature=related',
     't=',
     't={t}&muted=',
+    't={t}&',
+    '&t={t}',
+    't={t}&&end={end}',
+    't={t}&{&end}',
   ]
   const otherFragments = [
     '!/video/{id}',
@@ -607,6 +626,10 @@ describe('isPairFragment', () => {
     '{&end}',
     'rss',
     't={t}&muted',
+    '!/video/{id}&autoplay=1',
+    '&',
+    '&{&end}',
+    't={t}{&end}&x=1',
   ]
 
   it.each(pairFragments)('should return true for %s', (value) => {

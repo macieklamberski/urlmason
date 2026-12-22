@@ -1,4 +1,4 @@
-import { isAnyOf, isPlainObject, isString, setKey, t } from 'trousse'
+import { isAnyOf, isPlainObject, isString, setKey, t, trimArray } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
 import { type ListSplit, type ParsedTemplate, toValueParts } from './templates.js'
 import type { UrlHosts, UrlLenient, UrlValues } from './types.js'
@@ -85,13 +85,12 @@ const reservedAnywhereRegex = /\{\+[^{}]*\}/
 const fragmentExpressionRegex = /^#[\w-]+$/
 // A list and query names are no part of a fragment, but for `{&a,b}` behind pairs.
 const fragmentRefusedRegex = /\{[/?&#]/
-// A fragment of only `name=value` pairs, with optional names behind them, as `t={t}{&end}`. A name
-// holds no slash or `?`, so `/watch?v={id}` stays fixed text.
-const pairFragmentRegex =
-  /^[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})*(?:&[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})*)*(?:\{&[\w-]+(?:,[\w-]+)*\})?$/
-// A pair of a fragment, as `t={t}`, and the optional names that end a fragment of pairs.
-const fragmentPairRegex = /^[^=&{}#/?]+=/
-const fragmentOptionalRegex = /\{&[^{}]*\}$/
+// A pair of a fragment, as `t={t}`, a name with no `=` beside one, as `muted`, and the optional
+// names that end a fragment of pairs, as `{&end}`. A name holds no slash or `?`, so `/watch?v={id}`
+// stays fixed text.
+const fragmentPairRegex = /^[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})*$/
+const bareNameRegex = /^[^=&{}#/?]+$/
+const fragmentOptionalRegex = /\{&[\w-]+(?:,[\w-]+)*\}$/
 // An expression with the next one right behind it, as `{first}` of `{first}{second}`.
 const adjacentExpressionRegex = /\{(?<body>[^{}]*)\}(?=\{(?<next>[^{}]*)\})/g
 // An expression a URL part ends at, the query and the fragment.
@@ -153,9 +152,17 @@ export const validateExpressions = (template: string): void => {
   }
 }
 
-// Whether a fragment is read as a query is, by name and in any order.
+// The parts of a fragment between its `&`, in front of its optional names. An empty part, as of
+// `t={t}&`, is left out, as the query leaves it out.
+const toFragmentParts = (fragment: string): Array<string> => {
+  return trimArray(fragment.replace(fragmentOptionalRegex, '').split('&')) ?? []
+}
+
+// Whether a fragment is read as a query is, by name and in any order: every part is a pair.
 export const isPairFragment = (fragment: string): boolean => {
-  return pairFragmentRegex.test(fragment)
+  const parts = toFragmentParts(fragment)
+
+  return parts.length > 0 && parts.every((part) => fragmentPairRegex.test(part))
 }
 
 // A fragment holds no list or query names but behind its pairs under the fragment pairs mark, and
@@ -175,14 +182,17 @@ export const validateFragment = (
   }
 }
 
-// A pair beside a name with no `=`, as `t={t}&muted`, would read as fixed text under the fragment
-// pairs mark.
+// A fragment that would be pairs but for a name with no `=`, as `t={t}&muted`, would read as fixed
+// text under the fragment pairs mark. One with other text, as `!/video/{id}&autoplay=1`, is fixed
+// text.
 export const validateBareNames = (template: string, fragment: string | undefined): void => {
-  const parts = fragment?.replace(fragmentOptionalRegex, '').split('&') ?? []
+  const parts = fragment === undefined ? [] : toFragmentParts(fragment)
+  const bareParts = parts.filter((part) => bareNameRegex.test(part))
 
   if (
-    parts.some((part) => fragmentPairRegex.test(part)) &&
-    parts.some((part) => !part.includes('='))
+    bareParts.length > 0 &&
+    bareParts.length < parts.length &&
+    parts.every((part) => bareNameRegex.test(part) || fragmentPairRegex.test(part))
   ) {
     throwInvalidTemplate(template)
   }
