@@ -10,7 +10,7 @@ import {
   setKey,
   trimObject,
 } from 'trousse'
-import { validateEntityNames, validateSemicolons } from './pairs.js'
+import { validateEntityNames, validatePairMoves, validateSemicolons } from './pairs.js'
 import {
   type CheckNames,
   validateCaseMark,
@@ -53,6 +53,7 @@ import {
   type TemplateRead,
   type TextPart,
   toAsciiHost,
+  toCarriedNames,
   toReadRegex,
   toRegexSource,
   toValueParts,
@@ -99,7 +100,7 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { isNamed, writeBase } from './utils/queries.js'
+import { isNamed, writeBase, writePairs } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
@@ -200,7 +201,7 @@ const toTemplateNames = (built: ParsedTemplate): TemplateNames => {
   return {
     checkNames: [
       ...built.names.map(toBareName),
-      ...parsed.pairs.query.carriedNames,
+      ...toCarriedNames(parsed),
       ...(parsed.isOpen ? [openTailName] : []),
     ],
     reservedNames: [...parsed.reservedNames, ...parsed.fragmentReservedNames],
@@ -219,8 +220,11 @@ const validateRowTemplate = ({
   const parsed = toOwnTemplate(built)
 
   validateListSplit(key, parsed.listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
-  validateEntityNames(key, parsed.pairs.query, lenient?.ampersandEntity === true)
-  validateSemicolons(key, parsed.search, lenient)
+  for (const pairs of Object.values(parsed.pairs)) {
+    validateEntityNames(key, pairs, lenient?.ampersandEntity === true)
+    validateSemicolons(key, pairs, lenient)
+  }
+
   validateTenantHost(key, parsed.jobs.parentName, options.hosts?.tenant?.length ?? 0)
   validateOpenTail(key, parsed)
   validateCaseMark(key, parsed, lenient)
@@ -698,7 +702,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const read = compiled.read(match.groups, () => readQuery(tableUrl).searchParams)
+    const read = compiled.read(match.groups, tableUrl)
 
     if (!read) {
       return
@@ -909,8 +913,21 @@ const compileRowTemplate = ({
     const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
     const pairs = query.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
     const filledPath = fillText(path, 'path')
-    const hash =
-      parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
+    const writeHash = (): string | undefined => {
+      const { fragment } = compiled.pairs
+
+      if (fragment) {
+        const rawPairs = rawRead.fragmentPairs ?? []
+        const fragmentPairs = fragment.writeRaw({ fill, fillValue, rawParams, pairs: rawPairs })
+
+        return `#${writePairs(fragment.orderPairs(fragmentPairs, rawRead.values))}`
+      }
+
+      if (parsed.fragment !== undefined) {
+        return `#${fillText(parsed.fragment, 'fragment')}`
+      }
+    }
+    const hash = writeHash()
 
     // A `.` or `..` segment is resolved away by a parser, so the URL would name another path.
     if (!isFilled || hasDotSegment(filledPath)) {
@@ -1037,7 +1054,7 @@ const compileRowTemplate = ({
     fixedTextLength: fixedText.length,
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
     restName,
-    hasFragment: parsed.fragment !== undefined,
+    hasFragment: parsed.fragment !== undefined || parsed.pairs.fragment !== undefined,
     nameFlagCount: query.nameFlags.length,
     checkNames,
     getUrl,
@@ -1054,8 +1071,10 @@ const compileRowTemplate = ({
 }
 
 // A row's templates, parsed: its main URL, then its aliases.
-const parseRow = (row: UrlRow): Array<ParsedTemplate> => {
-  return [row.main, ...(row.aliases ?? [])].map(parseTemplate)
+const parseRow = (row: UrlRow, lenient: UrlLenient | undefined): Array<ParsedTemplate> => {
+  return [row.main, ...(row.aliases ?? [])].map((template) => {
+    return parseTemplate(template, lenient?.fragmentPairs === true)
+  })
 }
 
 // The table's marks as a read takes them. A value case mark in another form than a list, as
@@ -1134,6 +1153,10 @@ const validateTableRows = (
     })
   })
 
+  for (const [rowIndex, row] of rows.entries()) {
+    validatePairMoves(row.key, parsedRows[rowIndex])
+  }
+
   validateListNames(
     templates.map(({ rowIndex, built }) => ({
       key: rows[rowIndex].key,
@@ -1162,7 +1185,7 @@ const createTable = <const Row extends UrlRow>({
   }
 
   const lenient = toTableLenient(options)
-  const parsedRows = givenParsedRows ?? rows.map(parseRow)
+  const parsedRows = givenParsedRows ?? rows.map((row) => parseRow(row, lenient))
   const { checks, rowChecks } = toTableChecks(rows, options, parsedRows, originNames)
   const compiledRows = rows.map((row, rowIndex) => {
     return parsedRows[rowIndex].map((parsed, index) => {
@@ -1228,8 +1251,13 @@ const createTable = <const Row extends UrlRow>({
       return right.openDepth - left.openDepth
     }
 
-    const leftNameCount = left.pairs.query.ownNames.length + left.nameFlagCount
-    const rightNameCount = right.pairs.query.ownNames.length + right.nameFlagCount
+    const toNameCount = (template: RowTemplate): number => {
+      return Object.values(template.pairs).reduce((count, pairs) => {
+        return count + pairs.ownNames.length
+      }, template.nameFlagCount)
+    }
+    const leftNameCount = toNameCount(left)
+    const rightNameCount = toNameCount(right)
 
     if (leftNameCount !== rightNameCount) {
       return rightNameCount - leftNameCount
@@ -1531,7 +1559,7 @@ export const defineTable = <const Row extends UrlRow>(
   }
   validateHostEntries(tableOptions.hosts)
 
-  const parsedRows = rows.map(parseRow)
+  const parsedRows = rows.map((row) => parseRow(row, tableOptions.lenient))
 
   validateTableRows(rows, tableOptions, parsedRows)
   validateDefaults(options.defaults, parsedRows.flat())

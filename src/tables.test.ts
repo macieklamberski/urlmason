@@ -5,6 +5,7 @@ import type {
   UrlBuildOptions,
   UrlHiddenRow,
   UrlHosts,
+  UrlLenient,
   UrlMainOptions,
   UrlMatch,
   UrlRawValues,
@@ -8195,6 +8196,398 @@ describe('defineTable', () => {
       const match = table.readUrl(value, options)
 
       expect(match?.key).toBe(expected)
+    })
+  })
+
+  describe('with a fragment of pairs', () => {
+    type FragmentMatch = Pick<UrlMatch<string, UrlRow>, 'key' | 'values'> &
+      Partial<Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'>>
+    type FragmentReadCase = [value: string, expected: FragmentMatch]
+    type FragmentBuildCase = [
+      key: 'clip' | 'search' | 'plus' | 'quote' | 'equals',
+      values: UrlValues,
+      rawValues: UrlRawValues,
+      expected: string | undefined,
+    ]
+    type FragmentThrowCase = [main: string, lenient: UrlLenient, message: string]
+
+    const fragmentPairs: UrlLenient = { fragmentPairs: true }
+    const exact = {
+      isExactMatch: true,
+      isLenientMatch: false,
+    }
+    const notExact = {
+      isExactMatch: false,
+      isLenientMatch: false,
+    }
+    const lenient = {
+      isExactMatch: false,
+      isLenientMatch: true,
+    }
+    const pairs = defineTable(
+      [
+        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
+        { key: 'watch', main: 'https://video.example.com/watch#!v={id}' },
+        { key: 'search', main: 'https://search.example.com/#q={q}' },
+        { key: 'video', main: 'https://modes.example.com/v/{id}#t={t}' },
+        { key: 'cut', main: 'https://modes.example.com/v/{id}#t={t}&mode=clip' },
+        { key: 'plus', main: 'https://plus.example.com/v/{id}#lang=c+&t={t}' },
+        { key: 'plusName', main: 'https://plus.example.com/n/{id}#a+b=1&t={t}' },
+        { key: 'muted', main: 'https://muted.example.com/v/{id}#t={t}&muted=' },
+        { key: 'passed', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}' },
+        { key: 'passedCut', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}&mode=clip' },
+        { key: 'plain', main: 'https://plain.example.com/v/{id}' },
+        { key: 'quote', main: "https://quote.example.com/v/{id}#name=o'neil&t={t}" },
+        { key: 'equals', main: 'https://equals.example.com/v/{id}#a%3Db=1&t={t}' },
+        { key: 'stray', main: 'https://stray.example.com/v/{id}#t={t}&' },
+        { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
+        {
+          key: 'kept',
+          main: 'https://kept.example.com/v/{id}#t={t}{&end}',
+          aliases: ['https://alias.example.com/v/{id}#t={t}{&end}'],
+        },
+      ],
+      { lenient: fragmentPairs },
+    )
+    const fixedText = defineTable([
+      { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' },
+      { key: 'range', main: 'https://video.example.com/r/{id}#t={t}&end={end}' },
+    ])
+
+    const readCases: Array<FragmentReadCase> = [
+      [
+        'https://stray.example.com/v/abc#x=1&t=30',
+        { key: 'stray', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://equals.example.com/v/abc#t=1&a%3Db=1',
+        { key: 'equals', values: { id: 'abc', t: '1' } },
+      ],
+      [
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+        { key: 'quote', values: { id: 'abc', t: '1' }, ...exact },
+      ],
+      [
+        'https://passed.example.com/v/abc#t=30&mode=clip',
+        { key: 'passedCut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://passed.example.com/v/abc#t=30', { key: 'passed', values: { id: 'abc', t: '30' } }],
+      [
+        'https://plain.example.com/v/abc#t=30&mode=clip',
+        { key: 'plainCut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://plain.example.com/v/abc#t=30', { key: 'plain', values: { id: 'abc' } }],
+      [
+        'https://muted.example.com/v/abc#muted&t=30',
+        { key: 'muted', values: { id: 'abc', t: '30' }, ...exact },
+      ],
+      [
+        'https://muted.example.com/v/abc#muted=&t=30',
+        { key: 'muted', values: { id: 'abc', t: '30' }, ...notExact },
+      ],
+      [
+        'https://video.example.com/v/abc#t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      [
+        'https://video.example.com/v/abc#x=1&t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      ['https://video.example.com/v/abc#t=30', { key: 'clip', values: { id: 'abc', t: '30' } }],
+      [
+        'https://video.example.com/v/abc#t=30&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30' }, ...notExact },
+      ],
+      [
+        'https://video.example.com/v/abc#?secret=abc&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30' }, ...lenient },
+      ],
+      [
+        'https://video.example.com/watch#feature=related&!v=abc',
+        { key: 'watch', values: { id: 'abc' } },
+      ],
+      [
+        'https://search.example.com/#q=Hyde+Park',
+        { key: 'search', values: { q: 'Hyde+Park' }, ...exact },
+      ],
+      ['https://search.example.com/#?q=cats', { key: 'search', values: { q: 'cats' }, ...lenient }],
+      [
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+        { key: 'cut', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://modes.example.com/v/abc#mode=clip&t=30',
+        { key: 'cut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://modes.example.com/v/abc#t=30', { key: 'video', values: { id: 'abc', t: '30' } }],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+        { key: 'plus', values: { id: 'abc', t: '30' }, ...exact },
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c%2B&t=30',
+        { key: 'plus', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://plus.example.com/n/abc#a+b=1&t=30',
+        { key: 'plusName', values: { id: 'abc', t: '30' } },
+      ],
+    ]
+    const fixedTextReadCases: Array<FragmentReadCase> = [
+      [
+        'https://video.example.com/v/abc#t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30&end=60' } },
+      ],
+    ]
+    const refusedReads = [
+      'https://equals.example.com/v/abc#a=b=1&t=1',
+      'https://passed.example.com/v/abc#t=30&mode=other',
+      'https://plain.example.com/v/abc#t=30&mode=other',
+      'https://video.example.com/v/abc#end=60',
+      'https://video.example.com/v/abc#t=30&t=31',
+      'https://modes.example.com/v/abc#t=30&mode=other',
+      'https://plus.example.com/v/abc#lang=c%20&t=30',
+    ]
+    const fixedTextRefusedReads = [
+      'https://video.example.com/r/abc#end=60&t=30',
+      'https://video.example.com/r/abc#?t=30&end=60',
+    ]
+    const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      ['https://stray.example.com/v/abc#x=1&t=30', 'https://stray.example.com/v/abc#t=30'],
+      [
+        'https://equals.example.com/v/abc#t=1&a%3Db=1',
+        'https://equals.example.com/v/abc#a%3Db=1&t=1',
+      ],
+      [
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+      ],
+      ['https://video.example.com/v/abc#t=a%26b', 'https://video.example.com/v/abc#t=a%26b'],
+      [
+        'https://video.example.com/v/abc#t=a%26b&end=a%3Bb',
+        'https://video.example.com/v/abc#t=a%26b&end=a;b',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&t=30',
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      ['https://video.example.com/v/abc#t=30&x=1', 'https://video.example.com/v/abc#t=30'],
+      ['https://video.example.com/v/abc#?secret=abc&t=30', 'https://video.example.com/v/abc#t=30'],
+      ['https://search.example.com/#q=Hyde+Park', 'https://search.example.com/#q=Hyde+Park'],
+      ['https://search.example.com/#q=Hyde%2BPark', 'https://search.example.com/#q=Hyde%2BPark'],
+      ['https://search.example.com/#?q=cats', 'https://search.example.com/#q=cats'],
+      [
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c%2B&t=30&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://kept.example.com/v/abc?end=99#t=30&end=60',
+        'https://kept.example.com/v/abc?end=99#t=30&end=60',
+      ],
+      [
+        'https://kept.example.com/v/abc?end=60#t=30&end=60',
+        'https://kept.example.com/v/abc?end=60#t=30&end=60',
+      ],
+      [
+        'https://kept.example.com/v/abc?foo=1#t=30&end=60',
+        'https://kept.example.com/v/abc?foo=1#t=30&end=60',
+      ],
+      [
+        'https://alias.example.com/v/abc?end=1#t=5&end=2',
+        'https://kept.example.com/v/abc?end=1#t=5&end=2',
+      ],
+    ]
+    const buildCases: Array<FragmentBuildCase> = [
+      ['equals', { id: 'abc', t: '1' }, {}, 'https://equals.example.com/v/abc#a%3Db=1&t=1'],
+      ['quote', { id: 'abc', t: '1' }, {}, "https://quote.example.com/v/abc#name=o'neil&t=1"],
+      [
+        'clip',
+        { id: 'abc', end: '60', t: '30' },
+        {},
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      ['clip', { id: 'abc', t: 'a&b#c' }, {}, 'https://video.example.com/v/abc#t=a%26b%23c'],
+      ['clip', { id: 'abc', end: '60' }, {}, undefined],
+      ['search', { q: 'Hyde+Park' }, {}, 'https://search.example.com/#q=Hyde%2BPark'],
+      ['search', { q: 'Hyde+Park' }, { q: 'Hyde+Park' }, 'https://search.example.com/#q=Hyde+Park'],
+      ['plus', { id: 'abc', t: '30' }, {}, 'https://plus.example.com/v/abc#lang=c+&t=30'],
+    ]
+    const markCases: Array<[value: string, lenient: UrlLenient, expected: string]> = [
+      [
+        'https://video.example.com/v/abc#t=30&amp;end=60',
+        { ampersandEntity: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&#038;t=30',
+        { ampersandEntity: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60;t=30',
+        { semicolonSeparator: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+    ]
+    const throwCases: Array<FragmentThrowCase> = [
+      [
+        'https://video.example.com/v/{id}#t={t}&muted',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}#t={t}&muted',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t}{&end}',
+        {},
+        'Not a URL template: https://video.example.com/v/{id}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}#{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}#{&end}',
+      ],
+      [
+        'https://video.example.com/#!/v/{id}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/#!/v/{id}{&end}',
+      ],
+      [
+        'https://video.example.com/v{?end}#t={t}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v{?end}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v?end=1#t={t}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v?end=1#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v?END=1#t={t}{&end}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v?END=1#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t}&t={t}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}#t={t}&t={t}',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t};s&end={end}',
+        { ...fragmentPairs, semicolonSeparator: true },
+        'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
+      ],
+    ]
+    const moveCases: Array<[main: string, alias: string]> = [
+      [
+        'https://video.example.com/v/{id}{?end}#t={t}',
+        'https://old.example.com/v/{id}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}{?rest*}#t={t}',
+        'https://old.example.com/v/{id}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t}{&end}',
+        'https://old.example.com/v/{id}{?rest*}#t={t}',
+      ],
+      ['https://video.example.com/v?v={id}', 'https://old.example.com/v#v={id}'],
+    ]
+    const takenCases: Array<[main: string, lenient: UrlLenient]> = [
+      ['https://video.example.com/v{?end}#end=1&t={t}', fragmentPairs],
+      ['https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}', fragmentPairs],
+      ['https://video.example.com/v?t=1#t={t}', fragmentPairs],
+      ['https://docs.example.com/d/{id}/preview{?gid}#gid={tab}', {}],
+      ['https://video.example.com/v/{id}#t={t}&muted', {}],
+      ['https://video.example.com/#!/video/{id}', fragmentPairs],
+      ['https://video.example.com/#!/video/{id}&autoplay=1', fragmentPairs],
+      ['https://video.example.com/v/{id}#t={t}&', fragmentPairs],
+    ]
+
+    it.each(readCases)('should read %s', (value, expected) => {
+      expect(pairs.readUrl(value)).toMatchObject(expected)
+    })
+
+    it.each(refusedReads)('should return undefined for %s', (value) => {
+      expect(pairs.readUrl(value)).toBeUndefined()
+    })
+
+    it.each(fixedTextReadCases)(
+      'should read %s as fixed text without the mark',
+      (value, expected) => {
+        expect(fixedText.readUrl(value)).toMatchObject(expected)
+      },
+    )
+
+    it.each(fixedTextRefusedReads)('should return undefined for %s without the mark', (value) => {
+      expect(fixedText.readUrl(value)).toBeUndefined()
+    })
+
+    it.each(mainUrlCases)('should write the main URL of %s', (value, expected) => {
+      expect(pairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it.each(buildCases)('should build %s from %o', (key, values, rawValues, expected) => {
+      const options: UrlBuildOptions<UrlRow> = { rawValues }
+
+      expect(pairs.buildUrl(key, values, options)).toBe(expected)
+    })
+
+    it.each(markCases)('should read %s under %o as lenient', (value, mark, expected) => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
+        {
+          lenient: { ...fragmentPairs, ...mark },
+        },
+      )
+      const match = table.readUrl(value)
+
+      expect(match).toMatchObject({ values: { id: 'abc', t: '30', end: '60' }, ...lenient })
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build a ; in a fragment value escaped under the semicolon separator mark', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' }], {
+        lenient: { ...fragmentPairs, semicolonSeparator: true },
+      })
+
+      expect(table.buildUrl('clip', { id: 'abc', t: 'a;b' })).toBe(
+        'https://video.example.com/v/abc#t=a%3Bb',
+      )
+    })
+
+    it.each(throwCases)('should throw for %s under %o', (main, mark, message) => {
+      const throwing = () => defineTable([{ key: 'clip', main }], { lenient: mark })
+
+      expect(throwing).toThrow(message)
+    })
+
+    it.each(moveCases)('should throw for %s beside %s, which move a value', (main, alias) => {
+      const throwing = () => {
+        return defineTable([{ key: 'clip', main, aliases: [alias] }], { lenient: fragmentPairs })
+      }
+
+      expect(throwing).toThrow('The clip row reads')
+    })
+
+    it.each(takenCases)('should take %s under %o', (main, mark) => {
+      const throwing = () => defineTable([{ key: 'clip', main }], { lenient: mark })
+
+      expect(throwing).not.toThrow()
     })
   })
 

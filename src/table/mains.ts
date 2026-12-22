@@ -1,4 +1,5 @@
 import { isAnyOf, omit, parseUrl } from 'trousse'
+import { toCarriedNames } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
@@ -251,7 +252,7 @@ export const createMains = <Row extends UrlRow>(
 
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
     // `{board}_by_{user}`, so the main URL reads under other values.
-    const { carriedNames } = readBack.template.pairs.query
+    const carriedNames = toCarriedNames(readBack.template)
     const isReadAsWritten = Object.entries(readBack.params).every(([name, value]) => {
       const sourceValue = source.params[name]
 

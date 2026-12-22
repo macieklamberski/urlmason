@@ -3,6 +3,7 @@ import { createPairs, optionalRegex, type ParsedPairs, queryPairs } from './pair
 import { compileTemplate, parseTemplate } from './templates.js'
 import type { UrlLenient, UrlValue } from './types.js'
 import { parseQuery, writeQuery } from './utils/queries.js'
+import { toTableUrl } from './utils/urls.js'
 
 const names = {
   template: 'https://example.com/feed',
@@ -18,7 +19,7 @@ const readValues = (template: string, search: string): Record<string, UrlValue> 
   const compiled = compileTemplate({ parsed: parseTemplate(template) })
   const values: Record<string, UrlValue> = {}
   const isRead = compiled.pairs.query.read({
-    getSearchParams: () => new URLSearchParams(search),
+    tableUrl: toTableUrl(new URL(`https://example.com/feed?${search}`)),
     values,
     matches: { params: {}, flags: [] },
     copyRead: { isCaseBlind: false },

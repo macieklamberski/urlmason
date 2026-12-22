@@ -44,8 +44,8 @@ const createContext = (lenient: UrlLenient): GateContext => {
     lenient,
     rows: [{ key: 'feed' }],
     compiledRows: [[{ pairs: { query: { fixedPairs: [['alt', 'rss']] } } }]],
-    keySelectorNames: { feed: ['alt'] },
-    fixedPairTemplates: [],
+    keySelectorNames: { query: { feed: ['alt'] }, fragment: { feed: [] } },
+    fixedPairTemplates: { query: [], fragment: [] },
   }
 }
 

@@ -148,19 +148,23 @@ export const encodeStrictValue = (value: string): string => {
   return encodeURIComponent(value).replace(subDelimiterRegex, toPercentEscape)
 }
 
-// The parts of a URL a text is spelled for. A query name is a query value that also escapes `=`.
-export type SpelledPart = 'path' | 'fragment' | 'query' | 'queryName'
+// The parts of a URL a text is spelled for. A query name is a query value that also escapes `=`,
+// and a fragment pair and its name are the same in a fragment, where a `+` is a plus.
+export type SpelledPart =
+  'path' | 'fragment' | 'query' | 'queryName' | 'fragmentPair' | 'fragmentPairName'
 
 // What a parser escapes in each part: the URL standard's percent-encode sets, and `\` it reads as
 // `/` in a path. See: https://url.spec.whatwg.org/#path-percent-encode-set.
 const parserCharacters = { path: ' "<>\\^`{}', fragment: ' "<>`', query: ` "<>'` }
 // A value also escapes what changes a server's read: `#`, `%` and `+`, read as a space, everywhere,
-// `/`, `?` and `\` in a path or a fragment, `&` in a query and `=` in a name.
+// `/`, `?` and `\` in a path or a fragment, `&` in a query or a pair and `=` in a name.
 const valueCharacters = {
   path: `${parserCharacters.path}#%+/?`,
   fragment: `${parserCharacters.fragment}#%+/?\\`,
   query: `${parserCharacters.query}#%&+`,
   queryName: `${parserCharacters.query}#%&+=`,
+  fragmentPair: `${parserCharacters.fragment}#%&+`,
+  fragmentPairName: `${parserCharacters.fragment}#%&+=`,
 }
 // The characters RFC 3986 keeps out of a path, a query and a fragment, as `[` and `|`, which a
 // strict build escapes in a template's text.
@@ -193,12 +197,16 @@ const textRegexes = {
   fragment: toCharacterRegexes(`${parserCharacters.fragment}%`),
   query: toCharacterRegexes(`${parserCharacters.query}%`),
   queryName: toCharacterRegexes(`${parserCharacters.query}%`),
+  fragmentPair: toCharacterRegexes(`${parserCharacters.fragment}%`),
+  fragmentPairName: toCharacterRegexes(`${parserCharacters.fragment}%`),
 }
 const valueRegexes = {
   path: toCharacterRegexes(valueCharacters.path),
   fragment: toCharacterRegexes(valueCharacters.fragment),
   query: toCharacterRegexes(valueCharacters.query),
   queryName: toCharacterRegexes(valueCharacters.queryName),
+  fragmentPair: toCharacterRegexes(valueCharacters.fragmentPair),
+  fragmentPairName: toCharacterRegexes(valueCharacters.fragmentPairName),
 }
 
 export const isQueryPart = (part: SpelledPart): part is 'query' | 'queryName' => {

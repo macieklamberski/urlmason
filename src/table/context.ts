@@ -37,7 +37,7 @@ export type RowTemplate = {
   restName?: string
   // The pairs of each part made of them: the names it sets, takes and may leave out, and the reads
   // of a pair.
-  pairs: { query: CompiledPairs }
+  pairs: { query: CompiledPairs; fragment?: CompiledPairs }
   // The placeholders of the host, which a URL reads in any case.
   hostNames: Array<string>
   // The names the template reads as written, `{+name}` and `{#name}`.
@@ -151,8 +151,9 @@ export type RawRead = {
   values: Record<string, UrlValue>
   pathname: string
   pairs: Array<Pair>
-  // The fragment of a template that writes one, with its `#`.
+  // The fragment of a template that writes one, with its `#`, and the pairs of one read as pairs.
   hash?: string
+  fragmentPairs?: Array<Pair>
   // The query and the fragment as written behind the value that ends the template, which holds
   // them.
   rest?: string

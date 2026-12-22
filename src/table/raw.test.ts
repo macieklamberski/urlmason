@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { compileTemplate, parseTemplate, type TemplateRead } from '../templates.js'
 import type { FixedSpelling } from '../utils/escapes.js'
 import type { Pair } from '../utils/queries.js'
-import { readQuery, type TableUrl, toTableUrl, toWrittenPathOffset } from '../utils/urls.js'
+import { type TableUrl, toTableUrl, toWrittenPathOffset } from '../utils/urls.js'
 import type { RawParams, RawRead } from './context.js'
 import { createRawReads, type RawReads, type WrittenMatch } from './raw.js'
 
@@ -35,7 +35,7 @@ const readDecoded = (template: string, url: string): DecodedRead => {
   const tableUrl = toTableUrl(new URL(url))
   const hostPathRegex = new RegExp(`^example\\.com${compiled.readPathSource}$`, 'di')
   const match = hostPathRegex.exec(tableUrl.hostPath)
-  const read = match && compiled.read(match.groups, () => readQuery(tableUrl).searchParams)
+  const read = match && compiled.read(match.groups, tableUrl)
 
   if (!match || !read) {
     throw new Error(`The decoded read of ${template} takes no ${url}`)

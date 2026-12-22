@@ -461,6 +461,7 @@ const table = defineTable(rows, {
     trailingSlash: true,
     semicolonSeparator: true,
     ampersandEntity: true,
+    fragmentPairs: true,
     pipeEscape: true,
     hostWww: true,
     tenantWww: true,
@@ -497,6 +498,7 @@ Each lenient mark reads another spelling of a URL as its template's. A read that
 - `valueCase` lists the values read with the letters A to Z in either case, which the main URL writes in lowercase, as `alice` for `/Alice/feed`, while a letter outside them keeps its case, as `cafÉ` for `/CAF%C3%89`, with an escaped letter or digit written as itself, as `abdc` for `AB%44C`. A value whose check refuses it in lowercase stays as written, as `en-US` under `/^[a-z]{2}-[A-Z]{2}$/`. A `{+x}` or `{#x}` value reads as written, so naming one throws.
 - `semicolonSeparator` reads `;` between query pairs as `&`.
 - `ampersandEntity` reads `&amp;` between query pairs as `&`, as a URL copied out of HTML spells it, and so the numeric `&#38;` and `&#x26;` with any zeros, as `&#038;`, and `&%23038;`, where the `#` is percent-encoded. A run of them behind one `&`, in any order, reads as one `&`, as a URL escaped twice or more spells it, as `&amp;amp;` and `&amp;#038;`. The `#` of `&#038;` reads as part of the `&`, not as the start of a fragment. No other reference reads, so `&#39;`, `&%2339;` and a named one such as `&pretty;` stay as written, and only lowercase `amp;` reads. Only a reference behind another pair reads, so a first pair that opens with one, as `?amp;b=2`, keeps it and the URL gets no main URL.
+- `fragmentPairs` reads a fragment made only of `name=value` pairs, as `#t={t}{&end}`, the way a query reads: by name, in any order, beside pairs the template doesn't name, so `#end=60&t=30` reads `t` and `end`. A value decodes as a fragment value, so a raw `+` stays a plus. The mark changes what a template means, not how a URL is spelled, so a read it takes can be exact. A fragment that opens with `?`, as `#?t=30`, reads as lenient, and the main URL drops the `?`. `semicolonSeparator` and `ampersandEntity` split these pairs as they split a query. Without the mark a fragment is fixed text, so `#t={t}` reads `#t=30&end=60` as `t` of `30&end=60`.
 - `pipeEscape` reads `%7C` and `%7c` as `|` in a `{+x}` or `{#x}` value, so a [strict main URL](#reserved-values-and-lists-in-front-of-them) that writes `|` as `%7C` reads back.
 - `hostWww` reads a host the row writes or `hosts` lists with or without `www` in front, apex or subdomain, so `www.blog.example.com` reads on `blog.example.com` and `example.com` on `www.example.com`. Without it, a host reads only as the row writes it, so leave it off for a platform whose `www` host is another site or none. A `www` host read only through it is read as the host without `www`, so a `{host}` value, its check and the main URL hold `example.com` for `www.example.com`. A host the row writes or `hosts` lists with `www`, or one under a `subdomain` entry, keeps it.
 - `tenantWww` reads `www` in front of a tenant label as that tenant, so `www.alice.example.com` reads as the tenant `alice` and the main URL drops `www`. A tenant domain's certificate covers one label, so only the host without `www` serves the tenant.
@@ -511,7 +513,7 @@ Under `trailingSlash` and `slashRun` together, a run of slashes at the end of a 
 
 Every mark lets a template read a URL in its turn, so a template that reads it under the mark goes ahead of a later one that reads it as written, an alias of the same row included. Under `slashRun`, an alias `/legacy/{+raw}` reads `//legacy/x` as `x`, the way it reads `/legacy/x`, before its main `/{+raw}` can read it as `/legacy/x`.
 
-A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`.
+A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query or fragment pairs under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`. Under `fragmentPairs`, so do a bare name beside fragment pairs, as `#t={t}&muted`, a `{&…}` fragment name the query also writes, as `?end=1#t={t}{&end}`, and a row whose templates would move a value between the query and the fragment, as `{?end}#t={t}` beside `#t={t}{&end}`.
 
 </details>
 

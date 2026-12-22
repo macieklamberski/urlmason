@@ -1,4 +1,5 @@
 import { isPresent, setKey } from 'trousse'
+import { fragmentPairs } from '../pairs.js'
 import {
   type CompiledTemplate,
   encodeLiteral,
@@ -301,9 +302,7 @@ export const createRawReads = (context: RawContext): RawReads => {
       return
     }
 
-    const respelledPairs = compiled.pairs.query.readRaw({
-      pairs: readQuery(tableUrl).pairs,
-      matches,
+    const pairsOptions = {
       values: params,
       lowercaseNames,
       rawParams,
@@ -311,9 +310,20 @@ export const createRawReads = (context: RawContext): RawReads => {
       readWrittenPart,
       respellValues,
       readRawGroups,
+    }
+    const { query, fragment } = compiled.pairs
+    const respelledPairs = query.readRaw({
+      ...pairsOptions,
+      pairs: readQuery(tableUrl).pairs,
+      matches,
+    })
+    const respelledFragment = fragment?.readRaw({
+      ...pairsOptions,
+      pairs: fragmentPairs.readUrl(tableUrl).pairs,
+      matches: matches.fragmentPairs ?? {},
     })
 
-    if (!respelledPairs) {
+    if (!respelledPairs || (fragment && !respelledFragment)) {
       return
     }
 
@@ -365,6 +375,7 @@ export const createRawReads = (context: RawContext): RawReads => {
       pathname: respelledHostPath.text.slice(hostname.length),
       pairs: respelledPairs,
       hash,
+      fragmentPairs: respelledFragment,
       rest,
       isRespelled,
       isLoose,

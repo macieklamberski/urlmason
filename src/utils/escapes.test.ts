@@ -416,6 +416,20 @@ describe('escapeValue', () => {
 
     expect(escapeValue(value, 'query')).toBe(expected)
   })
+
+  it('should escape an equals sign in a name of fragment pairs', () => {
+    const value = 'a=b&c'
+    const expected = 'a%3Db%26c'
+
+    expect(escapeValue(value, 'fragmentPairName')).toBe(expected)
+  })
+
+  it('should keep an equals sign in a value of fragment pairs', () => {
+    const value = 'a=b&c'
+    const expected = 'a=b%26c'
+
+    expect(escapeValue(value, 'fragmentPair')).toBe(expected)
+  })
 })
 
 describe('encodeParserText', () => {

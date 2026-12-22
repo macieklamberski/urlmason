@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  type ParsedPairs,
+  toPairFragment,
   validateEntityNames,
   validateOptionalPlacement,
   validatePairPlaceholders,
@@ -529,6 +531,14 @@ describe('validateFragment', () => {
       fragment: 'top{#section}',
     },
     {
+      body: 'https://example.com/watch',
+      fragment: '{&end}',
+    },
+    {
+      body: 'https://example.com/watch',
+      fragment: '!/video/{id}{&end}',
+    },
+    {
       body: 'https://example.com/watch{',
     },
     {
@@ -547,6 +557,60 @@ describe('validateFragment', () => {
     const throwing = () => validateFragment(value, 'https://example.com/watch', '!/video/{id}')
 
     expect(throwing).not.toThrow()
+  })
+})
+
+describe('toPairFragment', () => {
+  const template = 'https://example.com/watch'
+  const pairFragments = [
+    't={t}',
+    't={t}&end={end}',
+    't={t}{&end,l}',
+    '!v={id}&feature=related',
+    't=',
+    't={t}&muted=',
+    't={t}&',
+    '&t={t}',
+    't={t}&&end={end}',
+    't={t}&{&end}',
+  ]
+  const otherFragments = [
+    '!/video/{id}',
+    'section',
+    'muted',
+    '/watch?v={id}',
+    '{&end}',
+    '!/video/{id}&autoplay=1',
+    '&',
+    '&{&end}',
+    't={t}{&end}&x=1',
+    't={t}{&rest*}',
+  ]
+  const bareNameFragments = ['t={t}&muted', 't={t}&&muted']
+
+  it.each(pairFragments)('should read %s as pairs', (value) => {
+    expect(toPairFragment(template, value)).toBeDefined()
+  })
+
+  it.each(otherFragments)('should return undefined for %s', (value) => {
+    expect(toPairFragment(template, value)).toBeUndefined()
+  })
+
+  it.each(bareNameFragments)(
+    'should throw for a name with no = beside the pairs of %s',
+    (value) => {
+      const throwing = () => toPairFragment(template, value)
+
+      expect(throwing).toThrow('Not a URL template: https://example.com/watch')
+    },
+  )
+
+  it('should cut the optional names behind the pairs', () => {
+    const value = 't={t}{&end}'
+    const expected = 't={t}'
+    const pairFragment = toPairFragment(template, value)
+
+    expect(pairFragment?.text).toBe(expected)
   })
 })
 
@@ -1068,9 +1132,14 @@ describe('validateEntityNames', () => {
 })
 
 describe('validateSemicolons', () => {
+  const semicolonQuery: Pick<ParsedPairs, 'part' | 'text'> = {
+    part: 'query',
+    text: '?alt=rss;atom',
+  }
+
   it('should throw for a `;` in the query under the mark', () => {
     const options: UrlLenient = { semicolonSeparator: true }
-    const throwing = () => validateSemicolons('feed', '?alt=rss;atom', options)
+    const throwing = () => validateSemicolons('feed', semicolonQuery, options)
 
     expect(throwing).toThrow(
       'The feed row writes ; in its query, which semicolonSeparator reads as a separator',
@@ -1078,7 +1147,7 @@ describe('validateSemicolons', () => {
   })
 
   it('should take a `;` in the query without the mark', () => {
-    const throwing = () => validateSemicolons('feed', '?alt=rss;atom', undefined)
+    const throwing = () => validateSemicolons('feed', semicolonQuery, undefined)
 
     expect(throwing).not.toThrow()
   })
