@@ -103,9 +103,30 @@ export const createMains = <Row extends UrlRow>(
       ...givenFragmentNames.filter((name) => mainQueryNames.includes(name)),
       ...passedNames,
     ]
+    // A pair a passed query takes, under a name the main URL reads in its fragment, is written
+    // there, as one the alias names is.
+    const passedFragmentNames =
+      template.passedName === undefined
+        ? []
+        : main.fragmentOptionalNames.filter((name) => {
+            return (
+              !template.checkNames.includes(name) &&
+              pairs.filter((pair) => isNamed(pair, name)).length === 1
+            )
+          })
+    const mainRead = { ...rawRead, params: { ...rawRead.params }, values: { ...rawRead.values } }
+
+    for (const name of passedFragmentNames) {
+      const rawValue = pairs.find((pair) => isNamed(pair, name))?.rawValue ?? ''
+
+      mainRead.params[name] = { value: rawValue, part: 'query' }
+      mainRead.values[name] = decodeFormPart(rawValue)
+    }
+
     const movedNames = [
       ...template.optionalNames.filter((name) => main.checkNames.includes(name)),
       ...fragmentNames,
+      ...passedFragmentNames,
     ]
     // A query pair under a name moved out of the fragment is dropped for the fragment's value, so
     // one under another value leaves the URL as it is.
@@ -135,7 +156,7 @@ export const createMains = <Row extends UrlRow>(
       ...pairs.filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair)),
       ...passedPairs,
     ].map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
-    const rawUrl = main.getRawUrl(rawRead, keptPairs)
+    const rawUrl = main.getRawUrl(mainRead, keptPairs)
 
     if (!rawUrl) {
       return
@@ -289,13 +310,15 @@ export const createMains = <Row extends UrlRow>(
 
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
     // `{board}_by_{user}`, so the main URL reads under other values.
-    const { optionalNames, passedName } = readBack.template
+    const { optionalNames, fragmentOptionalNames, passedName } = readBack.template
     const isReadAsWritten = Object.entries(readBack.params).every(([name, value]) => {
       const sourceValue = source.params[name]
+      const isCopied =
+        optionalNames.includes(name) || fragmentOptionalNames.includes(name) || name === passedName
 
       // A pair the source does not name is copied into the main URL as written, as `page=3` from
       // an alias into `{?page}`, so it holds no fixed text of the main URL.
-      if (sourceValue === undefined && (optionalNames.includes(name) || name === passedName)) {
+      if (sourceValue === undefined && isCopied) {
         return true
       }
 

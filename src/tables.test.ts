@@ -8242,6 +8242,11 @@ describe('defineTable', () => {
           main: 'https://pmain.example.com/v/{id}{?rest*}#t={t}',
           aliases: ['https://palias.example.com/v/{id}#t={t}{&end}'],
         },
+        {
+          key: 'passedAlias',
+          main: 'https://fmain.example.com/v/{id}#t={t}{&end}',
+          aliases: ['https://falias.example.com/v/{id}{?rest*}#t={t}'],
+        },
         { key: 'quote', main: "https://quote.example.com/v/{id}#name=o'neil&t={t}" },
         { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
         {
@@ -8362,6 +8367,15 @@ describe('defineTable', () => {
         'https://pmain.example.com/v/abc?end=a%2Bb#t=1',
       ],
       ['https://palias.example.com/v/abc?end=3#t=1&end=2', undefined],
+      ['https://falias.example.com/v/abc?end=2#t=1', 'https://fmain.example.com/v/abc#t=1&end=2'],
+      [
+        'https://falias.example.com/v/abc?end=2&x=1#t=1',
+        'https://fmain.example.com/v/abc?x=1#t=1&end=2',
+      ],
+      [
+        'https://falias.example.com/v/abc?end=2&end=3#t=1',
+        'https://fmain.example.com/v/abc?end=2&end=3#t=1',
+      ],
       [
         "https://quote.example.com/v/abc#name=o'neil&t=1",
         "https://quote.example.com/v/abc#name=o'neil&t=1",
