@@ -8330,6 +8330,11 @@ describe('defineTable', () => {
       'https://video.example.com/r/abc#?t=30&end=60',
     ]
     const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      ['https://video.example.com/v/abc#t=a%26b', 'https://video.example.com/v/abc#t=a%26b'],
+      [
+        'https://video.example.com/v/abc#t=a%26b&end=a%3Bb',
+        'https://video.example.com/v/abc#t=a%26b&end=a;b',
+      ],
       [
         'https://video.example.com/v/abc#end=60&t=30',
         'https://video.example.com/v/abc#t=30&end=60',

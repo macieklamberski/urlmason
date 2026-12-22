@@ -1069,11 +1069,16 @@ export const compileTemplate = ({
   const spellQueryText = (text: string, part: QueryPart, encoding?: UrlEncoding): string => {
     return toQueryText(spellText(text, part, encoding))
   }
+  // A value of the fragment of a template whose fragment is pairs sits in a pair.
+  const toPairPart = (part: SpelledPart): SpelledPart => {
+    return part === 'fragment' && parsed.fragmentPairs ? 'fragmentPair' : part
+  }
   // A value and a pair as a URL spells them, written by the rules a build writes them by.
   const spellUrlText = (text: string, part: SpelledPart, encoding?: UrlEncoding): string => {
-    const spelled = spellUrlValue(text, part, encoding)
+    const spelledPart = toPairPart(part)
+    const spelled = spellUrlValue(text, spelledPart, encoding)
 
-    return isPairPart(part) ? toQueryText(spelled) : spelled
+    return isPairPart(spelledPart) ? toQueryText(spelled) : spelled
   }
   // Fixed query text is spelled alike on every build, so it is spelled once per part and encoding.
   const spelledFixedTexts = new Map<string, string>()
@@ -1699,9 +1704,8 @@ export const compileTemplate = ({
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
   const strictFragment =
     fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment', 'strict')
-  // A value moved into a fragment of pairs is spelled as a pair's.
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
-    const spelledPart = part === 'fragment' && fragmentPairs ? 'fragmentPair' : part
+    const spelledPart = toPairPart(part)
     const spelled = spellValue(value, spelledPart)
 
     return isPairPart(spelledPart) ? toQueryText(spelled) : spelled
