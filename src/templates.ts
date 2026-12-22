@@ -41,7 +41,6 @@ import {
 import type { UrlEncoding, UrlLenient, UrlMap, UrlRawValues, UrlValue, UrlValues } from './types.js'
 import {
   escapeValue,
-  isQueryPart,
   type SpelledPart,
   spellReserved,
   spellText,
@@ -94,7 +93,7 @@ import { isSameValue, toMapEntries, toMapItems, toValueText } from './utils/valu
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
 
 export type TextPart = Exclude<TemplatePart, 'host'>
-type QueryPart = 'query' | 'queryName'
+type QueryPart = 'query' | 'queryName' | 'fragmentPair'
 
 // The pattern of a value, and of one character of it where a value can sit behind fixed text.
 type Capture = {
@@ -296,7 +295,7 @@ export type CompiledTemplate = {
   // The pairs in the order the template writes them, and every other pair behind them as given.
   orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
   // A value as a pretty build writes it in a part of the URL other than the host.
-  encodeValue: (value: string, part: TextPart) => string
+  encodeValue: (value: string, part: TextPart | 'fragmentPair') => string
   // Fixed text of a query value as the template writes it decoded, of a value and a name as a
   // pretty build writes it, and a pair as its text writes it.
   encodeQueryText: MapText
@@ -337,6 +336,8 @@ type CompileOptions = {
   // Whether the slash run mark covers the template, so a decoded read takes a run of slashes for
   // each slash of the path.
   isSlashRun?: boolean
+  // Whether the template's query is a fragment of pairs, whose values are fragment values.
+  isFragmentPairs?: boolean
 }
 
 // A host ends where a path, a query or a list starts, as `{host}{/base*}`.
@@ -747,6 +748,13 @@ export const toOptionalNames = (parsed: ParsedTemplate): Array<string> => {
   return [...parsed.optionalNames, ...(parsed.fragmentPairs?.optionalNames ?? [])]
 }
 
+// The parts a value sits in a pair in, where a `;` would split it under the semicolon mark.
+const pairParts: Array<SpelledPart> = ['query', 'queryName', 'fragmentPair']
+
+const isPairPart = (part: SpelledPart): boolean => {
+  return pairParts.includes(part)
+}
+
 // The pairs of a fragment as the query of a template on a host of its own, which a read and a
 // build of the fragment run on as they run on a query.
 const pairsOrigin = 'https://fragment.invalid/'
@@ -973,6 +981,7 @@ export const compileTemplate = ({
   lenient = {},
   isFlagValueChecked = () => true,
   isSlashRun = false,
+  isFragmentPairs = false,
 }: CompileOptions): CompiledTemplate => {
   const { scheme, host, path, isOpen, names, reservedNames, restName } = parsed
   const captured: Array<Captured> = []
@@ -1027,6 +1036,9 @@ export const compileTemplate = ({
     return lenient.semicolonSeparator === true ? text.replaceAll(';', '%3B') : text
   }
   // Decoded query text as a pattern's literal, and a value and fixed text as a build writes them.
+  // A value of a fragment of pairs keeps a raw `+`, as a fragment value does.
+  const valuePart: QueryPart = isFragmentPairs ? 'fragmentPair' : 'query'
+  const capturedPart: TemplatePart = isFragmentPairs ? 'fragment' : 'query'
   const encodeQueryText: MapText = (text) => toQueryText(escapeValue(unmarkBraces(text), 'query'))
   const spellQueryValue = (value: string, part: QueryPart, encoding?: UrlEncoding): string => {
     return toQueryText(spellValue(value, part, encoding))
@@ -1038,7 +1050,7 @@ export const compileTemplate = ({
   const spellUrlText = (text: string, part: SpelledPart, encoding?: UrlEncoding): string => {
     const spelled = spellUrlValue(text, part, encoding)
 
-    return isQueryPart(part) ? toQueryText(spelled) : spelled
+    return isPairPart(part) ? toQueryText(spelled) : spelled
   }
   // Fixed query text is spelled alike on every build, so it is spelled once per part and encoding.
   const spelledFixedTexts = new Map<string, string>()
@@ -1079,7 +1091,7 @@ export const compileTemplate = ({
     const toSource = (patterns: Record<string, string>, toFixedSource?: MapText): string => {
       const source = toRegexSource({
         text,
-        wrapCapture: captureIn('query'),
+        wrapCapture: captureIn(capturedPart),
         capture,
         mapLiteral: unmarkBraces,
         toFixedSource,
@@ -1279,6 +1291,7 @@ export const compileTemplate = ({
       casedSplitPatterns,
       lenient,
       isFlagValueChecked,
+      isFragmentPairs: true,
     })
   // The pairs of a fragment split as the query's are, under the ampersand and semicolon marks.
   const toFragmentPairs: CompiledTemplate['toFragmentPairs'] = (hash) => {
@@ -1348,7 +1361,7 @@ export const compileTemplate = ({
     known: Record<string, UrlValue>,
   ): TemplateRead | undefined => {
     const fragmentPairs = toFragmentPairs(hash)
-    const read = pairs.read(undefined, () => toSearchParams(fragmentPairs))
+    const read = pairs.read(undefined, () => toSearchParams(fragmentPairs, decodePercent))
 
     if (!read) {
       return
@@ -1658,18 +1671,20 @@ export const compileTemplate = ({
   const strictFragment =
     fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment', 'strict')
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
-    return part === 'query' ? spellQueryValue(value, 'query') : spellValue(value, part)
+    const spelled = spellValue(value, part)
+
+    return isPairPart(part) ? toQueryText(spelled) : spelled
   }
   const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty', rawValues = {}) => {
     const isStrict = encoding === 'strict'
-    const encodeQueryItem: MapText = (value) => spellQueryValue(value, 'query', encoding)
+    const encodeQueryItem: MapText = (value) => spellQueryValue(value, valuePart, encoding)
     const encodeName: MapText = (value) => spellQueryValue(value, 'queryName', encoding)
     // A query value as its raw value writes it, where that raw value decodes to the value.
     const encodeQueryItemOf = (name: string): MapText => {
       const rawValue = rawValues[toBareName(name)]
       const rawText = isString(rawValue) ? rawValue : undefined
 
-      return (value) => toQueryText(spellWrittenValue(value, 'query', encoding, rawText))
+      return (value) => toQueryText(spellWrittenValue(value, valuePart, encoding, rawText))
     }
     // A query value or flag name filled: each value in its slot, and the fixed text around it.
     const fillQueryValue = (

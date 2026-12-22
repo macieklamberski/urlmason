@@ -149,16 +149,17 @@ export const encodeStrictValue = (value: string): string => {
 }
 
 // The parts of a URL a text is spelled for. A query name is a query value that also escapes `=`.
-export type SpelledPart = 'path' | 'fragment' | 'query' | 'queryName'
+export type SpelledPart = 'path' | 'fragment' | 'fragmentPair' | 'query' | 'queryName'
 
 // What a parser escapes in each part: the URL standard's percent-encode sets, and `\` it reads as
 // `/` in a path. See: https://url.spec.whatwg.org/#path-percent-encode-set.
 const parserCharacters = { path: ' "<>\\^`{}', fragment: ' "<>`', query: ` "<>'` }
 // A value also escapes what changes a server's read: `#`, `%` and `+`, read as a space, everywhere,
-// `/`, `?` and `\` in a path or a fragment, `&` in a query and `=` in a name.
+// `/`, `?` and `\` in a path or a fragment, `&` in a query or a fragment pair and `=` in a name.
 const valueCharacters = {
   path: `${parserCharacters.path}#%+/?`,
   fragment: `${parserCharacters.fragment}#%+/?\\`,
+  fragmentPair: `${parserCharacters.fragment}#%&+/?\\`,
   query: `${parserCharacters.query}#%&+`,
   queryName: `${parserCharacters.query}#%&+=`,
 }
@@ -191,12 +192,14 @@ const parserRegexes = {
 const textRegexes = {
   path: toCharacterRegexes(`${parserCharacters.path}%`),
   fragment: toCharacterRegexes(`${parserCharacters.fragment}%`),
+  fragmentPair: toCharacterRegexes(`${parserCharacters.fragment}%`),
   query: toCharacterRegexes(`${parserCharacters.query}%`),
   queryName: toCharacterRegexes(`${parserCharacters.query}%`),
 }
 const valueRegexes = {
   path: toCharacterRegexes(valueCharacters.path),
   fragment: toCharacterRegexes(valueCharacters.fragment),
+  fragmentPair: toCharacterRegexes(valueCharacters.fragmentPair),
   query: toCharacterRegexes(valueCharacters.query),
   queryName: toCharacterRegexes(valueCharacters.queryName),
 }

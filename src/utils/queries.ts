@@ -1,4 +1,5 @@
 import { decodeFormPart, isAnyOf } from 'trousse'
+import type { MapText } from './texts.js'
 
 // One pair of a query: the text between two `&`, written back as it is.
 export type QueryPair = {
@@ -118,13 +119,17 @@ export const writeQuery = (pairs: Array<QueryPair>): string => {
   return `?${pairs.map((pair) => pair.text).join('&')}`
 }
 
-// The names and values of the pairs, decoded. An empty pair holds neither.
-export const toSearchParams = (pairs: Array<QueryPair>): URLSearchParams => {
+// The names and values of the pairs, decoded, a value as a query decodes it unless told otherwise.
+// An empty pair holds neither.
+export const toSearchParams = (
+  pairs: Array<QueryPair>,
+  decodeValue: MapText = decodeFormPart,
+): URLSearchParams => {
   const searchParams = new URLSearchParams()
 
   for (const pair of pairs) {
     if (pair.text) {
-      searchParams.append(pair.name, decodeFormPart(pair.rawValue ?? ''))
+      searchParams.append(pair.name, decodeValue(pair.rawValue ?? ''))
     }
   }
 

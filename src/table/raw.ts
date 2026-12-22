@@ -1,4 +1,4 @@
-import { decodeFormPart, isPresent, setKey } from 'trousse'
+import { decodeFormPart, decodePercent, isPresent, setKey } from 'trousse'
 import {
   type CompiledTemplate,
   encodeLiteral,
@@ -64,6 +64,8 @@ export type RawContext = {
   hasSlash: boolean | undefined
   pathEndName: string | undefined
   pipeNames: Array<string>
+  // Whether the template's query is a fragment of pairs, whose values are fragment values.
+  isFragmentPairs?: boolean
 }
 
 // The pairs of a URL a raw read reads as written, with what the decoded read took from them.
@@ -96,11 +98,19 @@ export const createRawReads = (context: RawContext): RawReads => {
   const { path, isOpen, jobs, restName } = parsed
   const { getCaptured } = compiled
   const ownParams = compiled.params
+  const { isFragmentPairs = false } = context
+  const pairsPart: TemplatePart = isFragmentPairs ? 'fragment' : 'query'
+  const decodeValue: MapText = isFragmentPairs ? decodePercent : decodeFormPart
   // A fragment of pairs is read as written as a query is.
   const fragmentRawReads =
     parsed.fragmentPairs &&
     compiled.fragmentPairs &&
-    createRawReads({ ...context, parsed: parsed.fragmentPairs, compiled: compiled.fragmentPairs })
+    createRawReads({
+      ...context,
+      parsed: parsed.fragmentPairs,
+      compiled: compiled.fragmentPairs,
+      isFragmentPairs: true,
+    })
 
   // A name the template holds twice reads one value, so two different ones read nothing. A list
   // read under the slash run mark holds one slash between its segments, as its main URL writes it.
@@ -275,25 +285,26 @@ export const createRawReads = (context: RawContext): RawReads => {
     isLoose,
     isFlagFolded,
   }: RawPairsRead): Array<QueryPair> | undefined => {
-    // A `+` in a query value is a space, as the decoded read takes it.
-    const pairs = isLoose
-      ? givenPairs.map((pair) => {
-          if (!pair.rawValue?.includes('+')) {
-            return pair
-          }
+    // A `+` in a query value is a space, as the decoded read takes it, and a plus in a fragment.
+    const pairs =
+      isLoose && !isFragmentPairs
+        ? givenPairs.map((pair) => {
+            if (!pair.rawValue?.includes('+')) {
+              return pair
+            }
 
-          return toPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
-        })
-      : givenPairs
+            return toPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
+          })
+        : givenPairs
     // A name and fixed text with each escaped letter past ASCII as the `i` flag folds it.
     const toFolded: MapText = (text) => (isFlagFolded ? toFoldedEscapes(text) : text)
     const queryPart = (text: string): Omit<WrittenPart, 'match' | 'pieces'> => {
       return {
-        part: 'query',
+        part: pairsPart,
         text,
         start: 0,
         end: text.length,
-        toOffset: (offset) => toWrittenLength(text, offset, decodeFormPart),
+        toOffset: (offset) => toWrittenLength(text, offset, decodeValue),
         spelling: { isCaseFree, isFlagFolded, isLoose, isRun: false, isSlashEscapable: true },
       }
     }
@@ -346,7 +357,7 @@ export const createRawReads = (context: RawContext): RawReads => {
         ? lowercasePair(index)
         : (pairs[index].rawValue ?? '')
 
-      setKey(rawParams, name, { value, part: 'query' })
+      setKey(rawParams, name, { value, part: pairsPart })
     }
 
     for (const param of ownParams) {

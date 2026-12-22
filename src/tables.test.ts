@@ -8202,6 +8202,7 @@ describe('defineTable', () => {
     const clips = defineTable([
       { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
       { key: 'watch', main: 'https://video.example.com/watch#!v={id}' },
+      { key: 'search', main: 'https://search.example.com/#q={q}' },
     ])
 
     type ClipValues = NonNullable<ReturnType<typeof clips.readUrl>>['values']
@@ -8291,6 +8292,55 @@ describe('defineTable', () => {
       const expected = 'https://video.example.com/v/abc#t=a%26b%23c'
 
       expect(clips.buildUrl('clip', value)).toBe(expected)
+    })
+
+    it('should read a raw + in a fragment pair value as a plus', () => {
+      const value = 'https://search.example.com/#q=Hyde+Park'
+      const expected: ClipValues = {
+        q: 'Hyde+Park',
+      }
+      const match = clips.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read %2B in a fragment pair value as a plus, its raw value as written', () => {
+      const value = 'https://search.example.com/#q=Hyde%2BPark'
+      const expected: UrlRawValues = {
+        q: 'Hyde%2BPark',
+      }
+      const match = clips.readUrl(value)
+
+      expect(match?.rawValues).toEqual(expected)
+    })
+
+    it('should keep a raw + in a fragment pair value in the main URL', () => {
+      const value = 'https://search.example.com/#q=Hyde+Park'
+
+      expect(clips.getMainUrl(value)).toBe(value)
+    })
+
+    it('should keep %2B in a fragment pair value in the main URL', () => {
+      const value = 'https://search.example.com/#q=Hyde%2BPark'
+
+      expect(clips.getMainUrl(value)).toBe(value)
+    })
+
+    it('should build a raw + of a fragment pair value from its raw value', () => {
+      const match = clips.readUrl('https://search.example.com/#q=Hyde+Park')
+      const options: UrlBuildOptions<UrlRow> = { rawValues: match?.rawValues }
+      const expected = 'https://search.example.com/#q=Hyde+Park'
+
+      expect(clips.buildUrl('search', { q: 'Hyde+Park' }, options)).toBe(expected)
+    })
+
+    it('should build a + of a fragment pair value escaped without a raw value', () => {
+      const value = {
+        q: 'Hyde+Park',
+      }
+      const expected = 'https://search.example.com/#q=Hyde%2BPark'
+
+      expect(clips.buildUrl('search', value)).toBe(expected)
     })
 
     it('should return undefined for a build with only the optional name of a fragment', () => {
