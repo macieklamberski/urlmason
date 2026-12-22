@@ -19,6 +19,7 @@ const createRead = (url: string, template: Partial<GateRead['template']> = {}): 
   return {
     template: {
       rowIndex: 0,
+      hasFragment: false,
       pairs: {
         query: {
           fixedPairs: [['alt', 'rss']],

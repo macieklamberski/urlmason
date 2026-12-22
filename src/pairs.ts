@@ -52,6 +52,7 @@ import {
   isNameOf,
   type Pair,
   parseQuery,
+  readAmpersandEntities,
   toFlagNames,
   toPair,
   toSearchParams,
@@ -189,6 +190,8 @@ export type CompiledPairs = ParsedPairs & {
   // The values of the pairs of a URL, set beside the ones read elsewhere, or false where the URL
   // lacks a parameter the template sets.
   read: (options: ReadOptions) => boolean
+  // The pairs of the part of a URL under the marks of the row.
+  readUrl: (tableUrl: TableUrl) => UrlPairs
   // The pairs the values write, in the order the template writes them.
   fill: (
     values: Record<string, UrlValue>,
@@ -220,9 +223,12 @@ export type CompiledPairs = ParsedPairs & {
 export type Pairs = {
   parse: (options: ParseOptions) => ParsedPairs
   compile: (options: CompileOptions) => CompiledPairs
-  // The pairs of the part of a URL, and their names and values decoded.
-  readUrl: (tableUrl: TableUrl) => Pick<UrlQuery, 'pairs' | 'searchParams'>
+  // The pairs of the part of a URL under the marks, and their names and values decoded.
+  readUrl: (tableUrl: TableUrl, lenient: Pick<UrlLenient, PairsMark>) => UrlPairs
 }
+
+// The pairs of a part of a URL, and whether a mark split them otherwise than as written.
+export type UrlPairs = Pick<UrlQuery, 'pairs' | 'searchParams'> & { isMarked?: boolean }
 
 // Names a URL may carry, as `{?max-results,q}`, and behind fixed pairs `{&q}`. A name may hold a
 // hyphen, as the platforms write them. The last may be passed pairs, as `{?page,rest*}`.
@@ -410,20 +416,32 @@ const toDecode = (settings: PairsSettings): MapText => {
   return settings.decoding === 'form' ? decodeFormPart : decodePercent
 }
 
-// A fragment is read as pairs only behind its own `#`, its pairs decoded as fragment values.
+// The rewrites split a query under the marks. A fragment is split here, only for a template that
+// reads it as pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` dropped.
 const readUrlPairs = (
   settings: PairsSettings,
   tableUrl: TableUrl,
-): ReturnType<Pairs['readUrl']> => {
+  lenient: Pick<UrlLenient, PairsMark>,
+): UrlPairs => {
   const query = readQuery(tableUrl)
 
   if (settings.part === 'query') {
     return query
   }
 
-  const pairs = parseQuery(query.hash.slice(1), toDecode(settings))
+  const isMarkOn = (mark: PairsMark): boolean => {
+    return settings.marks.includes(mark) && lenient[mark] === true
+  }
+  const written = query.hash.slice(1)
+  const entityRead = isMarkOn('ampersandEntity') ? readAmpersandEntities(written) : written
+  const text = isMarkOn('semicolonSeparator') ? entityRead.replaceAll(';', '&') : entityRead
+  const pairs = parseQuery(text, toDecode(settings))
 
-  return { pairs, searchParams: toSearchParams(pairs, toDecode(settings)) }
+  return {
+    pairs,
+    searchParams: toSearchParams(pairs, toDecode(settings)),
+    isMarked: text !== written || text.startsWith('?'),
+  }
 }
 
 const parsePairs = (
@@ -743,7 +761,7 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
   }
 
   const read: CompiledPairs['read'] = ({ tableUrl, values, matches, copyRead }) => {
-    const getSearchParams = () => readUrlPairs(settings, tableUrl).searchParams
+    const getSearchParams = () => readUrlPairs(settings, tableUrl, lenient).searchParams
     const takenValues =
       takenNames.length > 0 ? readTakenValues(getSearchParams()) : new Map<string, Array<string>>()
     const getTakenValues = (name: string): Array<string> => {
@@ -1222,6 +1240,7 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
       .filter((param) => param.value.includes('{'))
       .map((param) => param.name),
     read,
+    readUrl: (tableUrl) => readUrlPairs(settings, tableUrl, lenient),
     fill,
     orderPairs,
     readOwnPair,
@@ -1238,7 +1257,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
   return {
     parse: (options) => parsePairs(settings, options),
     compile: (options) => compilePairs(settings, options),
-    readUrl: (tableUrl) => readUrlPairs(settings, tableUrl),
+    readUrl: (tableUrl, lenient) => readUrlPairs(settings, tableUrl, lenient),
   }
 }
 

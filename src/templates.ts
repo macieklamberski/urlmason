@@ -181,6 +181,8 @@ export type TemplateRead = {
   values: Record<string, UrlValue>
   matches: ReadMatches
   isCaseBlind: boolean
+  // Whether a mark split the fragment pairs otherwise than as written.
+  isMarked?: boolean
 }
 
 export type CopyRead = Pick<TemplateRead, 'isCaseBlind'>
@@ -1126,6 +1128,7 @@ export const compileTemplate = ({
       values,
       matches: pairFragment ? { ...matches, fragmentPairs: fragmentMatches } : matches,
       isCaseBlind: copyRead.isCaseBlind,
+      isMarked: pairFragment?.readUrl(tableUrl).isMarked,
     }
   }
 

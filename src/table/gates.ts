@@ -30,7 +30,7 @@ export type GateContext = Pick<TableContext<UrlRow>, 'lenient'> & {
 
 // A template's read of a URL, with its values after the value steps.
 export type GateRead = {
-  template: Pick<RowTemplate, 'rowIndex' | 'readRawParams' | 'toRefusal'> & {
+  template: Pick<RowTemplate, 'rowIndex' | 'hasFragment' | 'readRawParams' | 'toRefusal'> & {
     pairs: { query: SelectorPairs; fragment?: SelectorPairs }
   }
   tableUrl: TableUrl
@@ -149,8 +149,12 @@ const hasUnlistedSelector = (
   const { template, tableUrl } = read
   const pairs = template.pairs[part]
 
-  // A URL with nothing in the part has no parameter to refuse.
-  if (!tableUrl.url[part === 'query' ? 'search' : 'hash']) {
+  // A URL with nothing in the part has no parameter to refuse, and a fragment a template writes as
+  // text takes any pairs, as a passed query does.
+  if (
+    !tableUrl.url[part === 'query' ? 'search' : 'hash'] ||
+    (part === 'fragment' && template.hasFragment && !pairs)
+  ) {
     return false
   }
 
@@ -170,7 +174,9 @@ const hasUnlistedSelector = (
   })
   const openNames = [...(pairs?.valueNames ?? []), ...(pairs?.optionalNames ?? [])]
 
-  return [...pairsParts[part].readUrl(tableUrl).searchParams].some(([name, value]) => {
+  const { searchParams } = pairsParts[part].readUrl(tableUrl, context.lenient)
+
+  return [...searchParams].some(([name, value]) => {
     const isSelectorName = isNameOf(name, names)
     const isOpenName = isNameOf(name, openNames)
 

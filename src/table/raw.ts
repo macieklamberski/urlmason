@@ -1,5 +1,4 @@
 import { isPresent, setKey } from 'trousse'
-import { fragmentPairs } from '../pairs.js'
 import {
   type CompiledTemplate,
   encodeLiteral,
@@ -319,7 +318,7 @@ export const createRawReads = (context: RawContext): RawReads => {
     })
     const respelledFragment = fragment?.readRaw({
       ...pairsOptions,
-      pairs: fragmentPairs.readUrl(tableUrl).pairs,
+      pairs: fragment.readUrl(tableUrl).pairs,
       matches: matches.fragmentPairs ?? {},
     })
 

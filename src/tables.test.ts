@@ -8589,6 +8589,73 @@ describe('defineTable', () => {
 
       expect(throwing).not.toThrow()
     })
+
+    it('should read a leading ? of a text fragment as written under the mark', () => {
+      const table = defineTable([{ key: 'app', main: 'https://ex.com/app#?id={id}' }], {
+        lenient: fragmentPairs,
+      })
+
+      expect(table.readUrl('https://ex.com/app#?id=5')).toMatchObject({
+        key: 'app',
+        values: { id: '5' },
+        ...exact,
+      })
+    })
+
+    it('should keep a leading ? of a fragment the row does not read under the mark', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://ex.com/feed' }], {
+        lenient: fragmentPairs,
+      })
+
+      expect(table.getMainUrl('https://ex.com/feed#?x')).toBe('https://ex.com/feed#?x')
+    })
+
+    it('should read a ; of a text fragment as written under the semicolon separator mark', () => {
+      const table = defineTable([{ key: 'video', main: 'https://ex.com/#!/video/{id}' }], {
+        lenient: { ...fragmentPairs, semicolonSeparator: true },
+      })
+
+      expect(table.readUrl('https://ex.com/#!/video/a;b')).toMatchObject({
+        key: 'video',
+        values: { id: 'a;b' },
+        ...exact,
+      })
+    })
+
+    it('should read a fragment a reserved value takes as written under the mark', () => {
+      const table = defineTable([{ key: 'rest', main: 'https://ex.com/{+rest}' }], {
+        lenient: fragmentPairs,
+      })
+
+      expect(table.readUrl('https://ex.com/a#?b')).toMatchObject({ key: 'rest', ...exact })
+    })
+
+    it('should read fragment pairs into a text fragment beside a row that sets one', () => {
+      const table = defineTable(
+        [
+          { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
+          { key: 'any', main: 'https://ex.com/v/{id}{#hash}' },
+        ],
+        { lenient: fragmentPairs },
+      )
+
+      expect(table.readUrl('https://ex.com/v/abc#mode=other')).toMatchObject({
+        key: 'any',
+        values: { id: 'abc', hash: 'mode=other' },
+      })
+    })
+
+    it('should return undefined for a fragment pair a checked row reads beside a plain row', () => {
+      const table = defineTable(
+        [
+          { key: 'a', main: 'https://ex.com/v/{id}#t={t}', checks: { id: digitsRegex } },
+          { key: 'b', main: 'https://ex.com/v/{slug}' },
+        ],
+        { lenient: fragmentPairs },
+      )
+
+      expect(table.readUrl('https://ex.com/v/abc#t=1')).toBeUndefined()
+    })
   })
 
   describe('with kept parameters', () => {

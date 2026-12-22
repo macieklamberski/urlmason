@@ -455,7 +455,10 @@ const compileRowTemplate = ({
   const flagShapes = query.nameFlags.map((text) =>
     text.replace(placeholderRegex, toShapePlaceholder),
   )
-  const shapeNames = [...query.ownNames, ...flagShapes]
+  // A fragment pair is named behind a `#`, so a template that reads it shares no shape with one
+  // that reads the name from the query or not at all.
+  const fragmentNames = (compiled.pairs.fragment?.ownNames ?? []).map((name) => `#${name}`)
+  const shapeNames = [...query.ownNames, ...flagShapes, ...fragmentNames]
     .map((name) => name.toLowerCase())
     .sort((left, right) => left.localeCompare(right))
   const shapeQuery = shapeNames.join('&')
@@ -756,6 +759,7 @@ const compileRowTemplate = ({
       values: listSplit ? readListSplit(listSplit, match, tableUrl, params) : params,
       matches: { ...read.matches, hostPath: match, fragment },
       isCaseBlind,
+      isMarked: read.isMarked,
     }
   }
 

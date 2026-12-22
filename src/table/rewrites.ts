@@ -8,7 +8,6 @@ import {
   readSemicolons,
   toUrlQuery,
 } from '../utils/queries.js'
-import type { MapText } from '../utils/texts.js'
 import { readQuery, type TableUrl, toTableUrl } from '../utils/urls.js'
 import type { RowTemplate, TableContext } from './context.js'
 import type { Step, StepMark } from './steps.js'
@@ -82,11 +81,6 @@ export const hostWww: Step<TableUrl, RewriteContext> = {
   },
 }
 
-// The fragment as the query marks read it, where the fragment pairs mark reads it as pairs.
-const readFragment = (hash: string, context: RewriteContext, read: MapText): string => {
-  return context.lenient.fragmentPairs === true && hash ? `#${read(hash.slice(1))}` : hash
-}
-
 // Under the ampersand mark the server sees the query with `&`, so the pairs and the fragment are
 // the ones of the query with `&amp;`, `&#038;` and their kin read as `&`.
 export const ampersandEntity: Step<TableUrl, RewriteContext> = {
@@ -99,14 +93,14 @@ export const ampersandEntity: Step<TableUrl, RewriteContext> = {
     const { search, hash } = cutHref(tableUrl.url)
     const written = `${search}${hash}`
     const read = readAmpersandEntities(written)
-    const [query] = read.split('#', 1)
-    const readHash = readFragment(read.slice(query.length), context, readAmpersandEntities)
 
-    if (`${query}${readHash}` === written) {
+    if (read === written) {
       return tableUrl
     }
 
-    return { ...tableUrl, query: toUrlQuery(parseQuery(query), readHash) }
+    const [query] = read.split('#', 1)
+
+    return { ...tableUrl, query: toUrlQuery(parseQuery(query), read.slice(query.length)) }
   },
 }
 
@@ -118,27 +112,12 @@ export const semicolonSeparator: Step<TableUrl, RewriteContext> = {
     }
 
     const { pairs, hash } = readQuery(tableUrl)
-    const readHash = readFragment(hash, context, (text) => text.replaceAll(';', '&'))
 
-    if (!pairs.some((pair) => pair.text.includes(';')) && readHash === hash) {
+    if (!pairs.some((pair) => pair.text.includes(';'))) {
       return tableUrl
     }
 
-    return { ...tableUrl, query: toUrlQuery(readSemicolons(pairs), readHash) }
-  },
-}
-
-// A fragment of pairs that opens with `?`, as `#?secret=abc&t=30`, is read without it.
-export const fragmentQuestionMark: Step<TableUrl, RewriteContext> = {
-  mark: 'fragmentPairs',
-  run: (tableUrl) => {
-    const { pairs, hash } = readQuery(tableUrl)
-
-    if (!hash.startsWith('#?')) {
-      return tableUrl
-    }
-
-    return { ...tableUrl, query: toUrlQuery(pairs, `#${hash.slice(2)}`) }
+    return { ...tableUrl, query: toUrlQuery(readSemicolons(pairs), hash) }
   },
 }
 
@@ -150,5 +129,4 @@ export const urlRewrites: Array<Step<TableUrl, RewriteContext>> = [
   ...hostRewrites,
   ampersandEntity,
   semicolonSeparator,
-  fragmentQuestionMark,
 ]
