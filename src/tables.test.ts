@@ -8403,6 +8403,41 @@ describe('defineTable', () => {
       })
     })
 
+    describe('with a main URL that keeps an optional name in its fragment', () => {
+      const kept = defineTable([
+        {
+          key: 'clip',
+          main: 'https://video.example.com/v/{id}#t={t}{&end}',
+          aliases: ['https://o.example.com/v/{id}#t={t}{&end}'],
+        },
+      ])
+
+      it('should keep a query pair under the name with another value', () => {
+        const value = 'https://video.example.com/v/abc?end=99#t=30&end=60'
+
+        expect(kept.getMainUrl(value)).toBe(value)
+      })
+
+      it('should keep a query pair under the name with the same value', () => {
+        const value = 'https://video.example.com/v/abc?end=60#t=30&end=60'
+
+        expect(kept.getMainUrl(value)).toBe(value)
+      })
+
+      it('should keep a query pair under another name', () => {
+        const value = 'https://video.example.com/v/abc?foo=1#t=30&end=60'
+
+        expect(kept.getMainUrl(value)).toBe(value)
+      })
+
+      it('should keep a query pair under the name on an alias', () => {
+        const value = 'https://o.example.com/v/abc?end=1#t=5&end=2'
+        const expected = 'https://video.example.com/v/abc?end=1#t=5&end=2'
+
+        expect(kept.getMainUrl(value)).toBe(expected)
+      })
+    })
+
     describe('with the ampersand entity mark', () => {
       const entityClips = defineTable(
         [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],

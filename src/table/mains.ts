@@ -86,13 +86,16 @@ export const createMains = <Row extends UrlRow>(
     }
 
     // A value the alias reads under an optional name is written where the main URL writes it, one
-    // of its fragment only where the fragment gave it.
+    // of its fragment into the main query only where the fragment gave it. A query pair under a
+    // name the main URL keeps in its fragment is a pair of its own.
+    const mainQueryNames = [...main.optionalNames, ...main.ownNames]
     const fragmentNames = template.fragmentOptionalNames.filter((name) => {
-      return rawRead.params[name] !== undefined
+      return rawRead.params[name] !== undefined && mainQueryNames.includes(name)
     })
-    const movedNames = [...template.optionalNames, ...fragmentNames].filter((name) => {
-      return main.checkNames.includes(name)
-    })
+    const movedNames = [
+      ...template.optionalNames.filter((name) => main.checkNames.includes(name)),
+      ...fragmentNames,
+    ]
     // A query pair under a name moved out of the fragment is dropped for the fragment's value, so
     // one under another value leaves the URL as it is.
     const hasOtherFragmentValue = pairs.some((pair) => {
@@ -100,7 +103,6 @@ export const createMains = <Row extends UrlRow>(
 
       return (
         name !== undefined &&
-        movedNames.includes(name) &&
         !isSameRead(main, name, decodeFormPart(pair.rawValue ?? ''), rawRead.values[name])
       )
     })
