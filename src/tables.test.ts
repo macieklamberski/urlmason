@@ -2401,6 +2401,21 @@ describe('defineTable', () => {
       expect(unsorted.buildUrl('search', value)).toBe(expected)
     })
 
+    itBoth('should read back a passed name that opens on ? as it was built', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://example.com/v/{id}{?rest*}' }])
+      const values = {
+        id: 'a',
+        rest: { '?x': '1' },
+      }
+      const url = table.buildUrl('clip', values)
+      const expected = {
+        values,
+        isExactMatch: true,
+      }
+
+      expect(url && table.readUrl(url)).toMatchObject(expected)
+    })
+
     itBoth('should build optional names alone without an empty first parameter', () => {
       const table = defineTable([{ key: 'list', main: 'https://ex.com/v/{id}{?a,b}' }])
 
@@ -3097,6 +3112,24 @@ describe('defineTable', () => {
       const table = defineTable([{ key: 'watch', main: 'https://example.com/watch/{id}{?t}' }])
       const value = 'https://example.com/watch/abc'
       const expected = 'https://example.com/watch/abc'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should keep a pair behind a doubled ? as a pair named with ?', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed?t={t}' }])
+      const value = 'https://example.com/feed??x=1&t=1'
+
+      expect(table.getMainUrl(value)).toBe('https://example.com/feed?t=1&?x=1')
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(
+        'https://example.com/feed?t=1&%3Fx=1',
+      )
+    })
+
+    it('should escape the ? of a pair behind a doubled ? in the strict main URL', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }])
+      const value = 'https://example.com/feed??x=1'
+      const expected = 'https://example.com/feed?%3Fx=1'
 
       expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
     })
@@ -8893,6 +8926,28 @@ describe('defineTable', () => {
       expect(table.buildUrl('clip', { id: 'abc', t: 'a;b' })).toBe(
         'https://video.example.com/v/abc#t=a%3Bb',
       )
+    })
+
+    it('should read a pair behind #? as lenient where ?? reads exact', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed#t={t}' }], {
+        lenient: fragmentPairs,
+      })
+      const value = 'https://example.com/feed#??x=1&t=1'
+
+      expect(table.getMainUrl(value)).toBe('https://example.com/feed#t=1&?x=1')
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(
+        'https://example.com/feed#t=1&%3Fx=1',
+      )
+      expect(table.readUrl(value)).toMatchObject(lenient)
+    })
+
+    it('should escape a passed name that opens on ? behind the #', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://example.com/v/{id}#{&rest*}' }], {
+        lenient: fragmentPairs,
+      })
+      const expected = 'https://example.com/v/a#%3Fx=1'
+
+      expect(table.buildUrl('clip', { id: 'a', rest: { '?x': '1' } })).toBe(expected)
     })
 
     it('should read pairs behind #? only the main URL reads as lenient', () => {
