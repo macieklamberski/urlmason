@@ -9001,6 +9001,27 @@ describe('defineTable', () => {
       expect(throwing).toThrow('The clip row reads')
     })
 
+    it('should keep a value in its own part when only two aliases read it from different parts', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://video.example.com/v/{id}',
+            aliases: [
+              'https://old.example.com/v/{id}{?end}',
+              'https://legacy.example.com/v/{id}#{&end}',
+            ],
+          },
+        ],
+        { lenient: fragmentPairs },
+      )
+      const fromQuery = table.getMainUrl('https://old.example.com/v/abc?end=5')
+      const fromFragment = table.getMainUrl('https://legacy.example.com/v/abc#end=5')
+
+      expect(fromQuery).toBe('https://video.example.com/v/abc?end=5')
+      expect(fromFragment).toBe('https://video.example.com/v/abc#end=5')
+    })
+
     it('should read &amp; behind a # of a fragment under the entity mark', () => {
       const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}{&end}' }], {
         lenient: { ...fragmentPairs, ampersandEntity: true },
@@ -19626,6 +19647,32 @@ describe('defineTable', () => {
         ],
         comparedCall: ['define'],
         comparedExpected: { thrown: 'Not a URL template: https://ex.com/v/{id}#t={t}{&end}' },
+      },
+      {
+        shape: 'query and fragment, two templates',
+        pass: 'define-time checks',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}',
+            aliases: ['https://a.com/v/{id}{?end}', 'https://b.com/v/{id}#{&end}'],
+          },
+        ],
+        call: ['define'],
+        expected: { defined: true },
+        comparison: 'the table without the mark',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}',
+            aliases: ['https://a.com/v/{id}{?end}', 'https://b.com/v/{id}#{&end}'],
+          },
+        ],
+        comparedCall: ['define'],
+        comparedExpected: { thrown: 'Not a URL template: https://b.com/v/{id}#{&end}' },
       },
       {
         shape: 'empty #',
