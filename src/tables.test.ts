@@ -8429,6 +8429,20 @@ describe('defineTable', () => {
         expect(fixedPlus.getMainUrl(value)).toBe(value)
       })
 
+      it('should write the main URL of a pair given twice beside the fixed +', () => {
+        const value = 'https://x.example.com/v/abc#lang=c+&t=30&t=30'
+        const expected = 'https://x.example.com/v/abc#lang=c+&t=30'
+
+        expect(fixedPlus.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the main URL of a pair given twice beside an escaped fixed +', () => {
+        const value = 'https://x.example.com/v/abc#lang=c%2B&t=30&t=30'
+        const expected = 'https://x.example.com/v/abc#lang=c+&t=30'
+
+        expect(fixedPlus.getMainUrl(value)).toBe(expected)
+      })
+
       it('should read a fixed + in a fragment pair name', () => {
         const value = 'https://y.example.com/v/abc#a+b=1&t=30'
         const expected: ClipValues = {

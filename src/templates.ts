@@ -1045,7 +1045,14 @@ export const compileTemplate = ({
   // A value of a fragment of pairs keeps a raw `+`, as a fragment value does.
   const valuePart: QueryPart = isFragmentPairs ? 'fragmentPair' : 'query'
   const capturedPart: TemplatePart = isFragmentPairs ? 'fragment' : 'query'
-  const encodeQueryText: MapText = (text) => toQueryText(escapeValue(unmarkBraces(text), 'query'))
+  // Fixed text of a fragment of pairs, as a loose read takes it, keeps a raw `+`.
+  const encodeQueryText: MapText = (text) => {
+    if (isFragmentPairs) {
+      return spellQueryText(unmarkBraces(text), valuePart)
+    }
+
+    return toQueryText(escapeValue(unmarkBraces(text), 'query'))
+  }
   const spellQueryValue = (value: string, part: QueryPart, encoding?: UrlEncoding): string => {
     return toQueryText(spellValue(value, part, encoding))
   }
