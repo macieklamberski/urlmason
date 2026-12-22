@@ -135,13 +135,13 @@ export const writeQuery = (pairs: Array<Pair>): string => {
 }
 
 // The only writer of a fragment of pairs behind its `#`. One of optional names alone, as `{&a,b}`,
-// opens on `&` as RFC 6570 expands it, and is left out for no pair, as `{?a,b}` writes no `?`.
+// is left out for no pair, as `{?a,b}` writes no `?`.
 export const writeFragmentPairs = (pairs: Array<Pair>, isOptionalOnly: boolean): string => {
-  if (!isOptionalOnly) {
-    return `#${writePairs(pairs)}`
+  if (isOptionalOnly && pairs.length === 0) {
+    return ''
   }
 
-  return pairs.length === 0 ? '' : `#&${writePairs(pairs)}`
+  return `#${writePairs(pairs)}`
 }
 
 // The names and values of the pairs, decoded. An empty pair holds neither.

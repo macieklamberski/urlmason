@@ -739,8 +739,15 @@ export const parseTemplate = (template: string, isFragmentPairs = false): Parsed
     : { query }
   const names: TemplateNameLists = { ...otherNames, pairValueNames: toCarriedNames({ pairs }) }
 
-  // A name the query takes and the fragment may carry would read one value from either part.
-  validateParamNames(template, [...query.takenNames, ...(pairs.fragment?.optionalNames ?? [])])
+  // A name the query takes and the fragment may carry would read one value from either part, and
+  // so would passed pairs of one part beside any name of the other.
+  const toPassed = (parsed?: ParsedPairs): Array<string> => {
+    return parsed?.passedName === undefined ? [] : [parsed.passedName]
+  }
+  const fragmentNames = [...(pairs.fragment?.optionalNames ?? []), ...toPassed(pairs.fragment)]
+
+  validateParamNames(template, [...query.takenNames, ...toPassed(query), ...fragmentNames])
+  validateParamNames(template, [...toPassed(query), ...(pairs.fragment?.takenNames ?? [])])
 
   validatePrototypeNames(names)
 

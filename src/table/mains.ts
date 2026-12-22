@@ -1,5 +1,5 @@
 import { isAnyOf, omit, parseUrl } from 'trousse'
-import type { PairsPart } from '../pairs.js'
+import type { CompiledPairs, PairsPart } from '../pairs.js'
 import { toCarriedNames } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
@@ -11,6 +11,7 @@ import {
   type Pair,
   parseQuery,
   writeBase,
+  writeFragmentPairs,
   writeQuery,
 } from '../utils/queries.js'
 import { readQuery, readWrittenRest, type TableUrl } from '../utils/urls.js'
@@ -84,8 +85,9 @@ export const createMains = <Row extends UrlRow>(
       const ownPairs = template.pairs[part]
       const mainPairs = main.pairs[part]
 
-      // A main URL with no fragment keeps the pairs of one as it keeps a query it writes none of.
-      if (!mainPairs && main.hasFragment) {
+      // A main URL with no fragment keeps the pairs of one as it keeps a query it writes none of,
+      // but under `isFragmentKept: false`.
+      if (!mainPairs && (main.hasFragment || context.options.isFragmentKept === false)) {
         return []
       }
 
@@ -201,7 +203,6 @@ export const createMains = <Row extends UrlRow>(
   // The pairs no row names are spelled strictly too.
   const writeStrictMainUrl = (readBack: FoundTemplate, mainUrl: string): string | undefined => {
     const [main] = context.compiledRows[readBack.template.rowIndex]
-    const mainQuery = main.pairs.query
     const values = omit(readBack.params, [openTailName])
 
     const templateUrl = main.getUrl(values, 'strict').url
@@ -221,25 +222,46 @@ export const createMains = <Row extends UrlRow>(
 
     // A fragment the main URL writes is built strictly too, and any other stays as given.
     const hashStart = main.hasFragment ? builtUrl.indexOf('#') : builtUrl.length
-    const hash = main.hasFragment ? builtUrl.slice(hashStart) : cutHref(parsedMainUrl).hash
+    const givenHash = cutHref(parsedMainUrl).hash
     const builtBody = builtUrl.slice(0, hashStart)
     const queryStart = builtBody.includes('?') ? builtBody.indexOf('?') : builtBody.length
-    // The build wrote every pair the row names, its optional ones and flags included, and a passed
-    // query took every other pair.
-    const keptPairs = parseQuery(parsedMainUrl.search)
-      .filter((pair) => {
-        return (
-          pair.text &&
-          !isNamed(pair, mainQuery.takenNames) &&
-          !mainQuery.isFlagPair(pair, values) &&
-          mainQuery.passedName === undefined
-        )
-      })
-      .map((pair) => mainQuery.spellPair(pair, 'strict'))
+    // The build wrote every pair the row names, its optional ones and flags included, and passed
+    // pairs took every other pair of their part.
+    const toKeptPairs = (pairs: CompiledPairs, text: string): Array<Pair> => {
+      return parseQuery(text)
+        .filter((pair) => {
+          return (
+            pair.text &&
+            !isNamed(pair, pairs.takenNames) &&
+            !pairs.isFlagPair(pair, values) &&
+            pairs.passedName === undefined
+          )
+        })
+        .map((pair) => pairs.spellPair(pair, 'strict'))
+    }
+    const keptPairs = toKeptPairs(main.pairs.query, parsedMainUrl.search)
     const pairs = [...parseQuery(builtBody.slice(queryStart)), ...keptPairs]
     const base = writeBase(builtBody.slice(0, queryStart), pairs)
+    const writeHash = (): string => {
+      const mainFragment = main.pairs.fragment
 
-    return `${base}${writeQuery(pairs)}${hash}`
+      if (!main.hasFragment) {
+        return givenHash
+      }
+
+      if (!mainFragment) {
+        return builtUrl.slice(hashStart)
+      }
+
+      const fragmentPairs = [
+        ...parseQuery(builtUrl.slice(hashStart + 1)),
+        ...toKeptPairs(mainFragment, givenHash.slice(1)),
+      ]
+
+      return writeFragmentPairs(fragmentPairs, mainFragment.params.length === 0)
+    }
+
+    return `${base}${writeQuery(pairs)}${writeHash()}`
   }
 
   // Whether another row of the source's key reads the main URL by its own main template, as

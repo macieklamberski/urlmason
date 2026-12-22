@@ -356,7 +356,7 @@ export const toPairFragment = (
   const isPair = (part: string): boolean => fragmentPairRegex.test(part)
   const pairCount = parts.filter(isPair).length
 
-  // Optional names alone, as `{&a,b}`, are pairs too, built as `#&a=1&b=2`.
+  // Optional names alone, as `{&a,b}`, are pairs too, built as `#a=1&b=2`.
   if (pairCount === 0) {
     if (!optional || text) {
       return
@@ -420,9 +420,8 @@ const toDecode = (settings: PairsSettings): MapText => {
 }
 
 // The rewrites split a query under the marks. A fragment is split here, only for a template that
-// reads it as pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` or `&`
-// dropped.
-// A fragment with no `=` is an anchor, as `#mode`, and holds no pairs, as a template's does not.
+// reads it as pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` dropped.
+// A lone name, as `#page`, is a pair with no value, as `?page` is.
 const readUrlPairs = (
   settings: PairsSettings,
   tableUrl: TableUrl,
@@ -440,12 +439,12 @@ const readUrlPairs = (
   const written = query.hash.slice(1)
   const entityRead = isMarkOn('ampersandEntity') ? readFragmentEntities(written) : written
   const text = isMarkOn('semicolonSeparator') ? entityRead.replaceAll(';', '&') : entityRead
-  const pairs = text.includes('=') ? parseQuery(text, toDecode(settings)) : []
+  const pairs = parseQuery(text, toDecode(settings))
 
   return {
     pairs,
     searchParams: toSearchParams(pairs, toDecode(settings)),
-    isMarked: text !== written || text.startsWith('?') || text.startsWith('&'),
+    isMarked: text !== written || text.startsWith('?'),
   }
 }
 
