@@ -234,8 +234,8 @@ export type UrlPairs = Pick<UrlQuery, 'pairs' | 'searchParams'> & { isMarked?: b
 // hyphen, as the platforms write them. The last may be passed pairs, as `{?page,rest*}`.
 export const optionalRegex = /\{(?<operator>[?&])(?<names>[\w-]+(?:,[\w-]+)*\*?)\}$/
 
-// The optional names behind the pairs of a fragment, as `{&end}`, which take no passed pairs.
-const fragmentOptionalRegex = /\{&[\w-]+(?:,[\w-]+)*\}$/
+// The optional names of a fragment, as `{&end}`, and passed pairs, as `{&rest*}`.
+const fragmentOptionalRegex = /\{&[\w-]+(?:,[\w-]+)*\*?\}$/
 // A pair of a fragment, as `t={t}` or `muted=`, and a name with no `=`, as `muted`. A name holds no
 // slash or `?`, so `/watch?v={id}` stays fixed text.
 const fragmentPairRegex = /^[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})*$/
@@ -356,8 +356,13 @@ export const toPairFragment = (
   const isPair = (part: string): boolean => fragmentPairRegex.test(part)
   const pairCount = parts.filter(isPair).length
 
+  // Optional names alone, as `{&a,b}`, are pairs too, built as `#&a=1&b=2`.
   if (pairCount === 0) {
-    return
+    if (!optional || text) {
+      return
+    }
+
+    return { text, optional }
   }
 
   if (pairCount === parts.length) {
@@ -415,7 +420,8 @@ const toDecode = (settings: PairsSettings): MapText => {
 }
 
 // The rewrites split a query under the marks. A fragment is split here, only for a template that
-// reads it as pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` dropped.
+// reads it as pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` or `&`
+// dropped.
 // A fragment with no `=` is an anchor, as `#mode`, and holds no pairs, as a template's does not.
 const readUrlPairs = (
   settings: PairsSettings,
@@ -439,7 +445,7 @@ const readUrlPairs = (
   return {
     pairs,
     searchParams: toSearchParams(pairs, toDecode(settings)),
-    isMarked: text !== written || text.startsWith('?'),
+    isMarked: text !== written || text.startsWith('?') || text.startsWith('&'),
   }
 }
 
@@ -449,7 +455,10 @@ const parsePairs = (
 ): ParsedPairs => {
   const decode = toDecode(settings)
 
-  validateOptionalPlacement(template, optional?.groups?.operator, text)
+  // A fragment has no `?` to open it, so its optional names are always `{&…}`.
+  if (settings.part === 'query') {
+    validateOptionalPlacement(template, optional?.groups?.operator, text)
+  }
 
   const optionalNames = optional?.groups?.names.split(',') ?? []
   const passedName = optionalNames.at(-1)?.endsWith('*')
@@ -1280,3 +1289,5 @@ export const fragmentPairs: Pairs = createPairs({
 })
 
 export const pairsParts: Record<PairsPart, Pairs> = { query: queryPairs, fragment: fragmentPairs }
+
+export const pairsPartNames: Array<PairsPart> = ['query', 'fragment']

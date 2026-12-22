@@ -573,18 +573,19 @@ describe('toPairFragment', () => {
     '&t={t}',
     't={t}&&end={end}',
     't={t}&{&end}',
+    '{&end}',
+    't={t}{&rest*}',
+    '{&rest*}',
   ]
   const otherFragments = [
     '!/video/{id}',
     'section',
     'muted',
     '/watch?v={id}',
-    '{&end}',
     '!/video/{id}&autoplay=1',
     '&',
     '&{&end}',
     't={t}{&end}&x=1',
-    't={t}{&rest*}',
   ]
   const bareNameFragments = ['t={t}&muted', 't={t}&&muted']
 
@@ -1352,7 +1353,7 @@ describe('validateListNames', () => {
       {
         key: 'search',
         names: [],
-        passedName: 'query',
+        passedNames: ['query'],
       },
       {
         key: 'page',

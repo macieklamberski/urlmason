@@ -1,5 +1,5 @@
 import { isAnyOf } from 'trousse'
-import { type CompiledPairs, type PairsPart, pairsParts } from '../pairs.js'
+import { type CompiledPairs, type PairsPart, pairsPartNames, pairsParts } from '../pairs.js'
 import type { ReadMatches } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { isNameOf } from '../utils/queries.js'
@@ -39,8 +39,6 @@ export type GateRead = {
   params: Record<string, UrlValue>
   lowercaseNames: Array<string>
 }
-
-const partNames: Array<PairsPart> = ['query', 'fragment']
 
 const toFixedPairs = (
   template: FixedPairsTemplate,
@@ -231,7 +229,7 @@ export const valueChecks: Gate<GateRead, GateContext> = (read) => {
 
 export const listedSelectors: Gate<GateRead, GateContext> = (read, context) => {
   const hasUnlisted = (isCaseFree: boolean): boolean => {
-    return partNames.some((part) => hasUnlistedSelector(read, context, isCaseFree, part))
+    return pairsPartNames.some((part) => hasUnlistedSelector(read, context, isCaseFree, part))
   }
 
   if (!hasUnlisted(false)) {

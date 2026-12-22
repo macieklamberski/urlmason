@@ -1,4 +1,4 @@
-import type { CompiledPairs } from '../pairs.js'
+import type { CompiledPairs, PairsPart } from '../pairs.js'
 import type { CheckNames } from '../rules.js'
 import type {
   ParsedTemplate,
@@ -124,7 +124,7 @@ export type RowTemplate = {
   // The scheme the template writes itself, which its main URL writes whatever the URL has.
   fixedScheme: string | undefined
   // The template's URL with values written as they were read, and the pairs no row names kept.
-  getRawUrl: (rawRead: RawRead, keptPairs: Array<Pair>) => RawUrl | undefined
+  getRawUrl: (rawRead: RawRead, keptPairs: Record<PairsPart, Array<Pair>>) => RawUrl | undefined
 }
 
 // A template's URL for the values, or why the values build none. A value the types or a table

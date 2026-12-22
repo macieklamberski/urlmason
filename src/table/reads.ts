@@ -257,9 +257,12 @@ export const createReads = <Row extends UrlRow>(
     isTailTaken = false,
   ): RawRead | undefined => {
     // A first pair that starts with `amp;` or `%23038;` keeps it, since no pair sits in front of
-    // it, and is written back behind `&` as `&amp;`, which the mark reads as another query.
+    // it, and is written back behind `&` as `&amp;`, which the mark reads as another pair. The
+    // same holds for the first pair of a fragment the template reads as pairs.
+    const fragmentPairs = template.pairs.fragment?.readUrl(tableUrl).pairs ?? []
     const hasEntityLeft =
-      hasAmpersandMark && readQuery(tableUrl).pairs.some((pair) => isEntityText(pair.text))
+      hasAmpersandMark &&
+      [...readQuery(tableUrl).pairs, ...fragmentPairs].some((pair) => isEntityText(pair.text))
 
     if (hasEntityLeft) {
       return

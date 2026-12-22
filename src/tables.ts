@@ -10,7 +10,13 @@ import {
   setKey,
   trimObject,
 } from 'trousse'
-import { validateEntityNames, validatePairMoves, validateSemicolons } from './pairs.js'
+import {
+  type PairsPart,
+  pairsPartNames,
+  validateEntityNames,
+  validatePairMoves,
+  validateSemicolons,
+} from './pairs.js'
 import {
   type CheckNames,
   validateCaseMark,
@@ -100,7 +106,7 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { isNamed, writeBase, writePairs } from './utils/queries.js'
+import { isNamed, type Pair, writeBase, writeFragmentPairs } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
@@ -230,6 +236,11 @@ const validateRowTemplate = ({
   validateCaseMark(key, parsed, lenient)
 }
 
+// The pairs of a part as the URL spells them.
+const toRawPairs = (rawRead: RawRead, part: PairsPart): Array<Pair> => {
+  return part === 'query' ? rawRead.pairs : (rawRead.fragmentPairs ?? [])
+}
+
 // A template as two functions: the values of a URL it takes, and its URL for a page's values.
 // Whether a value the URL spells holds an escape no UTF-8 character holds, as `caf%E9`, which
 // reads as the value of `caf%25E9` too. A reserved value keeps its escapes as written.
@@ -237,10 +248,16 @@ const hasNonUtf8Value = (template: RowTemplate, rawRead: RawRead): boolean => {
   const values = Object.entries(rawRead.params)
     .filter(([name]) => !template.reservedValueNames.includes(name))
     .map(([, param]) => param.value)
-  // A passed query takes every pair no other part of the template names.
-  const { passedName, takenNames } = template.pairs.query
-  const passedPairs =
-    passedName === undefined ? [] : rawRead.pairs.filter((pair) => !isNamed(pair, takenNames))
+  // Passed pairs take every pair of their part no other part of the template names.
+  const passedPairs = pairsPartNames.flatMap((part) => {
+    const pairs = template.pairs[part]
+
+    if (pairs?.passedName === undefined) {
+      return []
+    }
+
+    return toRawPairs(rawRead, part).filter((pair) => !isNamed(pair, pairs.takenNames))
+  })
 
   return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
 }
@@ -852,12 +869,16 @@ const compileRowTemplate = ({
       setKey(rawValues, 'base', [...origin.writtenBase])
     }
 
-    const { passedName } = query
-    const passed = passedName === undefined ? undefined : rawRead.values[passedName]
+    for (const part of pairsPartNames) {
+      const passedName = compiled.pairs[part]?.passedName
+      const passed = passedName === undefined ? undefined : rawRead.values[passedName]
 
-    if (passedName !== undefined && isPlainObject(passed)) {
+      if (passedName === undefined || !isPlainObject(passed)) {
+        continue
+      }
+
       const toRawItems = (name: string): string | Array<string> => {
-        const items = rawRead.pairs.filter((pair) => isNamed(pair, name))
+        const items = toRawPairs(rawRead, part).filter((pair) => isNamed(pair, name))
         const texts = items.map((pair) => pair.rawValue ?? '')
 
         return texts.length === 1 ? texts[0] : texts
@@ -924,12 +945,19 @@ const compileRowTemplate = ({
       if (fragment) {
         const rawPairs = rawRead.fragmentPairs ?? []
         const fragmentPairs = fragment.writeRaw({ fill, fillValue, rawParams, pairs: rawPairs })
+        const writtenPairs = [...fragmentPairs, ...keptPairs.fragment]
 
-        return `#${writePairs(fragment.orderPairs(fragmentPairs, rawRead.values))}`
+        const orderedPairs = fragment.orderPairs(writtenPairs, rawRead.values)
+
+        return writeFragmentPairs(orderedPairs, fragment.params.length === 0)
       }
 
       if (parsed.fragment !== undefined) {
         return `#${fillText(parsed.fragment, 'fragment')}`
+      }
+
+      if (keptPairs.fragment.length > 0) {
+        return writeFragmentPairs(keptPairs.fragment, false)
       }
     }
     const hash = writeHash()
@@ -939,7 +967,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const writtenPairs = query.orderPairs([...pairs, ...keptPairs], rawRead.values)
+    const writtenPairs = query.orderPairs([...pairs, ...keptPairs.query], rawRead.values)
 
     return {
       base: writeBase(`${origin}${filledPath}`, writtenPairs),
@@ -1146,6 +1174,10 @@ const toOptionalNames = (pairs: ParsedTemplate['pairs']): Array<string> => {
   return [...pairs.query.optionalNames, ...(pairs.fragment?.optionalNames ?? [])]
 }
 
+const toPassedNames = (pairs: ParsedTemplate['pairs']): Array<string> => {
+  return [pairs.query.passedName, pairs.fragment?.passedName].filter((name) => name !== undefined)
+}
+
 // Every rule the rows break under the options throws, without compiling a template, so a table
 // that defines reads and builds without throwing.
 const validateTableRows = (
@@ -1172,7 +1204,7 @@ const validateTableRows = (
       key: rows[rowIndex].key,
       names: built.names,
       optionalNames: toOptionalNames(built.pairs),
-      passedName: built.pairs.query.passedName,
+      passedNames: toPassedNames(built.pairs),
     })),
   )
   validateCheckNames(toCheckNames(rows, templates, lenient))
@@ -1232,7 +1264,7 @@ const createTable = <const Row extends UrlRow>({
       key: rows[template.rowIndex].key,
       names: template.names,
       optionalNames: toOptionalNames(template.pairs),
-      passedName: template.pairs.query.passedName,
+      passedNames: toPassedNames(template.pairs),
     }
   })
 

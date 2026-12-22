@@ -64,7 +64,7 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { writeBase, writePairs, writeQuery } from './utils/queries.js'
+import { writeBase, writeFragmentPairs, writeQuery } from './utils/queries.js'
 import {
   isCasedSource,
   slashesRegex,
@@ -687,7 +687,8 @@ export const parseTemplate = (template: string, isFragmentPairs = false): Parsed
   const [body, givenFragment] = cutFragment(template)
   const pairFragment = isFragmentPairs ? toPairFragment(template, givenFragment) : undefined
 
-  validateFragment(template, body, pairFragment?.text ?? givenFragment)
+  // Optional names alone leave no text to check, as `{&a,b}`.
+  validateFragment(template, body, pairFragment ? pairFragment.text || undefined : givenFragment)
 
   // The optional names close the template: `{?a,b}` where it has no query, `{&a,b}` behind one.
   const optional = optionalRegex.exec(body)
@@ -1221,7 +1222,9 @@ export const compileTemplate = ({
     const filledPairs = query.fill(values, encoding, rawValues)
     const fillFragment = (): string => {
       if (pairFragment) {
-        return `#${writePairs(pairFragment.fill(values, encoding, rawValues))}`
+        const filled = pairFragment.fill(values, encoding, rawValues)
+
+        return writeFragmentPairs(filled, pairFragment.params.length === 0)
       }
 
       return givenFragment === undefined ? '' : `#${fillPlaceholders(givenFragment, 'fragment')}`
