@@ -92,7 +92,8 @@ export const toQueryTwin = (value: unknown): unknown => {
       return `${base}{?${hash.slice(2)}`
     }
 
-    const isPairs = hash.includes('=') && !hashPathRegex.test(hash)
+    // A lone name is a pair, as `#page` is under the mark.
+    const isPairs = Boolean(hash) && !hashPathRegex.test(hash)
 
     return isPairs ? `${base}?${hash.replace(leadingAmpersandRegex, '')}` : value
   }

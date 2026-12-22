@@ -18,7 +18,7 @@ import type {
   UrlValues,
   UrlWriteOptions,
 } from './types.js'
-import { defineTable, itBoth } from './utils/parts.testing.js'
+import { defineTable, isFragmentPart, itBoth } from './utils/parts.testing.js'
 
 type PlayerRow = UrlRow & { ratio?: string }
 
@@ -1699,6 +1699,14 @@ describe('defineTable', () => {
       },
     )
 
+    itBoth('should read a URL with an empty first parameter as exact', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }])
+      const match = table.readUrl('https://ex.com/v/a?&t=1')
+
+      expect(match?.values).toEqual({ id: 'a', t: '1' })
+      expect(match?.isExactMatch).toBe(true)
+    })
+
     itBoth('should return undefined for two values of a name the row holds twice', () => {
       const table = defineTable([{ key: 'item', main: 'https://example.com/{id}/feed?id={id}' }])
       const value = 'https://example.com/Abc/feed?id=abc'
@@ -2393,6 +2401,13 @@ describe('defineTable', () => {
       expect(unsorted.buildUrl('search', value)).toBe(expected)
     })
 
+    itBoth('should build optional names alone without an empty first parameter', () => {
+      const table = defineTable([{ key: 'list', main: 'https://ex.com/v/{id}{?a,b}' }])
+
+      expect(table.buildUrl('list', { id: 'x', a: '1', b: '2' })).toBe('https://ex.com/v/x?a=1&b=2')
+      expect(table.buildUrl('list', { id: 'x' })).toBe('https://ex.com/v/x')
+    })
+
     itBoth('should write a value that is no text as its text', () => {
       const value = { id: true }
       const expected = 'https://example.com/items?id=true'
@@ -3038,6 +3053,44 @@ describe('defineTable', () => {
       const expected = 'https://alice.example.org/feeds/posts/default?alt=rss&max-results=5'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth('should keep a parameter the main URL does not name under strict encoding', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }])
+      const value = 'https://ex.com/v/a?t=1&x=2'
+      const expected = 'https://ex.com/v/a?t=1&x=2'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    itBoth('should drop the parameters of an alias when the table keeps none', () => {
+      const option = isFragmentPart() ? { isFragmentKept: false } : { isQueryKept: false }
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/v/{id}', aliases: ['https://ex.com/w/{id}?t={t}'] }],
+        option,
+      )
+      const value = 'https://ex.com/w/a?t=30&x=1'
+      const expected = 'https://ex.com/v/a'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth('should drop an empty first parameter from the main URL', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }])
+      const value = 'https://ex.com/v/a?&t=1'
+      const expected = 'https://ex.com/v/a?t=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth('should keep an optional name given alone from an alias without parameters', () => {
+      const table = defineTable([
+        { key: 'post', main: 'https://ex.com/p{?a,comments}', aliases: ['https://old.ex.com/p'] },
+      ])
+      const value = 'https://old.ex.com/p?comments'
+      const expected = 'https://ex.com/p?comments'
+
+      expect(table.getMainUrl(value)).toBe(expected)
     })
 
     it('should keep the encoding of a value', () => {
@@ -5524,7 +5577,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should read a flag as a name with an empty value', () => {
+    itBoth('should read a flag as a name with an empty value', () => {
       const value = 'https://example.com/search?rss'
       const expected: UrlValues = {
         query: {
@@ -8610,6 +8663,21 @@ describe('defineTable', () => {
         { ...fragmentPairs, semicolonSeparator: true },
         'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
       ],
+      [
+        'https://video.example.com/v/{id}{?rest*}#{&rest*}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}{?rest*}#{&rest*}',
+      ],
+      [
+        'https://video.example.com/v/{id}{?rest*}#rest={rest}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}{?rest*}#rest={rest}',
+      ],
+      [
+        'https://video.example.com/v/{id}?rest={rest}#{&rest*}',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}?rest={rest}#{&rest*}',
+      ],
     ]
     const moveCases: Array<[main: string, alias: string]> = [
       [
@@ -8659,7 +8727,6 @@ describe('defineTable', () => {
       ],
     ]
     const anchorCases: Array<[value: string, mark: UrlLenient, expected: FragmentMatch]> = [
-      ['https://ex.com/v/abc#mode', fragmentPairs, { key: 'page', values: { slug: 'abc' } }],
       ['https://ex.com/v/abc#mode', {}, { key: 'page', values: { slug: 'abc' } }],
       ['https://ex.com/a#mode', fragmentPairs, { key: 'rest', values: { rest: 'a#mode' } }],
       ['https://ex.com/a#mode', {}, { key: 'rest', values: { rest: 'a#mode' } }],
@@ -8808,6 +8875,16 @@ describe('defineTable', () => {
         expect(table.readUrl(value)).toMatchObject(expected)
       },
     )
+
+    itBoth('should refuse a lone name beside a row that sets it, as the query refuses it', () => {
+      const table = defineTable([
+        { key: 'cut', main: 'https://ex.com/v/{id}?t={t}&mode=clip' },
+        { key: 'page', main: 'https://ex.com/v/{slug}' },
+        { key: 'rest', main: 'https://ex.com/{+rest}' },
+      ])
+
+      expect(table.readUrl('https://ex.com/v/abc?mode')).toBeUndefined()
+    })
 
     it.each(fixedValueCases)(
       'should read %s by the alias that sets the value, as a fixed pair is text',
@@ -11360,13 +11437,7 @@ describe('defineTable', () => {
       expect(unkeptFeeds.getMainUrl(value)).toBe(expected)
     })
 
-    it.todo('should read a fragment of one name with no = as that optional name', () => {
-      // Open choice: `#{&page,sort}` reads `#page` as an anchor with no pairs, as a fragment with no
-      // `=` holds none, where `{?page,sort}` reads `?page` as page ''. Keep the anchor (a), or read
-      // a name with no `=` as an empty value where the template reads the fragment as pairs (b)?
-    })
-
-    it('should read an optional name given without a value as an empty value', () => {
+    itBoth('should read an optional name given without a value as an empty value', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
       const expected: UrlValues = {
@@ -11388,7 +11459,7 @@ describe('defineTable', () => {
       },
     )
 
-    it('should keep an optional name given without a value as written in the main URL', () => {
+    itBoth('should keep an optional name given without a value as written in the main URL', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
       const expected = 'https://example.com/posts?page'
@@ -11396,7 +11467,7 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read an empty raw value for an optional name given without a value', () => {
+    itBoth('should read an empty raw value for an optional name given without a value', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
       const expected: UrlRawValues = {
@@ -17911,6 +17982,7 @@ describe('defineTable', () => {
       call: ShapeCall
       expected: ShapeResult
       comparison: string
+      comparedOptions: UrlTableOptions
       comparedRows: Array<UrlRow>
       comparedCall: ShapeCall
       comparedExpected: ShapeResult
@@ -17963,6 +18035,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}&end={end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a#t=1#x&end=2'],
         comparedExpected: {
@@ -17988,6 +18061,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}&end={end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a#t=1#x&amp;end=2'],
         comparedExpected: undefined,
@@ -18007,6 +18081,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}&end={end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a#t=1#x%20y&end=2'],
         comparedExpected: {
@@ -18029,6 +18104,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/v/a#t=1&mode=clip#x'],
         expected: undefined,
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
           { key: 'clip', main: 'https://ex.com/v/{id}#t={t}' },
@@ -18057,6 +18133,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1#x&end=2'],
         expected: 'https://ex.com/v/a#t=1%23x&end=2',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -18082,6 +18159,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1#x%7E&end=2', { encoding: 'strict' }],
         expected: 'https://ex.com/v/a#t=1%23x~&end=2',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -18107,6 +18185,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}&end={end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a#end=2#x&t=1'],
         comparedExpected: undefined,
@@ -18120,6 +18199,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { defined: true },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}&x=a#b' }],
         comparedCall: ['define'],
         comparedExpected: { defined: true },
@@ -18133,6 +18213,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'clip', { id: 'a', t: '1#x', end: '2' }],
         expected: 'https://ex.com/v/a#t=1%23x&end=2',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}&end={end}' }],
         comparedCall: ['buildUrl', 'clip', { id: 'a', t: '1#x', end: '2' }],
         comparedExpected: 'https://ex.com/v/a#t=1%23x&end=2',
@@ -18148,27 +18229,16 @@ describe('defineTable', () => {
           { key: 'rest', main: 'https://ex.com/{+rest}' },
         ],
         call: ['readUrl', 'https://ex.com/v/abc#mode'],
-        expected: {
-          key: 'page',
-          values: { slug: 'abc' },
-          rawValues: { slug: 'abc' },
-          isExactMatch: true,
-          isLenientMatch: false,
-        },
-        comparison: 'the table without the mark',
+        expected: undefined,
+        comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
-          { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
+          { key: 'cut', main: 'https://ex.com/v/{id}?t={t}&mode=clip' },
           { key: 'page', main: 'https://ex.com/v/{slug}' },
           { key: 'rest', main: 'https://ex.com/{+rest}' },
         ],
-        comparedCall: ['readUrl', 'https://ex.com/v/abc#mode'],
-        comparedExpected: {
-          key: 'page',
-          values: { slug: 'abc' },
-          rawValues: { slug: 'abc' },
-          isExactMatch: true,
-          isLenientMatch: false,
-        },
+        comparedCall: ['readUrl', 'https://ex.com/v/abc?mode'],
+        comparedExpected: undefined,
       },
       {
         shape: 'anchor',
@@ -18189,6 +18259,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
           { key: 'page', main: 'https://ex.com/v/{slug}' },
@@ -18218,6 +18289,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'tab', main: 'https://ex.com/v/{id}#{mode}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a#clip'],
         comparedExpected: {
@@ -18238,26 +18310,15 @@ describe('defineTable', () => {
           { key: 'page', main: 'https://ex.com/v/{slug}' },
         ],
         call: ['readUrl', 'https://ex.com/v/a%20b#mode'],
-        expected: {
-          key: 'page',
-          values: { slug: 'a b' },
-          rawValues: { slug: 'a%20b' },
-          isExactMatch: true,
-          isLenientMatch: false,
-        },
-        comparison: 'the table without the mark',
+        expected: undefined,
+        comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
-          { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
+          { key: 'cut', main: 'https://ex.com/v/{id}?t={t}&mode=clip' },
           { key: 'page', main: 'https://ex.com/v/{slug}' },
         ],
-        comparedCall: ['readUrl', 'https://ex.com/v/a%20b#mode'],
-        comparedExpected: {
-          key: 'page',
-          values: { slug: 'a b' },
-          rawValues: { slug: 'a%20b' },
-          isExactMatch: true,
-          isLenientMatch: false,
-        },
+        comparedCall: ['readUrl', 'https://ex.com/v/a%20b?mode'],
+        comparedExpected: undefined,
       },
       {
         shape: 'anchor',
@@ -18268,6 +18329,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/v/a#t'],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?t'],
         comparedExpected: undefined,
@@ -18281,6 +18343,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#mode'],
         expected: 'https://ex.com/v/a#mode',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'page', main: 'https://ex.com/v/{id}', aliases: ['https://ex.com/w/{id}'] },
         ],
@@ -18302,6 +18365,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1&mode'],
         expected: 'https://ex.com/v/a#t=1&mode',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -18321,6 +18385,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { defined: true },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'doc', main: 'https://ex.com/v/{id}#mode' }],
         comparedCall: ['define'],
         comparedExpected: { defined: true },
@@ -18334,6 +18399,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'doc', { id: 'a' }],
         expected: 'https://ex.com/v/a#mode',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'doc', main: 'https://ex.com/v/{id}#mode' }],
         comparedCall: ['buildUrl', 'doc', { id: 'a' }],
         comparedExpected: 'https://ex.com/v/a#mode',
@@ -18353,6 +18419,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'watch', main: 'https://ex.com/watch?!v={id}' }],
         comparedCall: ['readUrl', 'https://ex.com/watch?!v=a&t=1'],
         comparedExpected: {
@@ -18378,6 +18445,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'watch', main: 'https://ex.com/watch?!v={id}' }],
         comparedCall: ['readUrl', 'https://ex.com/watch?!v=a%20b'],
         comparedExpected: {
@@ -18400,6 +18468,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/watch#!v=a&mode=other'],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           { key: 'watch', main: 'https://ex.com/watch?!v={id}&mode=clip' },
           { key: 'watch', main: 'https://ex.com/watch?!v={id}' },
@@ -18422,6 +18491,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w#!v=a&x=1'],
         expected: 'https://ex.com/watch#!v=a&x=1',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'watch',
@@ -18447,6 +18517,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w#!v=a&mode=other'],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'watch',
@@ -18472,6 +18543,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w#!v=a&mode=clip&mode=clip'],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'watch',
@@ -18497,6 +18569,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'watch', main: 'https://ex.com/watch?!v={id}' }],
         comparedCall: ['readUrl', 'https://ex.com/watch?x=1&!v=a'],
         comparedExpected: {
@@ -18516,6 +18589,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'watch', { id: 'a b&c' }],
         expected: 'https://ex.com/watch#!v=a%20b%26c',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'watch', main: 'https://ex.com/watch?!v={id}' }],
         comparedCall: ['buildUrl', 'watch', { id: 'a b&c' }],
         comparedExpected: 'https://ex.com/watch?!v=a%20b%26c',
@@ -18538,6 +18612,7 @@ describe('defineTable', () => {
             'The watch row reads id from the query of one template and from the fragment pairs of another',
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'watch',
@@ -18566,6 +18641,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'page', main: 'https://ex.com/p/{id}{#hash}' },
           { key: 'clip', main: 'https://ex.com/v/{id}#t={t}' },
@@ -18594,6 +18670,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'page', main: 'https://ex.com/p/{id}{#hash}' }],
         comparedCall: ['readUrl', 'https://ex.com/p/a#t=1%20x'],
         comparedExpected: {
@@ -18622,6 +18699,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
           { key: 'page', main: 'https://ex.com/v/{id}{#hash}' },
@@ -18650,6 +18728,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/q/a#t=1&x=2'],
         expected: 'https://ex.com/p/a#t=1&x=2',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'page',
@@ -18675,6 +18754,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { defined: true },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'page',
@@ -18694,6 +18774,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'page', { id: 'a', hash: 't=1&x' }],
         expected: 'https://ex.com/p/a#t=1&x',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'page', main: 'https://ex.com/p/{id}{#hash}' }],
         comparedCall: ['buildUrl', 'page', { id: 'a', hash: 't=1&x' }],
         comparedExpected: 'https://ex.com/p/a#t=1&x',
@@ -18716,6 +18797,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'clip', main: 'https://ex.com/v/{id}#t={t}' },
           { key: 'rest', main: 'https://ex.com/{+rest}' },
@@ -18747,6 +18829,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'clip', main: 'https://ex.com/v/{id}#t={t}' },
           { key: 'rest', main: 'https://ex.com/{+rest}' },
@@ -18775,6 +18858,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'rest', main: 'https://ex.com/{+rest}' }],
         comparedCall: ['readUrl', 'https://ex.com/a#t=1%20b'],
         comparedExpected: {
@@ -18797,6 +18881,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/v/a#t=1&mode=other'],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           { key: 'cut', main: 'https://ex.com/v/{id}?t={t}&mode=clip' },
           { key: 'rest', main: 'https://ex.com/{+rest}' },
@@ -18815,6 +18900,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://old.ex.com/a#t=1&x=2'],
         expected: 'https://ex.com/a#t=1&x=2',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'rest', main: 'https://ex.com/{+rest}', aliases: ['https://old.ex.com/{+rest}'] },
         ],
@@ -18830,6 +18916,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { defined: true },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'rest', main: 'https://ex.com/{+rest}#t={t}' }],
         comparedCall: ['define'],
         comparedExpected: { defined: true },
@@ -18843,6 +18930,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'rest', { rest: 'a#t=1' }],
         expected: 'https://ex.com/a#t=1',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'rest', main: 'https://ex.com/{+rest}' }],
         comparedCall: ['buildUrl', 'rest', { rest: 'a#t=1' }],
         comparedExpected: 'https://ex.com/a#t=1',
@@ -18865,6 +18953,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'doc', main: 'https://ex.com/doc#intro' },
           { key: 'video', main: 'https://ex.com/#!/video/{id}' },
@@ -18896,6 +18985,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'doc', main: 'https://ex.com/doc#intro' },
           { key: 'video', main: 'https://ex.com/#!/video/{id}' },
@@ -18924,6 +19014,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'video', main: 'https://ex.com/#!/video/{id}' }],
         comparedCall: ['readUrl', 'https://ex.com/#!/video/a%20b'],
         comparedExpected: {
@@ -18943,6 +19034,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/doc#outro'],
         expected: undefined,
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'doc', main: 'https://ex.com/doc#intro' }],
         comparedCall: ['readUrl', 'https://ex.com/doc#outro'],
         comparedExpected: undefined,
@@ -18962,6 +19054,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://old.ex.com/#!/video/a'],
         expected: 'https://ex.com/#!/video/a',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'video',
@@ -18996,6 +19089,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19024,6 +19118,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { thrown: 'Not a URL template: https://ex.com/doc#intro&t={t}' },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'doc', main: 'https://ex.com/doc#intro&t={t}' }],
         comparedCall: ['define'],
         comparedExpected: { defined: true },
@@ -19037,6 +19132,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'video', { id: 'a' }],
         expected: 'https://ex.com/#!/video/a',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'video', main: 'https://ex.com/#!/video/{id}' }],
         comparedCall: ['buildUrl', 'video', { id: 'a' }],
         comparedExpected: 'https://ex.com/#!/video/a',
@@ -19056,6 +19152,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'sheet', main: 'https://ex.com/d/{id}/edit?gid={gid}#gid={gid}' }],
         comparedCall: ['readUrl', 'https://ex.com/d/a/edit?gid=1#gid=1'],
         comparedExpected: {
@@ -19075,6 +19172,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/d/a/edit?gid=1#gid=2'],
         expected: undefined,
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'sheet', main: 'https://ex.com/d/{id}/edit?gid={gid}#gid={gid}' }],
         comparedCall: ['readUrl', 'https://ex.com/d/a/edit?gid=1#gid=2'],
         comparedExpected: undefined,
@@ -19094,6 +19192,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'sheet', main: 'https://ex.com/d/{id}/edit?gid={gid}#gid={gid}' }],
         comparedCall: ['readUrl', 'https://ex.com/d/a/edit?gid=a%20b#gid=a%20b'],
         comparedExpected: {
@@ -19113,6 +19212,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/d/a/edit?gid=1'],
         expected: undefined,
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'sheet', main: 'https://ex.com/d/{id}/edit?gid={gid}#gid={gid}' }],
         comparedCall: ['readUrl', 'https://ex.com/d/a/edit?gid=1'],
         comparedExpected: undefined,
@@ -19132,6 +19232,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/d/a/edit?gid=1#gid=1'],
         expected: 'https://ex.com/d/a/edit#gid=1',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'sheet',
@@ -19157,6 +19258,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/d/a/edit?gid=1'],
         expected: 'https://ex.com/d/a/edit?gid=1#gid=1',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'sheet',
@@ -19182,6 +19284,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'sheet', main: 'https://ex.com/d/{id}/edit?gid={gid}#gid={gid}' }],
         comparedCall: ['readUrl', 'https://ex.com/d/a/edit?x=1&gid=1#x=2&gid=1'],
         comparedExpected: undefined,
@@ -19195,6 +19298,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { thrown: 'Not a URL template: https://ex.com/v{?end}#t={t}{&end}' },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v{?end}#t={t}{&end}' }],
         comparedCall: ['define'],
         comparedExpected: { thrown: 'Not a URL template: https://ex.com/v{?end}#t={t}{&end}' },
@@ -19208,6 +19312,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'sheet', { id: 'a' }],
         expected: 'https://ex.com/d/a/edit?gid=0#gid=0',
         comparison: 'the table without the mark',
+        comparedOptions: { defaults: { gid: '0' } },
         comparedRows: [{ key: 'sheet', main: 'https://ex.com/d/{id}/edit?gid={gid}#gid={gid}' }],
         comparedCall: ['buildUrl', 'sheet', { id: 'a' }],
         comparedExpected: 'https://ex.com/d/a/edit?gid=0#gid=0',
@@ -19230,6 +19335,7 @@ describe('defineTable', () => {
             'The clip row reads t from the query of one template and from the fragment pairs of another',
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19261,6 +19367,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19292,6 +19399,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1'],
         expected: 'https://ex.com/v/a',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19317,6 +19425,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'clip', { id: 'a', t: '1' }],
         expected: 'https://ex.com/v/a',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19344,6 +19453,7 @@ describe('defineTable', () => {
           thrown: 'The clip row writes end as a list, which another template writes as one value',
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19372,6 +19482,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'clip', main: 'https://ex.com/v/{id}#t={t}' },
           { key: 'page', main: 'https://ex.com/v/{id}' },
@@ -19403,6 +19514,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'clip', main: 'https://ex.com/v/{id}#t={t}' },
           { key: 'page', main: 'https://ex.com/v/{id}' },
@@ -19425,6 +19537,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#'],
         expected: 'https://ex.com/v/a#',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'page', main: 'https://ex.com/v/{id}', aliases: ['https://ex.com/w/{id}'] },
         ],
@@ -19446,6 +19559,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1&'],
         expected: 'https://ex.com/v/a#t=1',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19465,6 +19579,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { thrown: 'Not a URL template: https://ex.com/v/{id}#' },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'page', main: 'https://ex.com/v/{id}#' }],
         comparedCall: ['define'],
         comparedExpected: { thrown: 'Not a URL template: https://ex.com/v/{id}#' },
@@ -19484,6 +19599,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?t=1&amp;end=2'],
         comparedExpected: {
@@ -19509,6 +19625,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?t=1;end=2'],
         comparedExpected: {
@@ -19534,6 +19651,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?t=1%20&amp;end=2'],
         comparedExpected: {
@@ -19556,6 +19674,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/v/a#t=1&amp;mode=other'],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           { key: 'cut', main: 'https://ex.com/v/{id}?t={t}&mode=clip' },
           { key: 'clip', main: 'https://ex.com/v/{id}?t={t}' },
@@ -19578,6 +19697,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#amp;x=2&t=1'],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19603,6 +19723,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1;x=2'],
         expected: 'https://ex.com/v/a#t=1&x=2',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19628,6 +19749,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&end}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?end=2;t=1'],
         comparedExpected: {
@@ -19650,6 +19772,7 @@ describe('defineTable', () => {
             'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t};end={end}' }],
         comparedCall: ['define'],
         comparedExpected: {
@@ -19668,6 +19791,7 @@ describe('defineTable', () => {
           thrown: 'The clip row sets amp;x, which the ampersand mark reads as another parameter',
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?amp;x={x}' }],
         comparedCall: ['define'],
         comparedExpected: {
@@ -19683,6 +19807,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'clip', { id: 'a', t: '1;2', end: '&' }],
         expected: 'https://ex.com/v/a#t=1%3B2&end=%26',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&end}' }],
         comparedCall: ['buildUrl', 'clip', { id: 'a', t: '1;2', end: '&' }],
         comparedExpected: 'https://ex.com/v/a?t=1%3B2&end=%26',
@@ -19702,6 +19827,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'search', main: 'https://ex.com/#q={q}' }],
         comparedCall: ['readUrl', 'https://ex.com/#?q=cats'],
         comparedExpected: undefined,
@@ -19721,6 +19847,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'search', main: 'https://ex.com/#q={q}' }],
         comparedCall: ['readUrl', 'https://ex.com/#?q=a%20b'],
         comparedExpected: undefined,
@@ -19737,6 +19864,7 @@ describe('defineTable', () => {
         call: ['readUrl', 'https://ex.com/v/a#?t=1&mode=other'],
         expected: undefined,
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
           { key: 'clip', main: 'https://ex.com/v/{id}#t={t}' },
@@ -19755,6 +19883,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://old.ex.com/#?q=cats&x=1'],
         expected: 'https://ex.com/#q=cats&x=1',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'search', main: 'https://ex.com/#q={q}', aliases: ['https://old.ex.com/#q={q}'] },
         ],
@@ -19776,6 +19905,7 @@ describe('defineTable', () => {
           isLenientMatch: true,
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'search', main: 'https://ex.com/#q={q}' }],
         comparedCall: ['readUrl', 'https://ex.com/#?x=1&q=cats'],
         comparedExpected: undefined,
@@ -19789,6 +19919,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { defined: true },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'app', main: 'https://ex.com/app#?id={id}' }],
         comparedCall: ['define'],
         comparedExpected: { defined: true },
@@ -19802,6 +19933,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'app', { id: '5' }],
         expected: 'https://ex.com/app#?id=5',
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [{ key: 'app', main: 'https://ex.com/app#?id={id}' }],
         comparedCall: ['buildUrl', 'app', { id: '5' }],
         comparedExpected: 'https://ex.com/app#?id=5',
@@ -19815,6 +19947,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'search', { q: 'a b' }, { rawValues: { q: 'a+b' } }],
         expected: 'https://ex.com/#q=a%20b',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'search', main: 'https://ex.com/?q={q}' }],
         comparedCall: ['buildUrl', 'search', { q: 'a b' }, { rawValues: { q: 'a+b' } }],
         comparedExpected: 'https://ex.com/?q=a%20b',
@@ -19834,6 +19967,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&rest*}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?t=1&x=2&y=3'],
         comparedExpected: {
@@ -19859,6 +19993,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&rest*}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?t=1&x=a%20b'],
         comparedExpected: {
@@ -19887,6 +20022,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           { key: 'cut', main: 'https://ex.com/v/{id}?t={t}&mode=clip' },
           { key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&rest*}' },
@@ -19915,6 +20051,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1&x=2'],
         expected: 'https://ex.com/v/a#t=1&x=2',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19940,6 +20077,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1&x=caf%E9', { encoding: 'strict' }],
         expected: undefined,
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -19965,6 +20103,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&rest*}' }],
         comparedCall: ['readUrl', 'https://ex.com/v/a?x=2&t=1'],
         comparedExpected: {
@@ -19984,6 +20123,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'clip', { id: 'a', t: '1', rest: { x: '2' } }],
         expected: 'https://ex.com/v/a#t=1&x=2',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}{&rest*}' }],
         comparedCall: ['buildUrl', 'clip', { id: 'a', t: '1', rest: { x: '2' } }],
         comparedExpected: 'https://ex.com/v/a?t=1&x=2',
@@ -20006,6 +20146,7 @@ describe('defineTable', () => {
             'The clip row reads t from the query of one template and from the fragment pairs of another',
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20031,6 +20172,7 @@ describe('defineTable', () => {
         call: ['define'],
         expected: { defined: true },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20055,6 +20197,7 @@ describe('defineTable', () => {
           thrown: 'The page row writes rest as one value, which another template writes as a map',
         },
         comparison: 'the table without the mark',
+        comparedOptions: {},
         comparedRows: [
           { key: 'clip', main: 'https://ex.com/v/{id}#{&rest*}' },
           { key: 'page', main: 'https://ex.com/p/{rest}' },
@@ -20083,6 +20226,7 @@ describe('defineTable', () => {
           isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20116,10 +20260,11 @@ describe('defineTable', () => {
           key: 'clip',
           values: { id: 'x', a: '1' },
           rawValues: { id: 'x', a: '1' },
-          isExactMatch: false,
-          isLenientMatch: true,
+          isExactMatch: true,
+          isLenientMatch: false,
         },
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20149,8 +20294,9 @@ describe('defineTable', () => {
           },
         ],
         call: ['getMainUrl', 'https://ex.com/w/x#b=2&a=1'],
-        expected: 'https://ex.com/v/x#&a=1&b=2',
+        expected: 'https://ex.com/v/x#a=1&b=2',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20176,6 +20322,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/x'],
         expected: 'https://ex.com/v/x',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20199,8 +20346,9 @@ describe('defineTable', () => {
           },
         ],
         call: ['buildUrl', 'clip', { id: 'x', a: '1', b: '2' }],
-        expected: 'https://ex.com/v/x#&a=1&b=2',
+        expected: 'https://ex.com/v/x#a=1&b=2',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20226,6 +20374,7 @@ describe('defineTable', () => {
         call: ['buildUrl', 'clip', { id: 'x' }],
         expected: 'https://ex.com/v/x',
         comparison: 'the query twin',
+        comparedOptions: {},
         comparedRows: [
           {
             key: 'clip',
@@ -20236,33 +20385,336 @@ describe('defineTable', () => {
         comparedCall: ['buildUrl', 'clip', { id: 'x' }],
         comparedExpected: 'https://ex.com/v/x',
       },
+      {
+        shape: 'strict encoding',
+        pass: 'kept pairs',
+        marks: {},
+        options: {},
+        rows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}' }],
+        call: ['getMainUrl', 'https://ex.com/v/a#t=1&x=2', { encoding: 'strict' }],
+        expected: 'https://ex.com/v/a#t=1&x=2',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }],
+        comparedCall: ['getMainUrl', 'https://ex.com/v/a?t=1&x=2', { encoding: 'strict' }],
+        comparedExpected: 'https://ex.com/v/a?t=1&x=2',
+      },
+      {
+        shape: 'strict encoding',
+        pass: 'kept pairs',
+        marks: {},
+        options: {},
+        rows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}' }],
+        call: ['getMainUrl', 'https://ex.com/v/a#t=1&x=a%7E', { encoding: 'strict' }],
+        expected: 'https://ex.com/v/a#t=1&x=a~',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }],
+        comparedCall: ['getMainUrl', 'https://ex.com/v/a?t=1&x=a%7E', { encoding: 'strict' }],
+        comparedExpected: 'https://ex.com/v/a?t=1&x=a~',
+      },
+      {
+        shape: 'strict encoding',
+        pass: 'passed pairs',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}#t={t}{&rest*}',
+            aliases: ['https://ex.com/w/{id}#t={t}{&rest*}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://ex.com/w/a#t=1&x=a%7E', { encoding: 'strict' }],
+        expected: 'https://ex.com/v/a#t=1&x=a~',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}?t={t}{&rest*}',
+            aliases: ['https://ex.com/w/{id}?t={t}{&rest*}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://ex.com/w/a?t=1&x=a%7E', { encoding: 'strict' }],
+        comparedExpected: 'https://ex.com/v/a?t=1&x=a~',
+      },
+      {
+        shape: 'strict encoding',
+        pass: 'optional names alone',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}#{&a,b}',
+            aliases: ['https://ex.com/w/{id}#{&a,b}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://ex.com/w/x#b=2&a=1&x=3', { encoding: 'strict' }],
+        expected: 'https://ex.com/v/x#a=1&b=2',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}{?a,b}',
+            aliases: ['https://ex.com/w/{id}{?a,b}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://ex.com/w/x?b=2&a=1&x=3', { encoding: 'strict' }],
+        comparedExpected: 'https://ex.com/v/x?a=1&b=2',
+      },
+      {
+        shape: 'isFragmentKept: false',
+        pass: 'kept pairs',
+        marks: {},
+        options: { isFragmentKept: false },
+        rows: [
+          { key: 'page', main: 'https://ex.com/v/{id}', aliases: ['https://ex.com/w/{id}#t={t}'] },
+        ],
+        call: ['getMainUrl', 'https://ex.com/w/a#t=30&x=1'],
+        expected: 'https://ex.com/v/a',
+        comparison: 'the query twin',
+        comparedOptions: { isQueryKept: false },
+        comparedRows: [
+          { key: 'page', main: 'https://ex.com/v/{id}', aliases: ['https://ex.com/w/{id}?t={t}'] },
+        ],
+        comparedCall: ['getMainUrl', 'https://ex.com/w/a?t=30&x=1'],
+        comparedExpected: 'https://ex.com/v/a',
+      },
+      {
+        shape: 'isFragmentKept: false',
+        pass: 'kept pairs',
+        marks: {},
+        options: { isFragmentKept: false },
+        rows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}#t={t}',
+            aliases: ['https://ex.com/w/{id}#t={t}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://ex.com/w/a#t=1&x=2'],
+        expected: 'https://ex.com/v/a#t=1&x=2',
+        comparison: 'the query twin',
+        comparedOptions: { isFragmentKept: false },
+        comparedRows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}?t={t}',
+            aliases: ['https://ex.com/w/{id}?t={t}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://ex.com/w/a?t=1&x=2'],
+        comparedExpected: 'https://ex.com/v/a?t=1&x=2',
+      },
+      {
+        shape: 'isFragmentKept: false',
+        pass: 'passed pairs',
+        marks: {},
+        options: { isFragmentKept: false },
+        rows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}#t={t}{&rest*}',
+            aliases: ['https://ex.com/w/{id}#t={t}{&rest*}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://ex.com/w/a#t=1&x=2'],
+        expected: 'https://ex.com/v/a#t=1&x=2',
+        comparison: 'the query twin',
+        comparedOptions: { isFragmentKept: false },
+        comparedRows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}?t={t}{&rest*}',
+            aliases: ['https://ex.com/w/{id}?t={t}{&rest*}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://ex.com/w/a?t=1&x=2'],
+        comparedExpected: 'https://ex.com/v/a?t=1&x=2',
+      },
+      {
+        shape: 'isFragmentKept: false',
+        pass: 'optional names alone',
+        marks: {},
+        options: { isFragmentKept: false },
+        rows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}#{&a,b}',
+            aliases: ['https://ex.com/w/{id}#{&a,b}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://ex.com/w/x#a=1&x=2'],
+        expected: 'https://ex.com/v/x#a=1',
+        comparison: 'the query twin',
+        comparedOptions: { isFragmentKept: false },
+        comparedRows: [
+          {
+            key: 'clip',
+            main: 'https://ex.com/v/{id}{?a,b}',
+            aliases: ['https://ex.com/w/{id}{?a,b}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://ex.com/w/x?a=1&x=2'],
+        comparedExpected: 'https://ex.com/v/x?a=1',
+      },
+      {
+        shape: 'passed pairs',
+        pass: 'define-time checks',
+        marks: {},
+        options: {},
+        rows: [{ key: 'clip', main: 'https://ex.com/v/{id}{?rest*}#{&rest*}' }],
+        call: ['define'],
+        expected: { thrown: 'Not a URL template: https://ex.com/v/{id}{?rest*}#{&rest*}' },
+        comparison: 'the table without the mark',
+        comparedOptions: {},
+        comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}{?rest*}#{&rest*}' }],
+        comparedCall: ['define'],
+        comparedExpected: { thrown: 'Not a URL template: https://ex.com/v/{id}{?rest*}#{&rest*}' },
+      },
+      {
+        shape: 'passed pairs',
+        pass: 'define-time checks',
+        marks: {},
+        options: {},
+        rows: [{ key: 'clip', main: 'https://ex.com/v/{id}{?rest*}#rest=1' }],
+        call: ['define'],
+        expected: { thrown: 'Not a URL template: https://ex.com/v/{id}{?rest*}#rest=1' },
+        comparison: 'the table without the mark',
+        comparedOptions: {},
+        comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}{?rest*}#rest=1' }],
+        comparedCall: ['define'],
+        comparedExpected: { defined: true },
+      },
+      {
+        shape: 'optional names alone',
+        pass: 'template read',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'post',
+            main: 'https://ex.com/p#{&a,comments}',
+            aliases: ['https://old.ex.com/p'],
+          },
+        ],
+        call: ['readUrl', 'https://ex.com/p#comments'],
+        expected: {
+          key: 'post',
+          values: { comments: '' },
+          rawValues: { comments: '' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          { key: 'post', main: 'https://ex.com/p{?a,comments}', aliases: ['https://old.ex.com/p'] },
+        ],
+        comparedCall: ['readUrl', 'https://ex.com/p?comments'],
+        comparedExpected: {
+          key: 'post',
+          values: { comments: '' },
+          rawValues: { comments: '' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+      },
+      {
+        shape: 'optional names alone',
+        pass: 'main URL',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'post',
+            main: 'https://ex.com/p#{&a,comments}',
+            aliases: ['https://old.ex.com/p'],
+          },
+        ],
+        call: ['getMainUrl', 'https://old.ex.com/p#comments'],
+        expected: 'https://ex.com/p#comments',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          { key: 'post', main: 'https://ex.com/p{?a,comments}', aliases: ['https://old.ex.com/p'] },
+        ],
+        comparedCall: ['getMainUrl', 'https://old.ex.com/p?comments'],
+        comparedExpected: 'https://ex.com/p?comments',
+      },
+      {
+        shape: 'leading &',
+        pass: 'template read',
+        marks: {},
+        options: {},
+        rows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}' }],
+        call: ['readUrl', 'https://ex.com/v/x#&t=1'],
+        expected: {
+          key: 'clip',
+          values: { id: 'x', t: '1' },
+          rawValues: { id: 'x', t: '1' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }],
+        comparedCall: ['readUrl', 'https://ex.com/v/x?&t=1'],
+        comparedExpected: {
+          key: 'clip',
+          values: { id: 'x', t: '1' },
+          rawValues: { id: 'x', t: '1' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+      },
+      {
+        shape: 'leading &',
+        pass: 'main URL',
+        marks: {},
+        options: {},
+        rows: [{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}' }],
+        call: ['getMainUrl', 'https://ex.com/v/x#&t=1'],
+        expected: 'https://ex.com/v/x#t=1',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }],
+        comparedCall: ['getMainUrl', 'https://ex.com/v/x?&t=1'],
+        comparedExpected: 'https://ex.com/v/x?t=1',
+      },
     ]
 
     it.each(shapeCases)(
       'should give $shape its $pass result under the mark, beside $comparison',
-      ({ marks, options, rows, call, expected, comparedRows, comparedCall, comparedExpected }) => {
+      ({
+        marks,
+        options,
+        rows,
+        call,
+        expected,
+        comparedOptions,
+        comparedRows,
+        comparedCall,
+        comparedExpected,
+      }) => {
         const marked = readShape(
           rows,
           { ...options, lenient: { ...marks, fragmentPairs: true } },
           call,
         )
-        const compared = readShape(comparedRows, { ...options, lenient: marks }, comparedCall)
+        const compared = readShape(
+          comparedRows,
+          { ...comparedOptions, lenient: marks },
+          comparedCall,
+        )
 
         expect(marked).toEqual(expected)
         expect(compared).toEqual(comparedExpected)
       },
     )
-
-    it.todo('should read a fragment built from optional names alone back as exact', () => {
-      // Open choice: `#{&a,b}` builds `#&a=1&b=2` and writes it as its main URL (843a), but a
-      // leading `&` reads as a lenient match, as the leading `?` does, so a URL in the form the
-      // template writes is not exact. Read the built form as exact (a), or keep it lenient (b)?
-    })
-
-    it.todo('should build a fragment of optional names alone given no value', () => {
-      // Open choice: `#{&a,b}` given no value builds `https://ex.com/v/x`, as `{?a,b}` writes no
-      // `?`. Write no `#` (a), or a bare `#` as RFC 6570 expands the literal `#` (b)?
-    })
   })
 })
 
