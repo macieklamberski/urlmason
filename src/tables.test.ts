@@ -8234,6 +8234,10 @@ describe('defineTable', () => {
         { key: 'plus', main: 'https://plus.example.com/v/{id}#lang=c+&t={t}' },
         { key: 'plusName', main: 'https://plus.example.com/n/{id}#a+b=1&t={t}' },
         { key: 'muted', main: 'https://muted.example.com/v/{id}#t={t}&muted=' },
+        { key: 'passed', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}' },
+        { key: 'passedCut', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}&mode=clip' },
+        { key: 'plain', main: 'https://plain.example.com/v/{id}' },
+        { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
         {
           key: 'moved',
           main: 'https://moved.example.com/v/{id}{?end}#t={t}',
@@ -8253,6 +8257,16 @@ describe('defineTable', () => {
     ])
 
     const readCases: Array<FragmentReadCase> = [
+      [
+        'https://passed.example.com/v/abc#t=30&mode=clip',
+        { key: 'passedCut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://passed.example.com/v/abc#t=30', { key: 'passed', values: { id: 'abc', t: '30' } }],
+      [
+        'https://plain.example.com/v/abc#t=30&mode=clip',
+        { key: 'plainCut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://plain.example.com/v/abc#t=30', { key: 'plain', values: { id: 'abc' } }],
       [
         'https://muted.example.com/v/abc#muted&t=30',
         { key: 'muted', values: { id: 'abc', t: '30' }, ...exact },
@@ -8320,6 +8334,8 @@ describe('defineTable', () => {
       ],
     ]
     const refusedReads = [
+      'https://passed.example.com/v/abc#t=30&mode=other',
+      'https://plain.example.com/v/abc#t=30&mode=other',
       'https://video.example.com/v/abc#end=60',
       'https://video.example.com/v/abc#t=30&t=31',
       'https://modes.example.com/v/abc#t=30&mode=other',

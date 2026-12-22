@@ -1136,11 +1136,8 @@ const compileRowTemplate = ({
     fragmentValueNames: fragmentParams
       .filter((param) => param.value.includes('{'))
       .map((param) => param.name),
+    // The table's marks split a fragment for the selectors whatever the template's fragment.
     readFragmentParams: (tableUrl) => {
-      if (!parsed.fragmentPairs) {
-        return []
-      }
-
       return [...compiled.readFragmentParams(readQuery(tableUrl).hash.slice(1))]
     },
     readOwnPair,

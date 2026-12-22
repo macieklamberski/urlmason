@@ -129,11 +129,12 @@ const getPathSelectorNames = (
 }
 
 // One part of a URL the selectors read: its fixed pairs, the names the template reads a value
-// under there, and the pairs the URL gives there.
+// under there, whether a passed map takes every pair there, and the pairs the URL gives there.
 type SelectorRead = {
   part: SelectorPart
   openNames: Array<string>
-  givenParams: Array<[name: string, value: string]>
+  isPassed: boolean
+  readParams: () => Array<[name: string, value: string]>
 }
 
 const toSelectorReads = ({ template, tableUrl }: GateRead): Array<SelectorRead> => {
@@ -141,13 +142,14 @@ const toSelectorReads = ({ template, tableUrl }: GateRead): Array<SelectorRead> 
     {
       part: 'fixedQuery',
       openNames: [...template.valueNames, ...template.optionalNames],
-      // A URL with no query has no parameter to refuse.
-      givenParams: tableUrl.url.search ? [...readQuery(tableUrl).searchParams] : [],
+      isPassed: template.passedName !== undefined,
+      readParams: () => [...readQuery(tableUrl).searchParams],
     },
     {
       part: 'fixedFragment',
       openNames: [...template.fragmentValueNames, ...template.fragmentOptionalNames],
-      givenParams: template.readFragmentParams(tableUrl),
+      isPassed: false,
+      readParams: () => template.readFragmentParams(tableUrl),
     },
   ]
 }
@@ -156,14 +158,9 @@ const hasUnlistedSelector = (
   read: GateRead,
   context: GateContext,
   isCaseFree: boolean,
-  { part, openNames, givenParams }: SelectorRead,
+  { part, openNames, isPassed, readParams }: SelectorRead,
 ): boolean => {
   const { template } = read
-
-  if (givenParams.length === 0) {
-    return false
-  }
-
   const row = context.rows[template.rowIndex]
   const names = [
     ...context.keySelectorNames[part][row.key],
@@ -171,7 +168,7 @@ const hasUnlistedSelector = (
   ]
 
   // A passed query takes every parameter, so none names a feed the row doesn't know.
-  if (names.length === 0 || template.passedName !== undefined) {
+  if (names.length === 0 || isPassed) {
     return false
   }
 
@@ -179,7 +176,7 @@ const hasUnlistedSelector = (
     (candidate) => candidate[part],
   )
 
-  return givenParams.some(([name, value]) => {
+  return readParams().some(([name, value]) => {
     const isSelectorName = isNameOf(name, names)
     const isOpenName = isNameOf(name, openNames)
 
