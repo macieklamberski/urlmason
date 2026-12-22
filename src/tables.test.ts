@@ -8204,7 +8204,7 @@ describe('defineTable', () => {
       Partial<Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'>>
     type FragmentReadCase = [value: string, expected: FragmentMatch]
     type FragmentBuildCase = [
-      key: 'clip' | 'search' | 'plus',
+      key: 'clip' | 'search' | 'plus' | 'quote',
       values: UrlValues,
       rawValues: UrlRawValues,
       expected: string | undefined,
@@ -8237,6 +8237,7 @@ describe('defineTable', () => {
         { key: 'passed', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}' },
         { key: 'passedCut', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}&mode=clip' },
         { key: 'plain', main: 'https://plain.example.com/v/{id}' },
+        { key: 'quote', main: "https://quote.example.com/v/{id}#name=o'neil&t={t}" },
         { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
         {
           key: 'moved',
@@ -8257,6 +8258,10 @@ describe('defineTable', () => {
     ])
 
     const readCases: Array<FragmentReadCase> = [
+      [
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+        { key: 'quote', values: { id: 'abc', t: '1' }, ...exact },
+      ],
       [
         'https://passed.example.com/v/abc#t=30&mode=clip',
         { key: 'passedCut', values: { id: 'abc', t: '30' } },
@@ -8346,6 +8351,10 @@ describe('defineTable', () => {
       'https://video.example.com/r/abc#?t=30&end=60',
     ]
     const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      [
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+      ],
       ['https://video.example.com/v/abc#t=a%26b', 'https://video.example.com/v/abc#t=a%26b'],
       [
         'https://video.example.com/v/abc#t=a%26b&end=a%3Bb',
@@ -8401,6 +8410,7 @@ describe('defineTable', () => {
       ],
     ]
     const buildCases: Array<FragmentBuildCase> = [
+      ['quote', { id: 'abc', t: '1' }, {}, "https://quote.example.com/v/abc#name=o'neil&t=1"],
       [
         'clip',
         { id: 'abc', end: '60', t: '30' },

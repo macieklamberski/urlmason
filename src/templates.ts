@@ -1054,6 +1054,8 @@ export const compileTemplate = ({
   // Decoded query text as a pattern's literal, and a value and fixed text as a build writes them.
   // A value of a fragment of pairs keeps a raw `+`, as a fragment value does.
   const valuePart: QueryPart = isFragmentPairs ? 'fragmentPair' : 'query'
+  // Fixed text of a pair's name, spelled for the part the pairs sit in.
+  const namePart: QueryPart = isFragmentPairs ? 'fragmentPair' : 'queryName'
   const capturedPart: TemplatePart = isFragmentPairs ? 'fragment' : 'query'
   // Fixed text of a fragment of pairs, as a loose read takes it, keeps a raw `+`.
   const encodeQueryText: MapText = (text) => {
@@ -1093,8 +1095,8 @@ export const compileTemplate = ({
 
     return spelled
   }
-  const encodeFixedQueryText: MapText = (text) => spellQueryText(text, 'query')
-  const encodeFixedQueryName: MapText = (text) => spellQueryText(text, 'queryName')
+  const encodeFixedQueryText: MapText = (text) => spellQueryText(text, valuePart)
+  const encodeFixedQueryName: MapText = (text) => spellQueryText(text, namePart)
   // A pair that opens with `amp;` or `%23038;` reads as one behind `&amp;` under the entity mark.
   const toWrittenPair = (text: string): QueryPair => {
     if (lenient.ampersandEntity === true && isEntityText(text)) {
@@ -1146,8 +1148,8 @@ export const compileTemplate = ({
       writtenName,
       pair: toOwnPair(writtenName, encodeFixedQueryText(param.rawValue)),
       strictPair: toOwnPair(
-        spellQueryText(param.rawName, 'queryName', 'strict'),
-        spellQueryText(param.rawValue, 'query', 'strict'),
+        spellQueryText(param.rawName, namePart, 'strict'),
+        spellQueryText(param.rawValue, valuePart, 'strict'),
       ),
       ...toQueryRegexes({ text: param.value, capture: queryCapture }),
     }
@@ -1787,14 +1789,14 @@ export const compileTemplate = ({
         continue
       }
 
-      const encodeFixedText: MapText = (fixed) => spellFixedQueryText(fixed, 'query', encoding)
+      const encodeFixedText: MapText = (fixed) => spellFixedQueryText(fixed, valuePart, encoding)
       const text = fillQueryValue(own.rawValue, encodeQueryItemOf, encodeFixedText)
 
       pairs.push(appendValue(ownPair, text))
     }
 
     for (const flag of nameFlags) {
-      const encodeFixedText: MapText = (fixed) => spellFixedQueryText(fixed, 'queryName', encoding)
+      const encodeFixedText: MapText = (fixed) => spellFixedQueryText(fixed, namePart, encoding)
 
       pairs.push(toWrittenPair(fillQueryValue(flag.rawText, () => encodeName, encodeFixedText)))
     }
