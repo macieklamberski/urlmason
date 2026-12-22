@@ -299,6 +299,65 @@ describe('parseTemplate', () => {
     expect(throwing).toThrow(expected)
   })
 
+  it('should read the fragment pairs the template sets under the mark', () => {
+    const value = 'https://example.com/feed#alt=rss&id={id}'
+    const expected: ParsedPairs['params'] = [
+      {
+        name: 'alt',
+        value: 'rss',
+        rawName: 'alt',
+        rawValue: 'rss',
+        isFlag: false,
+        isFilled: false,
+      },
+      {
+        name: 'id',
+        value: '{id}',
+        rawName: 'id',
+        rawValue: '{id}',
+        isFlag: false,
+        isFilled: true,
+      },
+    ]
+    const params = parseTemplate(value, true).pairs.fragment?.params
+
+    expect(params).toMatchObject(expected)
+  })
+
+  it('should read no parameter from an empty pair of the fragment pairs', () => {
+    const value = 'https://example.com/feed#alt=rss&&page=1'
+    const expected = ['alt', 'page']
+    const names = parseTemplate(value, true).pairs.fragment?.params.map((param) => param.name)
+
+    expect(names).toEqual(expected)
+  })
+
+  it('should read an escaped brace pair in a fixed fragment pair value as fixed text', () => {
+    const value = 'https://example.com/search.pl#format=rss&q=su%3A%7BClero%7D'
+    const expected: Partial<ParsedTemplate> = {
+      names: [],
+    }
+
+    expect(parseTemplate(value, true)).toMatchObject(expected)
+  })
+
+  it('should read only the literal braces in a fragment pair value as a placeholder', () => {
+    const value = 'https://example.com/graphql#query=%7Buser(name:%22{name}%22)%7Bavatar%7D%7D'
+    const expected: Partial<ParsedTemplate> = {
+      names: ['name'],
+    }
+
+    expect(parseTemplate(value, true)).toMatchObject(expected)
+  })
+
+  it('should throw for a fragment pair the template names twice', () => {
+    const value = 'https://example.com/search#types=page&types=post'
+    const expected = 'Not a URL template: https://example.com/search#types=page&types=post'
+    const throwing = () => parseTemplate(value, true)
+
+    expect(throwing).toThrow(expected)
+  })
+
   it.each(misplacedReservedTemplates)(
     'should throw for the misplaced reserved value of $value',
     ({ value, expected }) => {
@@ -378,6 +437,12 @@ describe('parseTemplate', () => {
     const value = 'https://example.com/{+path}{?page}'
 
     expect(parseTemplate(value).restName).toBeUndefined()
+  })
+
+  it('should read a reserved value in front of fragment pairs as no rest', () => {
+    const value = 'https://example.com/{+path}#t={t}{&end}'
+
+    expect(parseTemplate(value, true).restName).toBeUndefined()
   })
 
   it('should throw for the old spelling of a passed query, naming the new one', () => {

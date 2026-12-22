@@ -115,6 +115,8 @@ const lineChecks = defineTable([{ key: 'item', main: 'https://example.com/item?i
 const sourceRegex = /^https?:\/\/\S+$/
 const versionRegex = /^[\d.]+$/
 const unspacedRegex = /^\S+$/
+const mirrorHostRegex = /(?<mirror>www2\.)?example\.com/
+const multilineDigitsRegex = /^\d+$/m
 const optionsRegex = /^[a-z]+=\w+(?:\/[a-z]+=\w+)*$/
 const pathPairRegex = /^[\w-]+\/[\w-]+$/
 
@@ -160,6 +162,159 @@ type KeyedTable = {
 
 type ReadValues<Table extends { readUrl: (url: string) => { values: unknown } | undefined }> =
   NonNullable<ReturnType<Table['readUrl']>>['values']
+
+const queryStartRegex = /\{\?|\?/
+const trailingOptionalRegex = /\{&[^}]*\}$/
+const fixedPairRegex = /^[^={]+=/
+const queryMarkRegex = /\?|\{&/
+const hashSplitRegex = /#(.*)/s
+const hashPathRegex = /^[!/]/
+
+type TwinMethod = 'readUrl' | 'getMainUrl' | 'buildUrl' | 'buildUrls' | 'forSite'
+type TwinCall = [method: TwinMethod, args: Array<unknown>]
+type TwinCase = [rows: Array<UrlRow>, options: UrlTableOptions, calls: Array<TwinCall>]
+
+const twinUrlMethods: Array<TwinMethod> = ['readUrl', 'getMainUrl']
+
+// The fragment twin of a template's query, as `#a={a}{&b}` for `?a={a}{&b}`, or undefined where the
+// query has none: a template that writes no query, a fragment of its own, only optional names, a
+// passed query or a bare name.
+const toFragmentTwin = (template: string): string | undefined => {
+  if (template.includes('#')) {
+    return
+  }
+
+  const start = template.search(queryStartRegex)
+  const query = start === -1 ? '' : template.slice(start)
+
+  if (!query.startsWith('?') || query.includes('*')) {
+    return
+  }
+
+  const body = query.slice(1)
+  const fixed = body.replace(trailingOptionalRegex, '')
+  const pieces = fixed.split('&')
+
+  if (!fixed || pieces.some((piece) => piece && !fixedPairRegex.test(piece))) {
+    return
+  }
+
+  return `${template.slice(0, start)}#${body}`
+}
+
+const toTemplates = (row: UrlRow): Array<string> => [row.main, ...(row.aliases ?? [])]
+
+// A row whose every template with a query has a twin, with each template written as its twin. A
+// key with a row that has none keeps every row as it is, so no value moves between the parts.
+const toFragmentRows = (rows: Array<UrlRow>): Array<UrlRow> => {
+  const isTwinRow = (row: UrlRow): boolean => {
+    return toTemplates(row).every((template) => {
+      return !queryMarkRegex.test(template) || toFragmentTwin(template) !== undefined
+    })
+  }
+  const keptKeys = new Set(rows.filter((row) => !isTwinRow(row)).map((row) => row.key))
+
+  return rows.map((row) => {
+    if (keptKeys.has(row.key)) {
+      return row
+    }
+
+    const toTwin = (template: string) => toFragmentTwin(template) ?? template
+
+    return row.aliases
+      ? { ...row, main: toTwin(row.main), aliases: row.aliases.map(toTwin) }
+      : { ...row, main: toTwin(row.main) }
+  })
+}
+
+const toFragmentUrl = (url: string): string | undefined => {
+  return url.includes('#') ? undefined : url.replace('?', '#')
+}
+
+// A URL, template or row of the twin written back with its fragment pairs as the query.
+const toQueryTwin = (value: unknown): unknown => {
+  if (typeof value === 'string') {
+    const [base, hash] = value.split(hashSplitRegex)
+    const isPairs = hash?.includes('=') && !hashPathRegex.test(hash)
+
+    return value.includes('://') && !value.includes('?') && isPairs ? `${base}?${hash}` : value
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(toQueryTwin)
+  }
+
+  if (value && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toQueryTwin(item)]))
+  }
+
+  return value
+}
+
+const callTwin = (table: object, method: TwinMethod, args: Array<unknown>): unknown => {
+  return Reflect.apply(Reflect.get(table, method), table, args)
+}
+
+const readTwinKey = (table: object, url: string): string | undefined => {
+  return (callTwin(table, 'readUrl', [url]) as UrlMatch<string, UrlRow> | undefined)?.key
+}
+
+const readThrown = (define: () => unknown): string | undefined => {
+  try {
+    define()
+  } catch (error) {
+    return String(toQueryTwin((error as Error).message))
+  }
+}
+
+// The result of each call on the twin of a table, written back as the query, beside the result on
+// the table itself. A URL a row without a twin reads stays as given.
+const readTwinCalls = (rows: Array<UrlRow>, options: UrlTableOptions, calls: Array<TwinCall>) => {
+  const fragmentRows = toFragmentRows(rows)
+  const queryKeys = new Set(
+    rows
+      .filter((row, index) => fragmentRows[index] === row)
+      .filter((row) => toTemplates(row).some((template) => queryMarkRegex.test(template)))
+      .map((row) => row.key),
+  )
+  const fragmentOptions: UrlTableOptions = {
+    ...options,
+    lenient: {
+      ...options.lenient,
+      fragmentPairs: true,
+    },
+  }
+  const queryThrown = readThrown(() => defineTable(rows, options))
+  const twinThrown = readThrown(() => defineTable(fragmentRows, fragmentOptions))
+
+  if (queryThrown !== undefined || twinThrown !== undefined) {
+    return [[twinThrown, queryThrown]]
+  }
+
+  let query: object = defineTable(rows, options)
+  let fragment: object = defineTable(fragmentRows, fragmentOptions)
+
+  return calls.map(([method, args]) => {
+    const [first, ...rest] = args
+    const url = twinUrlMethods.includes(method) && typeof first === 'string' ? first : undefined
+    const twinUrl = url === undefined ? undefined : toFragmentUrl(url)
+    const queryKey = url === undefined ? undefined : readTwinKey(query, url)
+    const readKey = queryKey ?? (twinUrl === undefined ? undefined : readTwinKey(fragment, twinUrl))
+    const isQueryUrl = twinUrl === undefined || (readKey !== undefined && queryKeys.has(readKey))
+    const twinArgs = url === undefined || isQueryUrl ? args : [twinUrl, ...rest]
+    const queryResult = callTwin(query, method, args)
+    const twinResult = callTwin(fragment, method, twinArgs)
+
+    if (method === 'forSite') {
+      query = queryResult as object
+      fragment = twinResult as object
+
+      return [true, true]
+    }
+
+    return [toQueryTwin(twinResult), queryResult]
+  })
+}
 
 describe('defineTable', () => {
   describe('with a reserved value a URL writes escaped', () => {
@@ -17614,6 +17769,2600 @@ describe('defineTable', () => {
       }
 
       expect(throwing).not.toThrow()
+    })
+  })
+
+  describe('with fragment pairs as the twin of the query', () => {
+    // Each case runs the calls of the query test its comment names on its table and on the table's
+    // twin, whose templates write the query as fragment pairs under the fragmentPairs mark, with
+    // each URL's query moved behind `#`. The twin gives what the query gives, written back as the
+    // query.
+    const twinCases: Array<TwinCase> = [
+      // tables.test.ts:407
+      [
+        [{ key: 'query', main: 'https://example.com/v/?id={value}{&page}' }],
+        {},
+        [['buildUrl', ['query', { value: '58/07%95' }, { rawValues: { value: '58%2F07%2595' } }]]],
+      ],
+      // tables.test.ts:415
+      [
+        [{ key: 'query', main: 'https://example.com/v/?id={value}{&page}' }],
+        {},
+        [
+          [
+            'buildUrl',
+            ['query', { value: 'a', page: 'b%95' }, { rawValues: { value: 'a', page: 'b%2595' } }],
+          ],
+        ],
+      ],
+      // tables.test.ts:429
+      [
+        [{ key: 'query', main: 'https://example.com/v/?id={value}{&page}' }],
+        {},
+        [
+          ['readUrl', ['https://example.com/v/?id=58%2F07%2595&page=b%2595']],
+          [
+            'buildUrl',
+            [
+              'query',
+              { value: '58/07%95', page: 'b%95' },
+              { rawValues: { page: 'b%2595', value: '58%2F07%2595' } },
+            ],
+          ],
+          ['getMainUrl', ['https://example.com/v/?id=58%2F07%2595&page=b%2595']],
+        ],
+      ],
+      // tables.test.ts:439
+      [
+        [{ key: 'query', main: 'https://example.com/v/?id={value}{&page}' }],
+        {},
+        [['buildUrl', ['query', { value: 'a%95' }, { rawValues: { value: 'b%2595' } }]]],
+      ],
+      // tables.test.ts:1787
+      [
+        [{ key: 'team', main: 'https://example.com/team?id={id}' }],
+        {},
+        [['readUrl', ['https://www.example.org/team?id=1']]],
+      ],
+      // tables.test.ts:1793
+      [spellings.rows, {}, [['readUrl', ['https://feeds.example.com/tags.rss?tag=%20news%20']]]],
+      // tables.test.ts:1803
+      [spellings.rows, {}, [['readUrl', ['https://feeds.example.com/tags.rss?tag=%20']]]],
+      // tables.test.ts:1841
+      [
+        [{ key: 'item', main: 'https://example.com/{id}/feed?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/a%62c/feed?id=abc']]],
+      ],
+      // tables.test.ts:1849
+      [
+        [{ key: 'item', main: 'https://example.com/{id}/feed?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/Abc/feed?id=abc']]],
+      ],
+      // tables.test.ts:1881
+      [
+        [{ key: 'team', main: 'https://example.com/team?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/team?id=51333&id=51333']]],
+      ],
+      // tables.test.ts:1891
+      [
+        [{ key: 'team', main: 'https://example.com/team?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/team?id=51333&id=51333']]],
+      ],
+      // tables.test.ts:1898
+      [
+        [{ key: 'team', main: 'https://example.com/team?id={id}' }],
+        {},
+        [['getMainUrl', ['https://example.com/team?id=51333&id=51333']]],
+      ],
+      // tables.test.ts:1905
+      [
+        [{ key: 'team', main: 'https://example.com/team?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/team?id=51333&id=51334']]],
+      ],
+      // tables.test.ts:1911
+      [
+        [{ key: 'team', main: 'https://example.com/team?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/team?id=51333&id=51333%20']]],
+      ],
+      // tables.test.ts:1917
+      [
+        [{ key: 'team', main: 'https://example.com/team?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/team?id=&id=51333']]],
+      ],
+      // tables.test.ts:1945
+      [
+        mirroredQuery.rows,
+        { hosts: { exact: [mirrorHostRegex] } },
+        [['readUrl', ['https://www2.example.com/feed?id=5']]],
+      ],
+      // tables.test.ts:2027
+      [
+        players.rows,
+        {
+          hosts: { tenant: ['example.org'] },
+          checks: { locale: isLocale },
+        },
+        [['readUrl', ['https://www.example.com/player?video=x8abc&autoplay=1']]],
+      ],
+      // tables.test.ts:2100
+      [moved.rows, {}, [['readUrl', ['https://example.com/items?id=7&id+=8']]]],
+      // tables.test.ts:2109
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://{blog}.example.com/feed',
+            aliases: ['https://{blog}.example.com/feed?alt=atom'],
+          },
+          { key: 'rss', main: 'https://{blog}.example.com/feed?alt=rss' },
+        ],
+        {},
+        [['readUrl', ['https://a.example.com/feed?alt+=rss']]],
+      ],
+      // tables.test.ts:2125
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://{blog}.example.com/feed',
+            aliases: ['https://{blog}.example.com/feed?alt=atom'],
+          },
+          { key: 'rss', main: 'https://{blog}.example.com/feed?alt=rss' },
+        ],
+        {},
+        [['readUrl', ['https://a.example.com/feed?alt=atom+']]],
+      ],
+      // tables.test.ts:2162
+      [
+        [
+          { key: 'feed', main: 'https://example.com/feed?format={format}' },
+          { key: 'rss', main: 'https://example.com/feed?format=rss' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/feed?format=rss']]],
+      ],
+      // tables.test.ts:2203
+      [
+        [
+          {
+            key: 'post',
+            main: 'https://example.com/feed?feedid={id}&type={type}',
+            checks: { id: digitsRegex },
+          },
+          { key: 'topic', main: 'https://example.com/feed?feed={name}&idtype={kind}' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/feed?feedid=news&type=rss&feed=news&idtype=rss']]],
+      ],
+      // tables.test.ts:2257
+      [
+        [
+          { key: 'channel', main: 'https://example.com/feed?id=UC{channel}' },
+          { key: 'channel', main: 'https://example.com/feed?id={channelId}' },
+        ],
+        {},
+        [['buildUrl', ['channel', { channelId: 'UCabc' }]]],
+      ],
+      // tables.test.ts:2328
+      [
+        [
+          { key: 'playlist', main: 'https://example.com/feed?list={listId}' },
+          { key: 'videos', main: 'https://example.com/feed?list=UULF{channel}', isBuildOnly: true },
+        ],
+        {},
+        [['buildUrl', ['videos', { channel: 'abc' }]]],
+      ],
+      // tables.test.ts:2339
+      [
+        [
+          { key: 'library', main: 'https://example.com/rss?c={id}' },
+          { key: 'posts', main: 'https://example.com/rss?c={id}' },
+        ],
+        {},
+        [['buildUrl', ['posts', { id: '5' }]]],
+      ],
+      // tables.test.ts:2361
+      [
+        [
+          { key: 'a', main: 'https://example.com/s?a={a}&b={b}' },
+          { key: 'b', main: 'https://example.com/s?b={b}&a={a}' },
+        ],
+        {},
+        [['buildUrl', ['b', { a: '1', b: '2' }]]],
+      ],
+      // tables.test.ts:2524
+      [unsorted.rows, {}, [['buildUrl', ['search', { query: 'feeds' }]]]],
+      // tables.test.ts:2531
+      [moved.rows, {}, [['buildUrl', ['item', { id: true }]]]],
+      // tables.test.ts:2570
+      [
+        players.rows,
+        {
+          hosts: { tenant: ['example.org'] },
+          checks: { locale: isLocale },
+        },
+        [['buildUrl', ['search', { query: 'news\ud83d' }, { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:2586
+      [
+        players.rows,
+        {
+          hosts: { tenant: ['example.org'] },
+          checks: { locale: isLocale },
+        },
+        [['buildUrls', ['video', { videoId: 'x8abc' }]]],
+      ],
+      // tables.test.ts:2597
+      [unsorted.rows, {}, [['buildUrls', ['search', { query: 'feeds' }]]]],
+      // tables.test.ts:2631
+      [
+        [
+          { key: 'post', main: 'https://example.com/posts/{id}' },
+          { key: 'post', main: 'https://example.com/post?id={id}' },
+        ],
+        {},
+        [['buildUrls', ['post', { id: '..' }]]],
+      ],
+      // tables.test.ts:2642
+      [
+        [
+          { key: 'go', main: 'https://example.com/go/{+target}' },
+          { key: 'go', main: 'https://example.com/out?target={target}' },
+        ],
+        {},
+        [['buildUrls', ['go', { target: 'a b' }]]],
+      ],
+      // tables.test.ts:2730
+      [
+        unsorted.rows,
+        {},
+        [
+          ['forSite', ['https://example.com/about']],
+          ['buildUrl', ['site']],
+        ],
+      ],
+      // tables.test.ts:2738
+      [
+        unsorted.rows,
+        {},
+        [
+          ['forSite', ['https://example.com/about']],
+          ['buildUrls', ['site']],
+        ],
+      ],
+      // tables.test.ts:3157
+      [spellings.rows, {}, [['getMainUrl', ['https://alice.example.org/rss.xml']]]],
+      // tables.test.ts:3211
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/tags.rss?tag=%EA%EE%F2']]]],
+      // tables.test.ts:3218
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/tags.rss?tag=%5Bnews%5D']]]],
+      // tables.test.ts:3225
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/tags.rss?tag=%20news%20']]]],
+      // tables.test.ts:3232
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/tag/news/rss.xml']]]],
+      // tables.test.ts:3239
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/tag/a%2Fb/rss.xml']]]],
+      // tables.test.ts:3246
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/tag/c++/rss.xml']]]],
+      // tables.test.ts:3337
+      [
+        unsorted.rows,
+        {},
+        [
+          ['getMainUrl', ['https://old.example.com/feed?q=feeds&type=RSS']],
+          ['buildUrl', ['search', { query: 'feeds' }]],
+        ],
+      ],
+      // tables.test.ts:3398
+      [spellings.rows, {}, [['getMainUrl', ['https://alice.example.org/rss.xml?%61lt=rss']]]],
+      // tables.test.ts:3404
+      [spellings.rows, {}, [['getMainUrl', ['https://alice.example.org/rss.xml?ALT=rss']]]],
+      // tables.test.ts:3410
+      [spellings.rows, {}, [['getMainUrl', ['https://alice.example.org/rss.xml?alt=rss&alt=rss']]]],
+      // tables.test.ts:3416
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/topics.rss?topic=..']]]],
+      // tables.test.ts:3422
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/topics.rss?topic=a.b']]]],
+      // tables.test.ts:3429
+      [spellings.rows, {}, [['getMainUrl', ['https://example.com/user.xml?q=by:alice']]]],
+      // tables.test.ts:3436
+      [
+        spellings.rows,
+        {},
+        [['getMainUrl', ['http://feeds.example.com/user.xml?q=by:alice%20sort:time']]],
+      ],
+      // tables.test.ts:3543
+      [spellings.rows, {}, [['getMainUrl', ['https://alice.example.org/rss.xml?alt=rss']]]],
+      // tables.test.ts:3583
+      [
+        [
+          {
+            key: 'site',
+            main: '{scheme}://{host}{/base*}?format=feed',
+            aliases: ['{scheme}://{host}{/base*}/index.php?format=feed'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] } },
+        [['getMainUrl', ['https://example.com/index.php?format=feed']]],
+      ],
+      // tables.test.ts:3681
+      [unsorted.rows, {}, [['getMainUrl', ['https://example.com/feed?type=RSS&q=feeds']]]],
+      // tables.test.ts:3687
+      [
+        [{ key: 'post', main: 'https://example.com/post?id={id}' }],
+        {},
+        [['getMainUrl', ['https://example.com:8080/post?id=1']]],
+      ],
+      // tables.test.ts:3799
+      [tailFeeds.rows, {}, [['readUrl', ['https://example.com/ann/hello?alt=rss']]]],
+      // tables.test.ts:3807
+      [tailFeeds.rows, {}, [['readUrl', ['https://example.com/ann/hello?alt=json']]]],
+      // tables.test.ts:3852
+      [routes.rows, {}, [['readUrl', ['https://example.com/feed?type=other']]]],
+      // tables.test.ts:3858
+      [routes.rows, {}, [['getMainUrl', ['http://example.com/feed?type=other']]]],
+      // tables.test.ts:3864
+      [routes.rows, {}, [['readUrl', ['https://example.com/list?sort=old']]]],
+      // tables.test.ts:3880
+      [routes.rows, {}, [['getMainUrl', ['https://example.com/rss?type=comments']]]],
+      // tables.test.ts:3886
+      [routes.rows, {}, [['readUrl', ['https://example.com/list?sort=new&type=other']]]],
+      // tables.test.ts:3894
+      [sections.rows, {}, [['readUrl', ['https://example.com/news/feed?type=other']]]],
+      // tables.test.ts:3900
+      [
+        [
+          { key: 'posts', main: 'https://www.example.com/feed' },
+          { key: 'comments', main: 'https://example.com/feed?type=comments' },
+        ],
+        { lenient: { hostWww: true } },
+        [['readUrl', ['https://www.example.com/feed?type=other']]],
+      ],
+      // tables.test.ts:3907
+      [wwwRoutes.rows, {}, [['readUrl', ['https://example.com/feed?type=other']]]],
+      // tables.test.ts:3926
+      [
+        [
+          { key: 'rss', main: 'https://example.com/feed?format=rss' },
+          { key: 'comments', main: 'https://example.com/feed?format=rss&type=comments' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/feed?format=rss&type=posts']]],
+      ],
+      // tables.test.ts:3936
+      [
+        [
+          { key: 'typed', main: 'https://example.com/feed?type=rss' },
+          { key: 'formatted', main: 'https://example.com/feed?format=rss' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/feed?type=rss&format=atom']]],
+      ],
+      // tables.test.ts:3993
+      [moved.rows, {}, [['getMainUrl', ['https://example.com/item/5?id=5=']]]],
+      // tables.test.ts:3999
+      [moved.rows, {}, [['getMainUrl', ['https://example.com/item/5?id=']]]],
+      // tables.test.ts:4040
+      [
+        [{ key: 'thread', main: 'https://example.com/threads/{thread}.atom?thread_id={thread}' }],
+        {},
+        [['buildUrl', ['thread', { thread: '12-a+b' }]]],
+      ],
+      // tables.test.ts:4050
+      [
+        [{ key: 'view', main: 'https://example.com/?format=feed{&id}' }],
+        {},
+        [['buildUrl', ['view', { id: '5:\u043d\u043e\u0432\u043e\u0441\u0442\u0438' }]]],
+      ],
+      // tables.test.ts:4066
+      [
+        [
+          { key: 'note', main: 'https://example.com/notes/{title}' },
+          { key: 'search', main: 'https://example.com/search?q={query}' },
+        ],
+        {},
+        [['buildUrl', ['search', { query: 'a%2Cb' }]]],
+      ],
+      // tables.test.ts:4073
+      [
+        [
+          { key: 'note', main: 'https://example.com/notes/{title}' },
+          { key: 'search', main: 'https://example.com/search?q={query}' },
+        ],
+        {},
+        [['buildUrl', ['search', { query: 'a%26b' }]]],
+      ],
+      // tables.test.ts:4156
+      [
+        [{ key: 'menu', main: 'https://example.com/{id}?f=caf\u00e9' }],
+        {},
+        [['readUrl', ['https://example.com/lunch?f=caf%C3%89']]],
+      ],
+      // tables.test.ts:4163
+      [
+        [{ key: 'menu', main: 'https://example.com/{id}?caf\u00e9=1' }],
+        {},
+        [['readUrl', ['https://example.com/lunch?caf%C3%89=1']]],
+      ],
+      // tables.test.ts:4205
+      [
+        [
+          { key: 'item', main: 'https://example.com/items/{ids}' },
+          { key: 'search', main: 'https://example.com/search?ids={ids}' },
+        ],
+        {},
+        [['buildUrl', ['search', { ids: ['a,b', 'c'] }]]],
+      ],
+      // tables.test.ts:4212
+      [
+        [
+          { key: 'item', main: 'https://example.com/items/{ids}' },
+          { key: 'search', main: 'https://example.com/search?ids={ids}' },
+        ],
+        {},
+        [['buildUrl', ['search', { ids: ['a%2Cb', 'c'] }]]],
+      ],
+      // tables.test.ts:4248
+      [
+        [
+          { key: 'slot', main: 'https://example.com/filter/{facets}' },
+          { key: 'query', main: 'https://example.com/filter?f={facets}' },
+        ],
+        {},
+        [['buildUrl', ['query', { facets: { lang: 'en', tag: 'news' } }]]],
+      ],
+      // tables.test.ts:4311
+      [
+        [
+          { key: 'note', main: 'https://example.com/notes/{title}' },
+          { key: 'search', main: 'https://example.com/search?q=tag-{query}' },
+          { key: 'docs', main: 'https://example.com/docs{/path*}' },
+          { key: 'site', main: '{scheme}://{host}/notes/{title}' },
+          { key: 'list', main: 'https://example.com/lists/{name}{?page,limit}' },
+          { key: 'events', main: 'https://example.com/events?type=rss{&page}' },
+        ],
+        {},
+        [['buildUrl', ['search', { query: 'a,b!' }, { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:4373
+      [
+        [
+          { key: 'note', main: 'https://example.com/notes/{title}' },
+          { key: 'search', main: 'https://example.com/search?q=tag-{query}' },
+          { key: 'docs', main: 'https://example.com/docs{/path*}' },
+          { key: 'site', main: '{scheme}://{host}/notes/{title}' },
+          { key: 'list', main: 'https://example.com/lists/{name}{?page,limit}' },
+          { key: 'events', main: 'https://example.com/events?type=rss{&page}' },
+        ],
+        {},
+        [['getMainUrl', ['http://example.com/events?page=2&type=rss', { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:5032
+      [
+        marked.rows,
+        { lenient: { valueCase: ['name', 'query'] } },
+        [['getMainUrl', ['https://feeds.example.com/search.rss?q=News']]],
+      ],
+      // tables.test.ts:5066
+      [
+        marked.rows,
+        { lenient: { valueCase: ['name', 'query'] } },
+        [['getMainUrl', ['https://example.com/feed.php?name=Alice']]],
+      ],
+      // tables.test.ts:5080
+      [
+        localized.rows,
+        {
+          lenient: { valueCase: ['locale', 'tag'] },
+          checks: {
+            locale: (value) => regionLocaleRegex.test(value),
+            tag: (value) => !value.includes('%'),
+          },
+        },
+        [['getMainUrl', ['https://example.com/feed.php?l=en-US']]],
+      ],
+      // tables.test.ts:5116
+      [
+        checkedFormats.rows,
+        { checks: { format: formatRegex }, lenient: { valueCase: ['format'] } },
+        [['readUrl', ['https://example.com/feed?format=RSS']]],
+      ],
+      // tables.test.ts:5124
+      [
+        [
+          {
+            key: 'feed',
+            main: 'https://example.com/feed?format={format}',
+            checks: { format: (format) => format === 'rss' },
+          },
+        ],
+        { lenient: { valueCase: ['format'] } },
+        [['readUrl', ['https://example.com/feed?format=RSS']]],
+      ],
+      // tables.test.ts:5132
+      [
+        checkedFormats.rows,
+        { checks: { format: formatRegex }, lenient: { valueCase: ['format'] } },
+        [['readUrl', ['https://example.com/feed?format=RSS']]],
+      ],
+      // tables.test.ts:5154
+      [
+        checkedFormats.rows,
+        { checks: { format: formatRegex }, lenient: { valueCase: ['format'] } },
+        [['buildUrl', ['feed', { format: 'RSS' }]]],
+      ],
+      // tables.test.ts:5516
+      [
+        [
+          {
+            key: 'user',
+            main: 'https://example.com/feed?user={user}',
+            aliases: ['https://example.com/u/{user}'],
+          },
+        ],
+        { lenient: { valueCase: ['user'] } },
+        [['getMainUrl', ['https://example.com/u/alice?user=bob']]],
+      ],
+      // tables.test.ts:5532
+      [
+        [
+          {
+            key: 'user',
+            main: 'https://example.com/feed?user={user}',
+            aliases: ['https://example.com/u/{user}'],
+          },
+        ],
+        { lenient: { valueCase: ['user'] } },
+        [['getMainUrl', ['https://example.com/u/stra%C3%9Fe?user=STRASSE']]],
+      ],
+      // tables.test.ts:5685
+      [passedQueries.rows, {}, [['readUrl', ['https://example.com/feed?type=comments']]]],
+      // tables.test.ts:6716
+      [
+        [{ key: 'raw', main: 'https://example.com/{+raw}?p={page}' }],
+        { lenient: { trailingSlash: true } },
+        [['readUrl', ['https://example.com/a/?p=1']]],
+      ],
+      // tables.test.ts:6730
+      [
+        [{ key: 'raw', main: 'https://example.com/{+raw}?p={page}' }],
+        { lenient: { trailingSlash: true } },
+        [['getMainUrl', ['https://example.com/a/?p=1']]],
+      ],
+      // tables.test.ts:6801
+      [
+        [
+          { key: 'path', main: 'https://example.com/caf\u00e9/{id}' },
+          { key: 'query', main: 'https://example.com/menu/{id}?f=caf\u00e9' },
+          { key: 'fragment', main: 'https://example.com/app#!/caf\u00e9/{id}' },
+        ],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/menu/lunch?f=CAF%C3%89']]],
+      ],
+      // tables.test.ts:6827
+      [
+        [
+          { key: 'path', main: 'https://example.com/caf\u00e9/{id}' },
+          { key: 'query', main: 'https://example.com/menu/{id}?f=caf\u00e9' },
+          { key: 'fragment', main: 'https://example.com/app#!/caf\u00e9/{id}' },
+        ],
+        { lenient: { textCase: true } },
+        [['getMainUrl', ['https://example.com/menu/lunch?f=CAF%C3%A9']]],
+      ],
+      // tables.test.ts:6855
+      [
+        textCased.rows,
+        { lenient: { textCase: true } },
+        [['getMainUrl', ['https://example.com/search?q=Hello%21&format=%52SS']]],
+      ],
+      // tables.test.ts:6876
+      [
+        textCased.rows,
+        { lenient: { textCase: true } },
+        [['getMainUrl', ['https://example.com/search?q=cats&format=RSS']]],
+      ],
+      // tables.test.ts:6883
+      [
+        textCased.rows,
+        { lenient: { textCase: true } },
+        [['getMainUrl', ['https://example.com/search?Q=cats&format=rss']]],
+      ],
+      // tables.test.ts:6921
+      [
+        [
+          {
+            key: 'post',
+            main: 'https://example.com/posts/{id}?type=rss',
+            aliases: ['https://example.com/p/{id}'],
+          },
+        ],
+        { lenient: { textCase: true } },
+        [['getMainUrl', ['https://example.com/p/1?TYPE=rss']]],
+      ],
+      // tables.test.ts:6938
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/feed?type=post',
+            aliases: ['https://example.com/feed?format=rss'],
+          },
+        ],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/feed?format=rss&type=Comments']]],
+      ],
+      // tables.test.ts:6954
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/feed?size=gro\u00df',
+            aliases: ['https://example.com/feed?format=rss'],
+          },
+        ],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/feed?format=rss&size=GROSS']]],
+      ],
+      // tables.test.ts:6970
+      [
+        [{ key: 'issue', main: 'https://example.com/issues/{id}{/tail*}?view={view}' }],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/issues/5/comments?VIEW=full']]],
+      ],
+      // tables.test.ts:6981
+      [
+        [{ key: 'tag', main: '{scheme}://{host}{/base*}/tag/{id}{/tail*}?view={view}' }],
+        { hosts: { exact: ['example.com'] }, lenient: { textCase: true } },
+        [['readUrl', ['https://example.org/forum/tag/5/comments?VIEW=full', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:6994
+      [
+        semicolons.rows,
+        { lenient: { semicolonSeparator: true } },
+        [['readUrl', ['https://example.com/story.php?storyId=5;ft=nprml']]],
+      ],
+      // tables.test.ts:7005
+      [
+        semicolons.rows,
+        { lenient: { semicolonSeparator: true } },
+        [['readUrl', ['https://example.com/story.php?storyId=5;ft=nprml']]],
+      ],
+      // tables.test.ts:7033
+      [
+        semicolons.rows,
+        { lenient: { semicolonSeparator: true } },
+        [['getMainUrl', ['https://example.com/story.php?storyId=5;ft=nprml']]],
+      ],
+      // tables.test.ts:7040
+      [
+        semicolons.rows,
+        { lenient: { semicolonSeparator: true } },
+        [['getMainUrl', ['https://old.example.com/story?id=5;ft=nprml']]],
+      ],
+      // tables.test.ts:7056
+      [
+        escapedSemicolons.rows,
+        { lenient: { semicolonSeparator: true } },
+        [['buildUrl', ['board', { board: '1' }]]],
+      ],
+      // tables.test.ts:7063
+      [
+        unmarkedSemicolons.rows,
+        {},
+        [['readUrl', ['https://example.com/story.php?storyId=5;ft=nprml']]],
+      ],
+      // tables.test.ts:7078
+      [
+        [
+          {
+            key: 'search',
+            main: 'https://example.com/search?q={query}',
+            aliases: ['https://example.com/search/{query}'],
+          },
+        ],
+        { lenient: { semicolonSeparator: true } },
+        [['getMainUrl', ['https://example.com/search/a;b']]],
+      ],
+      // tables.test.ts:7107
+      [
+        ampersands.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2']]],
+      ],
+      // tables.test.ts:7118
+      [
+        ampersands.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2']]],
+      ],
+      // tables.test.ts:7125
+      [
+        ampersands.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', [`https://other.example.org/Feed.ashx?${'ID=7&'.repeat(1600000)}`]]],
+      ],
+      // tables.test.ts:7131
+      [
+        ampersands.rows,
+        { lenient: { ampersandEntity: true } },
+        [['getMainUrl', ['https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2']]],
+      ],
+      // tables.test.ts:7138
+      [
+        unmarkedAmpersands.rows,
+        {},
+        [['readUrl', ['https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2']]],
+      ],
+      // tables.test.ts:7144
+      [
+        [{ key: 'list', main: 'https://example.com/list.rss?a=1&amp;x=1' }],
+        { lenient: { ampersandEntity: true } },
+        [],
+      ],
+      // tables.test.ts:7156
+      [
+        [{ key: 'list', main: 'https://example.com/list.rss?stamp;x=1&a=1' }],
+        { lenient: { ampersandEntity: true } },
+        [['buildUrl', ['list']]],
+      ],
+      // tables.test.ts:7168
+      [
+        [{ key: 'list', main: 'https://example.com/list.rss?a=1&amp;x=1' }],
+        {},
+        [['buildUrl', ['list']]],
+      ],
+      // tables.test.ts:7181
+      [
+        ampersands.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/Feed.ashx?page=2&amp;M=CL&M=LD&ID=7&GUID=a1b2']]],
+      ],
+      // tables.test.ts:7187
+      [
+        ampersandItems.rows,
+        {
+          checks: { id: (value) => digitsRegex.test(value) },
+          lenient: { ampersandEntity: true },
+        },
+        [['readUrl', ['https://example.com/list?page=2&amp;id=news']]],
+      ],
+      // tables.test.ts:7193
+      [
+        ampersandPairs.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/feed?a=1&amp;amp;b=2']]],
+      ],
+      // tables.test.ts:7204
+      [
+        ampersandPairs.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/feed?a=1&amp;amp;amp;b=2']]],
+      ],
+      // tables.test.ts:7215
+      [
+        ampersandPairs.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/feed?a=1&amp;amp;b=2']]],
+      ],
+      // tables.test.ts:7222
+      [
+        ampersandPairs.rows,
+        { lenient: { ampersandEntity: true } },
+        [['getMainUrl', ['https://example.com/feed?a=1&amp;amp;b=2']]],
+      ],
+      // tables.test.ts:7229
+      [
+        ampersandPairs.rows,
+        { lenient: { ampersandEntity: true } },
+        [['getMainUrl', ['https://example.com/feed?a=1&amp;amp;amp;b=2']]],
+      ],
+      // tables.test.ts:7243
+      [
+        unmarkedAmpersands.rows,
+        {},
+        [['readUrl', ['https://example.com/Feed.ashx?M=LD&amp;amp;ID=7&amp;amp;GUID=a1b2']]],
+      ],
+      // tables.test.ts:7300 row 1
+      [
+        ampersandPairs.rows,
+        { lenient: { ampersandEntity: true } },
+        [['getMainUrl', ['https://example.com/feed?a=1&%23038;b=2']]],
+      ],
+      // tables.test.ts:7360
+      [
+        ampersandPairs.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/feed?a=1&amp;amp;b=2']]],
+      ],
+      // tables.test.ts:7367
+      [
+        unmarkedAmpersands.rows,
+        {},
+        [['readUrl', ['https://example.com/Feed.ashx?M=LD&ID=7&GUID=a1b2&amp;x=3']]],
+      ],
+      // tables.test.ts:7397
+      [
+        ampersandTags.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', ['https://example.com/feed?tag=A%26amp;B&amp;type=posts']]],
+      ],
+      // tables.test.ts:7405
+      [
+        ampersandTags.rows,
+        { lenient: { ampersandEntity: true } },
+        [['getMainUrl', ['https://example.com/feed?tag=A%26amp;B&amp;type=posts']]],
+      ],
+      // tables.test.ts:7420
+      [
+        [{ key: 'feed', main: 'https://example.com/feed?a={a}&b={b}' }],
+        {
+          // @ts-expect-error: The ampersand entity mark is a boolean.
+          lenient: { ampersandEntity: 'yes' },
+        },
+        [['readUrl', ['https://example.com/feed?a=1&amp;b=2']]],
+      ],
+      // tables.test.ts:7430
+      [
+        ampersands.rows,
+        { lenient: { ampersandEntity: true } },
+        [['readUrl', [`https://example.com/Feed.ashx?M=LD${'&amp;ID=7'.repeat(22000)}`]]],
+      ],
+      // tables.test.ts:7629
+      [
+        [{ key: 'blog', main: 'https://example.com/blog?id={id}' }],
+        { lenient: { slashRun: true, trailingSlash: true } },
+        [['readUrl', ['https://example.com/blog//?%69d=12']]],
+      ],
+      // tables.test.ts:7656
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [['readUrl', ['https://example.com//release-news?format=feed&type=rss']]],
+      ],
+      // tables.test.ts:7690
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/announcements//release-news?format=feed&type=rss',
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:7703
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            ['https://example.com//release-news?format=feed&type=rss', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:7715
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/en//announcements/release-news?format=feed&type=rss',
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:7728
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/en//announcements/release-news?format=feed&type=rss',
+              { base: 'en/announcements' },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:7741
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/a/b/c/d//e/f/g/h/i/release-news?format=feed&type=rss',
+              { base: 'a/b/c/d/e/f/g/h/i' },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:7754
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/a/b/c/d//e/f/g/h/i/release-news?format=feed&type=rss',
+              { base: 'a/b/c/d/e/f/g/h/i' },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:7782
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/en//announcements/release-news?format=feed&type=rss',
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:7810
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [['getMainUrl', ['https://example.com//release-news?format=feed&type=rss']]],
+      ],
+      // tables.test.ts:7841
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              `https://example.com/a${'/'.repeat(200000)}b?format=feed&type=rss`,
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:8109
+      [
+        [
+          {
+            key: 'page',
+            main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss',
+            lenient: { slashRun: false },
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [['readUrl', ['https://example.com//release-news?format=feed&type=rss']]],
+      ],
+      // tables.test.ts:8115
+      [
+        [
+          {
+            key: 'page',
+            main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss',
+            lenient: { slashRun: false },
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/en//announcements/release-news?format=feed&type=rss',
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:8128
+      [
+        [
+          {
+            key: 'page',
+            main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss',
+            lenient: { slashRun: false },
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/en//announcements/release-news?format=feed&type=rss',
+              { base: 'en/announcements' },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:8141
+      [
+        [
+          {
+            key: 'page',
+            main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss',
+            lenient: { slashRun: false },
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/en//announcements/release-news?format=feed&type=rss',
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:8148
+      [
+        [
+          {
+            key: 'page',
+            main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss',
+            lenient: { slashRun: false },
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
+        [
+          [
+            'readUrl',
+            ['https://example.com/en//release-news?format=feed&type=rss', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:8245
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] } },
+        [['readUrl', ['https://example.com//release-news?format=feed&type=rss']]],
+      ],
+      // tables.test.ts:8251
+      [
+        [{ key: 'page', main: '{scheme}://{host}{/base*}/{page}?format=feed&type=rss' }],
+        { hosts: { exact: ['example.com'] } },
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/announcements//release-news?format=feed&type=rss',
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:9000
+      [
+        [{ key: 'posts', main: 'https://example.com/posts.xml?id={id}{&page}' }],
+        {},
+        [['getMainUrl', ['https://example.com/posts.xml?id=7&id+=8&ref=home']]],
+      ],
+      // tables.test.ts:9122
+      [
+        [{ key: 'menu', main: 'https://example.com/menu?caf\u00e9={id}' }],
+        {},
+        [['readUrl', ['https://example.com/menu?caf%c3%a9=lunch']]],
+      ],
+      // tables.test.ts:9129
+      [equalsName.rows, {}, [['buildUrl', ['board', { board: '1' }]]]],
+      // tables.test.ts:9136
+      [escapedName.rows, {}, [['readUrl', ['https://example.com/items?item%20id=5']]]],
+      // tables.test.ts:9143
+      [escapedName.rows, {}, [['getMainUrl', ['http://example.com/items?item%20id=5']]]],
+      // tables.test.ts:9150
+      [escapedName.rows, {}, [['getMainUrl', ['https://old.example.com/item/5']]]],
+      // tables.test.ts:9171
+      [brokenName.rows, {}, [['readUrl', ['https://example.com/items?id%FF=5']]]],
+      // tables.test.ts:9178
+      [brokenName.rows, {}, [['buildUrl', ['item', { id: '5' }]]]],
+      // tables.test.ts:9185
+      [brokenName.rows, {}, [['readUrl', ['https://example.com/items?id%FF=5&id%EF%BF%BD=5']]]],
+      // tables.test.ts:9192
+      [brokenName.rows, {}, [['getMainUrl', ['http://example.com/items?id%FF=6&id%EF%BF%BD=5']]]],
+      // tables.test.ts:9198
+      [brokenSecondName.rows, {}, [['getMainUrl', ['https://old.example.com/item/5?id%FF=rss']]]],
+      // tables.test.ts:9204
+      [escapedPercentName.rows, {}, [['getMainUrl', ['https://old.example.com/item/5?%FF=9']]]],
+      // tables.test.ts:9210
+      [percentName.rows, {}, [['getMainUrl', ['https://old.example.com/entry/5?rate%=5']]]],
+      // tables.test.ts:9230
+      [letterAndEscapeNames.rows, {}, [['getMainUrl', ['https://old.example.com/item/7/5?%41=5']]]],
+      // tables.test.ts:9236
+      [
+        [{ key: 'post', main: 'https://example.com/post?item%5Fid={id}' }],
+        {},
+        [['getMainUrl', ['https://example.com/post?item%5Fid=1']]],
+      ],
+      // tables.test.ts:9282
+      [
+        [{ key: 'item', main: 'https://example.com/?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/?%69d=12']]],
+      ],
+      // tables.test.ts:9291
+      [
+        [{ key: 'search', main: 'https://example.com/search?q=a%7Cb&page={page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }]]],
+      ],
+      // tables.test.ts:9298
+      [
+        [{ key: 'search', main: 'https://example.com/search?q=a%26b&page={page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }]]],
+      ],
+      // tables.test.ts:9305
+      [
+        [{ key: 'search', main: 'https://example.com/search?q=a%72b&page={page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }]]],
+      ],
+      // tables.test.ts:9312
+      [
+        [{ key: 'search', main: 'https://example.com/search?a%7Cb={page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }]]],
+      ],
+      // tables.test.ts:9319
+      [
+        [{ key: 'search', main: 'https://example.com/search?a%3Db={page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }]]],
+      ],
+      // tables.test.ts:9368
+      [
+        [{ key: 'search', main: 'https://example.com/search?q=a%7Cb&page={page}' }],
+        {},
+        [['getMainUrl', ['https://example.com/search?q=a%7Cb&page=2']]],
+      ],
+      // tables.test.ts:9375
+      [
+        [{ key: 'search', main: 'https://example.com/search?q=[x]{page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }]]],
+      ],
+      // tables.test.ts:9382
+      [
+        [{ key: 'search', main: 'https://example.com/search?q=[x]{page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }, { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:9389
+      [
+        [{ key: 'search', main: 'https://example.com/search?q=a%7Cb&page={page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }, { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:9396
+      [
+        [{ key: 'search', main: 'https://example.com/search?a[b]={page}' }],
+        {},
+        [['buildUrl', ['search', { page: '2' }, { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:9815
+      [
+        [
+          { key: 'note', main: 'https://example.com/notes/{title}' },
+          { key: 'search', main: 'https://example.com/search?q={query}' },
+          { key: 'link', main: 'https://example.com/link/{+target}' },
+          { key: 'label', main: 'https://example.com/labels{/labels*}' },
+          { key: 'find', main: 'https://example.com/find{?params*}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/search?q=a%7Cb']]],
+      ],
+      // tables.test.ts:9863
+      [
+        [
+          { key: 'note', main: 'https://example.com/notes/{title}' },
+          { key: 'search', main: 'https://example.com/search?q={query}' },
+          { key: 'link', main: 'https://example.com/link/{+target}' },
+          { key: 'label', main: 'https://example.com/labels{/labels*}' },
+          { key: 'find', main: 'https://example.com/find{?params*}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/search?q=a%26b']]],
+      ],
+      // tables.test.ts:9923
+      [
+        [{ key: 'item', main: 'https://example.com/n?a%7Bb=1&id={id}' }],
+        {},
+        [['buildUrl', ['item', { id: '5' }]]],
+      ],
+      // tables.test.ts:9930
+      [
+        [{ key: 'item', main: 'https://example.com/n?a%7Bb=1&id={id}' }],
+        {},
+        [['buildUrl', ['item', { id: '5' }, { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:9937
+      [
+        [{ key: 'item', main: 'https://example.com/n?a%7Bb=1&id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/n?a{b=1&id=5']]],
+      ],
+      // tables.test.ts:9947
+      [
+        [{ key: 'item', main: 'https://example.com/n?a%7Bb=1&id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/n?a%7Bb=1&id=5']]],
+      ],
+      // tables.test.ts:9964
+      [
+        [
+          {
+            key: 'profile',
+            main: 'https://example.com/graphql?query=%7Buser(username:%22{username}%22)%7Bprofile%7Bthumbnail%7D%7D%7D',
+          },
+        ],
+        {},
+        [['buildUrl', ['profile', { username: 'alice' }]]],
+      ],
+      // tables.test.ts:9972
+      [
+        [
+          {
+            key: 'profile',
+            main: 'https://example.com/graphql?query=%7Buser(username:%22{username}%22)%7Bprofile%7Bthumbnail%7D%7D%7D',
+          },
+        ],
+        {},
+        [['buildUrl', ['profile', { username: 'alice' }, { encoding: 'strict' }]]],
+      ],
+      // tables.test.ts:9980
+      [
+        [
+          {
+            key: 'profile',
+            main: 'https://example.com/graphql?query=%7Buser(username:%22{username}%22)%7Bprofile%7Bthumbnail%7D%7D%7D',
+          },
+        ],
+        {},
+        [
+          [
+            'readUrl',
+            ['https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'],
+          ],
+        ],
+      ],
+      // tables.test.ts:9991
+      [
+        [
+          {
+            key: 'profile',
+            main: 'https://example.com/graphql?query=%7Buser(username:%22{username}%22)%7Bprofile%7Bthumbnail%7D%7D%7D',
+          },
+        ],
+        {},
+        [
+          [
+            'readUrl',
+            [
+              'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D',
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:10001
+      [
+        [
+          {
+            key: 'profile',
+            main: 'https://example.com/graphql?query=%7Buser(username:%22{username}%22)%7Bprofile%7Bthumbnail%7D%7D%7D',
+          },
+        ],
+        {},
+        [
+          [
+            'readUrl',
+            ['https://example.com/graphql?query={user(username:%22alice%22){profile{avatar}}}'],
+          ],
+        ],
+      ],
+      // tables.test.ts:10024
+      [renamed.rows, {}, [['getMainUrl', ['https://example.com/legacy?i=q?r&id=q']]]],
+      // tables.test.ts:10093
+      [
+        [{ key: 'post', main: 'https://example.com/post?v={slug}-{id}' }],
+        { checks: { slug: caseFreeSlugRegex } },
+        [['readUrl', ['https://example.com/post?v=art-deco-a-12']]],
+      ],
+      // tables.test.ts:10164
+      [sharedPages.rows, {}, [['readUrl', ['https://example.com/search?q=art-alice--2.xml']]]],
+      // tables.test.ts:10196
+      [
+        [{ key: 'post', main: 'https://example.com/post?v={slug}_{id}' }],
+        { checks: { id: digitsRegex } },
+        [['getMainUrl', ['https://example.com/post?v=news_1%32']]],
+      ],
+      // tables.test.ts:10267
+      [
+        checkedSharedPages.rows,
+        { checks: { category: digitsRegex, section: digitsRegex } },
+        [['readUrl', ['https://example.com/search?q=art-deco-c12-alice-bob-s3']]],
+      ],
+      // tables.test.ts:10323
+      [
+        sharedPages.rows,
+        {},
+        [['readUrl', [`https://example.com/search?q=${'a'.repeat(989)}-alice-2.xml`]]],
+      ],
+      // tables.test.ts:10337
+      [
+        sharedPages.rows,
+        {},
+        [['readUrl', [`https://example.com/search?q=${'-'.repeat(200000)}.xm`]]],
+      ],
+      // tables.test.ts:10423
+      [
+        [{ key: 'post', main: 'https://example.com/post?v={name}-{id}' }],
+        { checks: { name: hyphenatedLettersRegex, id: upperCodeRegex } },
+        [['readUrl', ['https://example.com/post?v=my-post-AB-12']]],
+      ],
+      // tables.test.ts:10434
+      [
+        [{ key: 'listing', main: 'https://example.com/ara?q=\u0131lan-{name}-{id}' }],
+        { checks: { name: hyphenatedLettersRegex, id: upperCodeRegex } },
+        [['readUrl', ['https://example.com/ara?q=Ilan-ev-AB-12']]],
+      ],
+      // tables.test.ts:10444
+      [
+        [{ key: 'unit', main: 'https://example.com/units?q=\u00b5{name}-{id}' }],
+        { checks: { name: hyphenatedLettersRegex, id: upperCodeRegex } },
+        [['readUrl', ['https://example.com/units?q=%CE%BCmeter-AB-12']]],
+      ],
+      // tables.test.ts:10456
+      [
+        [{ key: 'post', main: 'https://example.com/post?v=\u017f{year}-{id}' }],
+        { checks: { year: digitsRegex, id: digitsRegex } },
+        [['readUrl', ['https://example.com/post?v=S2024-12']]],
+      ],
+      // tables.test.ts:10513
+      [
+        [{ key: 'post', main: 'https://example.com/post?v=p-{name}-{id}' }],
+        {
+          checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+          lenient: { textCase: true },
+        },
+        [['readUrl', ['https://example.com/post?v=P-my-post-AB-12']]],
+      ],
+      // tables.test.ts:11200
+      [builtFeeds.rows, {}, [['buildUrl', ['search', { q: 'a\u0000b' }]]]],
+      // tables.test.ts:11227
+      [searchNotes.rows, {}, [['readUrl', ['https://example.com/search?q=a%0Ab']]]],
+      // tables.test.ts:11248
+      [
+        lineChecks.rows,
+        { checks: { id: multilineDigitsRegex } },
+        [['readUrl', ['https://example.com/item?id=12%0Aabc']]],
+      ],
+      // tables.test.ts:11433
+      [
+        [
+          {
+            key: 'topic',
+            main: 'https://example.com/forum/topics/{topic}',
+            aliases: ['https://example.com/forum/topic/show?id={topic}'],
+          },
+          {
+            key: 'page',
+            main: 'https://example.com/feed{?page}',
+            aliases: ['https://example.com/feed/page/{page}'],
+          },
+          {
+            key: 'search',
+            main: 'https://example.com/search/{q}',
+            aliases: ['https://example.com/find{?q}'],
+          },
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}',
+            aliases: ['https://old.example.com/#!/v/{id}'],
+          },
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+          {
+            key: 'blog',
+            main: 'https://{blog}.example.org/feed',
+            aliases: ['https://example.org/blogs/{blog}'],
+          },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/forum/topic/show?id=4024228%3ATopic%3A55004']]],
+      ],
+      // tables.test.ts:11440
+      [
+        [
+          {
+            key: 'topic',
+            main: 'https://example.com/forum/topics/{topic}',
+            aliases: ['https://example.com/forum/topic/show?id={topic}'],
+          },
+          {
+            key: 'page',
+            main: 'https://example.com/feed{?page}',
+            aliases: ['https://example.com/feed/page/{page}'],
+          },
+          {
+            key: 'search',
+            main: 'https://example.com/search/{q}',
+            aliases: ['https://example.com/find{?q}'],
+          },
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}',
+            aliases: ['https://old.example.com/#!/v/{id}'],
+          },
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+          {
+            key: 'blog',
+            main: 'https://{blog}.example.org/feed',
+            aliases: ['https://example.org/blogs/{blog}'],
+          },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/forum/topic/show?id=c%2B%2B']]],
+      ],
+      // tables.test.ts:11454
+      [
+        [
+          {
+            key: 'topic',
+            main: 'https://example.com/forum/topics/{topic}',
+            aliases: ['https://example.com/forum/topic/show?id={topic}'],
+          },
+          {
+            key: 'page',
+            main: 'https://example.com/feed{?page}',
+            aliases: ['https://example.com/feed/page/{page}'],
+          },
+          {
+            key: 'search',
+            main: 'https://example.com/search/{q}',
+            aliases: ['https://example.com/find{?q}'],
+          },
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}',
+            aliases: ['https://old.example.com/#!/v/{id}'],
+          },
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+          {
+            key: 'blog',
+            main: 'https://{blog}.example.org/feed',
+            aliases: ['https://example.org/blogs/{blog}'],
+          },
+        ],
+        {},
+        [
+          [
+            'getMainUrl',
+            [
+              'https://example.com/forum/topic/show?id=4024228%3ATopic%3A55004',
+              { encoding: 'strict' },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:11500
+      [
+        [
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+        ],
+        { lenient: { textCase: true } },
+        [['getMainUrl', ['https://old.example.com/bob?format=RSS']]],
+      ],
+      // tables.test.ts:11517
+      [
+        [
+          {
+            key: 'topic',
+            main: 'https://example.com/forum/topics/{topic}',
+            aliases: ['https://example.com/forum/topic/show?id={topic}'],
+          },
+          {
+            key: 'page',
+            main: 'https://example.com/feed{?page}',
+            aliases: ['https://example.com/feed/page/{page}'],
+          },
+          {
+            key: 'search',
+            main: 'https://example.com/search/{q}',
+            aliases: ['https://example.com/find{?q}'],
+          },
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}',
+            aliases: ['https://old.example.com/#!/v/{id}'],
+          },
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+          {
+            key: 'blog',
+            main: 'https://{blog}.example.org/feed',
+            aliases: ['https://example.org/blogs/{blog}'],
+          },
+        ],
+        {},
+        [['getMainUrl', ['https://old.example.com/bob?u=%62ob']]],
+      ],
+      // tables.test.ts:11530
+      [
+        [
+          {
+            key: 'topic',
+            main: 'https://example.com/forum/topics/{topic}',
+            aliases: ['https://example.com/forum/topic/show?id={topic}'],
+          },
+          {
+            key: 'page',
+            main: 'https://example.com/feed{?page}',
+            aliases: ['https://example.com/feed/page/{page}'],
+          },
+          {
+            key: 'search',
+            main: 'https://example.com/search/{q}',
+            aliases: ['https://example.com/find{?q}'],
+          },
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}',
+            aliases: ['https://old.example.com/#!/v/{id}'],
+          },
+          {
+            key: 'user',
+            main: 'https://example.com/feed.php?format=rss&u={user}',
+            aliases: ['https://old.example.com/{user}'],
+          },
+          {
+            key: 'blog',
+            main: 'https://{blog}.example.org/feed',
+            aliases: ['https://example.org/blogs/{blog}'],
+          },
+        ],
+        {},
+        [['getMainUrl', ['https://old.example.com/bob?u=BOB']]],
+      ],
+      // tables.test.ts:11691
+      [
+        [
+          { key: 'posts', main: '{scheme}://{user}.example.com/rss' },
+          { key: 'posts', main: 'https://example.com/{user}/rss' },
+          { key: 'comments', main: '{scheme}://{user}.example.com/comments' },
+          { key: 'home', main: 'https://example.com/profile?id={user}' },
+        ],
+        {
+          hosts: { exact: ['example.com'], tenant: ['example.com'] },
+          checks: { user: hostLabelRegex },
+          defaults: { scheme: 'https' },
+        },
+        [
+          ['readUrl', ['http://example.com/profile?id=alice']],
+          ['buildUrl', ['comments', { user: 'alice' }]],
+        ],
+      ],
+      // tables.test.ts:11860
+      [
+        [
+          { key: 'posts', main: '{scheme}://{user}.example.com/rss' },
+          { key: 'posts', main: 'https://example.com/{user}/rss' },
+          { key: 'comments', main: '{scheme}://{user}.example.com/comments' },
+          { key: 'home', main: 'https://example.com/profile?id={user}' },
+        ],
+        {
+          hosts: { exact: ['example.com'], tenant: ['example.com'] },
+          checks: { user: hostLabelRegex },
+          defaults: { scheme: 'https' },
+        },
+        [['readUrl', ['https://example.com/profile?id=alice']]],
+      ],
+      // tables.test.ts:11886
+      [
+        [{ key: 'feed', main: 'https://example.com/feed?a={a}&b={b}' }],
+        { lenient: { semicolonSeparator: true } },
+        [['getMainUrl', ['https://example.com/feed?a=x%3By&b=1']]],
+      ],
+      // tables.test.ts:12920
+      [
+        [
+          { key: 'plus', main: 'https://example.com/plus?a+b=1&v={v}' },
+          { key: 'percent', main: 'https://example.com/percent?f=a%b&v={v}' },
+          { key: 'escaped', main: 'https://example.com/escaped?a%41b=1&v={v}' },
+          { key: 'percentName', main: 'https://example.com/named?a%b=1&v={v}' },
+          { key: 'path', main: 'https://example.com/n/a%2Bb/{v}' },
+        ],
+        {},
+        [['buildUrl', ['plus', { v: '1' }]]],
+      ],
+      // tables.test.ts:12927
+      [
+        [
+          { key: 'plus', main: 'https://example.com/plus?a+b=1&v={v}' },
+          { key: 'percent', main: 'https://example.com/percent?f=a%b&v={v}' },
+          { key: 'escaped', main: 'https://example.com/escaped?a%41b=1&v={v}' },
+          { key: 'percentName', main: 'https://example.com/named?a%b=1&v={v}' },
+          { key: 'path', main: 'https://example.com/n/a%2Bb/{v}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/plus?a+b=1&v=1']]],
+      ],
+      // tables.test.ts:12933
+      [
+        [
+          { key: 'plus', main: 'https://example.com/plus?a+b=1&v={v}' },
+          { key: 'percent', main: 'https://example.com/percent?f=a%b&v={v}' },
+          { key: 'escaped', main: 'https://example.com/escaped?a%41b=1&v={v}' },
+          { key: 'percentName', main: 'https://example.com/named?a%b=1&v={v}' },
+          { key: 'path', main: 'https://example.com/n/a%2Bb/{v}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/percent?f=a%b&v=1']]],
+      ],
+      // tables.test.ts:12940
+      [
+        [
+          { key: 'plus', main: 'https://example.com/plus?a+b=1&v={v}' },
+          { key: 'percent', main: 'https://example.com/percent?f=a%b&v={v}' },
+          { key: 'escaped', main: 'https://example.com/escaped?a%41b=1&v={v}' },
+          { key: 'percentName', main: 'https://example.com/named?a%b=1&v={v}' },
+          { key: 'path', main: 'https://example.com/n/a%2Bb/{v}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/escaped?a%41b=1&v=1']]],
+      ],
+      // tables.test.ts:12947
+      [
+        [
+          { key: 'plus', main: 'https://example.com/plus?a+b=1&v={v}' },
+          { key: 'percent', main: 'https://example.com/percent?f=a%b&v={v}' },
+          { key: 'escaped', main: 'https://example.com/escaped?a%41b=1&v={v}' },
+          { key: 'percentName', main: 'https://example.com/named?a%b=1&v={v}' },
+          { key: 'path', main: 'https://example.com/n/a%2Bb/{v}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/named?a%b=1&v=1']]],
+      ],
+      // tables.test.ts:12987
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/rss?q=by%3Aalice']]],
+      ],
+      // tables.test.ts:12994
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/rss?q=by%3Aalice']]],
+      ],
+      // tables.test.ts:13001
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/rss?type=post&q=by%3Aalice%20sort%3Atime']]],
+      ],
+      // tables.test.ts:13008
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/rss?type=post&q=by%3aalice%20sort%3atime']]],
+      ],
+      // tables.test.ts:13015
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/search?q=Hello%21&alt=%72ss']]],
+      ],
+      // tables.test.ts:13022
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/search?q=a%3Db&alt=%72ss']]],
+      ],
+      // tables.test.ts:13029
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/files/app/rss?path=%2F']]],
+      ],
+      // tables.test.ts:13112
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/files/c%2B%2B/rss?path=%2F']]],
+      ],
+      // tables.test.ts:13126
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/rss?q=BY%3Aalice']]],
+      ],
+      // tables.test.ts:13132
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+          {
+            key: 'files',
+            main: 'https://example.com/files/{project}/rss',
+            aliases: ['https://example.com/files/{project}/rss?path=/'],
+          },
+          { key: 'topic', main: 'https://example.com/topic:{id}/feed' },
+          { key: 'thread', main: 'https://example.com/thread:{id}/{slug}' },
+          { key: 'tag', main: 'https://example.com/tag/{name}:rss' },
+          { key: 'search', main: 'https://example.com/search?q={query}&alt=rss' },
+          { key: 'app', main: 'https://example.com/app#!/feed/{id}' },
+          { key: 'view', main: 'https://example.com/view#view:{id}' },
+          { key: 'reader', main: 'https://example.com/reader#!/{+path}' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/rss?type=Post&q=by:alice']]],
+      ],
+      // tables.test.ts:13138
+      [
+        [
+          {
+            key: 'posts',
+            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+            aliases: ['https://example.com/rss?q=by:{user}'],
+          },
+        ],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/rss?type=Post&q=by:alice']]],
+      ],
+      // tables.test.ts:13165
+      [
+        versions.rows,
+        {
+          checks: {
+            atomFormat: (value) => isAnyOf(value, ['atom', 'atom_03']),
+            rssFormat: (value) => isAnyOf(value, ['rss', 'rss2']),
+          },
+        },
+        [['readUrl', ['https://example.com/feed?format=rss_200']]],
+      ],
+      // tables.test.ts:13173
+      [
+        versions.rows,
+        {
+          checks: {
+            atomFormat: (value) => isAnyOf(value, ['atom', 'atom_03']),
+            rssFormat: (value) => isAnyOf(value, ['rss', 'rss2']),
+          },
+        },
+        [['readUrl', ['https://example.com/feed?format=rss2']]],
+      ],
+      // tables.test.ts:13181
+      [
+        versions.rows,
+        {
+          checks: {
+            atomFormat: (value) => isAnyOf(value, ['atom', 'atom_03']),
+            rssFormat: (value) => isAnyOf(value, ['rss', 'rss2']),
+          },
+        },
+        [['getMainUrl', ['https://example.com/feed?format=rss2']]],
+      ],
+      // tables.test.ts:13202
+      [
+        checkedNameCase.rows,
+        { checks: { atomFormat: (value) => isAnyOf(value, 'atom') } },
+        [['readUrl', ['https://example.com/feed?format=rss_200']]],
+      ],
+      // tables.test.ts:13210
+      [
+        hostVersions.rows,
+        {
+          hosts: { exact: ['www.example.com', 'api.example.com'] },
+          checks: { atomFormat: (value) => isAnyOf(value, 'atom') },
+        },
+        [['readUrl', ['https://www.example.com/pool?id=1&format=rss_200']]],
+      ],
+      // tables.test.ts:13282
+      [
+        nameTwins.rows,
+        {},
+        [['readUrl', ['https://example.com/feed?channel_id=UC1&playlist_id=PL1']]],
+      ],
+      // tables.test.ts:13355
+      [
+        [
+          {
+            key: 'events',
+            main: '{scheme}://{host}/events.atom',
+            aliases: ['{scheme}://{host}/events.atom?locale={locale}'],
+          },
+        ],
+        { hosts: { exact: ['example.com'] }, checks: { locale: regionLocaleRegex } },
+        [['readUrl', ['https://example.com/events.atom?locale=1']]],
+      ],
+      // tables.test.ts:13486
+      [
+        [{ key: 'search', main: 'https://example.com/search?q={board}-{user}' }],
+        { checks: { board: hyphenFreeRegex } },
+        [['readUrl', ['https://example.com/search?q=art/deco-alice']]],
+      ],
+      // tables.test.ts:13580
+      [
+        checkedByRegex.rows,
+        {
+          checks: {
+            id: digitsRegex,
+            tag: (value) => isAnyOf(value, ['news', 'tech']),
+            hash: hexRegex,
+          },
+        },
+        [['getMainUrl', ['https://example.com/item?id=123']]],
+      ],
+      // tables.test.ts:13587
+      [
+        checkedByRegex.rows,
+        {
+          checks: {
+            id: digitsRegex,
+            tag: (value) => isAnyOf(value, ['news', 'tech']),
+            hash: hexRegex,
+          },
+        },
+        [['getMainUrl', ['https://example.com/item?id=alice']]],
+      ],
+      // tables.test.ts:13709
+      [
+        moved.rows,
+        {},
+        [
+          ['readUrl', ['https://example.com/items?id=5']],
+          ['readUrl', ['https://example.com/items?id=5']],
+        ],
+      ],
+      // tables.test.ts:13736
+      [
+        moved.rows,
+        {},
+        [
+          ['readUrl', ['https://example.com/item/5']],
+          ['getMainUrl', ['https://example.com/item/5']],
+        ],
+      ],
+      // tables.test.ts:13787
+      [
+        [
+          { key: 'tag', main: 'https://example.com/tag/{tag}' },
+          { key: 'tag-feed', main: 'https://example.com/data/rss?tag={tag}' },
+          { key: 'docs', main: 'https://example.com/docs{/path*}' },
+        ],
+        {},
+        [
+          ['readUrl', ['https://example.com/tag/100%25']],
+          ['buildUrl', ['tag-feed', { tag: '100%' }]],
+        ],
+      ],
+      // tables.test.ts:13795
+      [
+        [
+          { key: 'tag', main: 'https://example.com/tag/{tag}' },
+          { key: 'tag-feed', main: 'https://example.com/data/rss?tag={tag}' },
+          { key: 'docs', main: 'https://example.com/docs{/path*}' },
+        ],
+        {},
+        [
+          ['readUrl', ['https://example.com/tag/a%2Fb']],
+          ['buildUrl', ['tag-feed', { tag: 'a/b' }]],
+        ],
+      ],
+      // tables.test.ts:13846
+      [
+        [
+          { key: 'tag', main: 'https://example.com/tag/{tag}' },
+          { key: 'tag-feed', main: 'https://example.com/data/rss?tag={tag}' },
+          { key: 'docs', main: 'https://example.com/docs{/path*}' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/data/rss?tag=R%26D%20100%25']]],
+      ],
+      // tables.test.ts:13854
+      [
+        [
+          { key: 'tag', main: 'https://example.com/tag/{tag}' },
+          { key: 'tag-feed', main: 'https://example.com/data/rss?tag={tag}' },
+          { key: 'docs', main: 'https://example.com/docs{/path*}' },
+        ],
+        {},
+        [['buildUrl', ['tag-feed', { tag: 'R&D 100%' }]]],
+      ],
+      // tables.test.ts:14188
+      [files.rows, {}, [['readUrl', ['https://keyed.example.com/a/b/get?key=1']]]],
+      // tables.test.ts:14540
+      [
+        [
+          {
+            key: 'feed',
+            main: 'https://example.com/feed/{id}?format={format}',
+            aliases: ['https://example.com/feed/{id}'],
+          },
+        ],
+        {},
+        [['getMainUrl', ['https://example.com/feed/1']]],
+      ],
+      // tables.test.ts:15055
+      [
+        [{ key: 'blog', main: 'https://example.com/blog{/tail*}?id={id}' }],
+        {},
+        [['readUrl', ['https://example.com/blog?%69d=12']]],
+      ],
+      // tables.test.ts:15079
+      [
+        [{ key: 'tag', main: 'https://example.com{/tail*}?tag={tag}' }],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/?Tag=photography']]],
+      ],
+      // tables.test.ts:15089
+      [
+        [{ key: 'feed', main: 'https://example.com{/tail*}?type=rss' }],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/?TYPE=rss']]],
+      ],
+      // tables.test.ts:15131
+      [
+        [{ key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' }],
+        {},
+        [['readUrl', ['https://example.com/topics/news/page/2?format=RSS']]],
+      ],
+      // tables.test.ts:15140
+      [
+        [{ key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' }],
+        { lenient: { textCase: true } },
+        [['readUrl', ['https://example.com/topics/news/page/2?format=RSS']]],
+      ],
+      // tables.test.ts:15151
+      [
+        [{ key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' }],
+        {},
+        [['readUrl', ['https://example.com/topics/news/page/2?Format=rss']]],
+      ],
+      // tables.test.ts:15160
+      [
+        [{ key: 'search', main: 'https://example.com/topics/{topic}{/tail*}?q=by:{user}' }],
+        {},
+        [['readUrl', ['https://example.com/topics/news/page/2?q=BY:alice']]],
+      ],
+      // tables.test.ts:15484
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['https://example.org/viewtopic.php?t=5', { base: [] }]]],
+      ],
+      // tables.test.ts:15532
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['https://example.org/community/viewtopic.php?t=5', { base: '/community' }]]],
+      ],
+      // tables.test.ts:15613
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          ['readUrl', ['https://example.org/community/topic/5', { base: '/community' }]],
+          ['forSite', ['https://example.org/community/topic/5']],
+          [
+            'buildUrl',
+            ['topic', { topicId: '5', scheme: 'https', host: 'example.org', base: ['community'] }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15635
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org/community%20/viewtopic.php?t=5', { base: '/community' }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15641
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org/community/viewtopic.php?t=latest', { base: '/community' }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15647
+      [
+        topicBoards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org/community/viewtopic.php?t=5', { base: [], isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15723
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['ftp://example.org/viewtopic.php?t=5', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:15781
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['https://example.org/viewtopic.php?t=5', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:15804
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['https://example.org/community/viewtopic.php?t=5', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:15817
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org/sites/community/viewtopic.php?t=5', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15830
+      [
+        topicBoards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org/a/b/c/d/e/f/g/h/viewtopic.php?t=5', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15843
+      [
+        topicBoards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org/a/b/c/d/e/f/g/h/i/viewtopic.php?t=5', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15849
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org:8080/community/viewtopic.php?t=5', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:15862
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['https://example.org/%7Ealice/viewtopic.php?t=5', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:15906
+      [
+        openBoards.rows,
+        {},
+        [['readUrl', ['https://example.org/community/viewtopic.php?t=5', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:15953
+      [
+        [{ key: 'search', main: '{scheme}://{host}{/base*}/feed?type=rss{&q}' }],
+        {},
+        [['readUrl', ['https://example.org/feed?type=rss&q=news', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:16002
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          ['readUrl', ['https://example.org/community/topic/5', { isAnyHost: true }]],
+          ['forSite', ['https://example.org/community/topic/5']],
+          [
+            'buildUrl',
+            ['topic', { topicId: '5', scheme: 'https', host: 'example.org', base: ['community'] }],
+          ],
+        ],
+      ],
+      // tables.test.ts:16011
+      [
+        topicBoards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            ['https://example.org/community/viewtopic.php?t=latest', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:16035
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['https://example.org/community/viewtopic.php?t=5']]],
+      ],
+      // tables.test.ts:16041
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [['readUrl', ['https://example.org/community/viewtopic.php?t=5', { isAnyHost: false }]]],
+      ],
+      // tables.test.ts:16071
+      [
+        boards.rows,
+        { checks: { topicId: digitsRegex } },
+        [
+          [
+            'readUrl',
+            [
+              `https://example.org${'/segment'.repeat(20000)}/viewtopic.php?t=5`,
+              { isAnyHost: true },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:16089
+      [
+        [{ key: 'topic', main: 'https://{host}{/base*}/viewtopic.php?t={id}' }],
+        {},
+        [
+          [
+            'readUrl',
+            ['https://forum.example.com/My%20Forum/viewtopic.php?t=1', { isAnyHost: true }],
+          ],
+        ],
+      ],
+      // tables.test.ts:16100
+      [
+        [{ key: 'topic', main: 'https://{host}{/base*}/viewtopic.php?t={id}' }],
+        {},
+        [['readUrl', ['https://forum.example.com/viewtopic.php?t=1', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:16114
+      [
+        [{ key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={id}' }],
+        { lenient: { slashRun: true } },
+        [['readUrl', ['https://forum.example.com/viewtopic.php?t=1', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:16300
+      [
+        [
+          {
+            key: 'topic',
+            main: '{scheme}://{host}{/base*}/viewtopic.php?t={topic}',
+            aliases: ['{scheme}://{host}{/base*}/index.php?topic={topic}'],
+          },
+        ],
+        {},
+        [
+          [
+            'getMainUrl',
+            ['https://example.org/Community/index.php?topic=42', { base: '/community' }],
+          ],
+        ],
+      ],
+      // tables.test.ts:16307
+      [
+        [
+          {
+            key: 'topic',
+            main: '{scheme}://{host}{/base*}/viewtopic.php?t={topic}',
+            aliases: ['{scheme}://{host}{/base*}/index.php?topic={topic}'],
+          },
+        ],
+        {},
+        [['getMainUrl', ['http://example.org/community/index.php?topic=42', { isAnyHost: true }]]],
+      ],
+      // tables.test.ts:16314
+      [
+        [
+          {
+            key: 'topic',
+            main: '{scheme}://{host}{/base*}/viewtopic.php?t={topic}',
+            aliases: ['{scheme}://{host}{/base*}/index.php?topic={topic}'],
+          },
+        ],
+        {},
+        [
+          [
+            'getMainUrl',
+            ['https://example.org/Community/index.php?topic=42', { base: '/community' }],
+          ],
+          [
+            'getMainUrl',
+            ['https://example.org/Community/viewtopic.php?t=42', { base: '/community' }],
+          ],
+        ],
+      ],
+      // tables.test.ts:16321
+      [
+        [
+          {
+            key: 'topic',
+            main: '{scheme}://{host}{/base*}/viewtopic.php?t={topic}',
+            aliases: ['{scheme}://{host}{/base*}/index.php?topic={topic}'],
+          },
+        ],
+        {},
+        [
+          [
+            'getMainUrl',
+            [
+              'https://example.org/Community/index.php?topic=a:b',
+              { base: '/community', encoding: 'strict' },
+            ],
+          ],
+        ],
+      ],
+      // tables.test.ts:16583
+      [
+        playlists.rows,
+        {},
+        [['readUrl', ['https://example.com/feeds/videos.xml?playlist_id=PL5f3a']]],
+      ],
+      // tables.test.ts:16591
+      [
+        playlists.rows,
+        {},
+        [['readUrl', ['https://example.com/feeds/videos.xml?playlist_id=UULF5f3a']]],
+      ],
+      // tables.test.ts:16724
+      [
+        [
+          { key: 'rss', main: 'https://example.com/feed?alt=rss' },
+          { key: 'page', main: 'https://example.com/{page}' },
+        ],
+        { isFallThrough: true },
+        [['readUrl', ['https://example.com/feed?alt=atom']]],
+      ],
+      // tables.test.ts:16902
+      [
+        fallThroughSites.rows,
+        { isFallThrough: true },
+        [['readUrl', ['https://example.com/feed?alt=json']]],
+      ],
+      // tables.test.ts:17252
+      [sameShapeSelected.rows, {}, [['readUrl', ['https://example.com/feed?alt=json']]]],
+      // templates.test.ts:739
+      [
+        [{ key: 'search', main: 'https://example.com/feed?q={query}&alt=rss' }],
+        {},
+        [['buildUrl', ['search', { query: 'news&weather' }]]],
+      ],
+      // templates.test.ts:817
+      [
+        [{ key: 'items', main: 'https://example.com/items?ids={ids}' }],
+        {},
+        [['buildUrl', ['items', { ids: [1, 2] }]]],
+      ],
+      // templates.test.ts:826
+      [
+        [{ key: 'items', main: 'https://example.com/items?ids={ids}' }],
+        {},
+        [['buildUrl', ['items', { ids: ['1', null, '2'] }]]],
+      ],
+      // templates.test.ts:847
+      [
+        [{ key: 'search', main: 'https://example.com/search?q={term}' }],
+        { lenient: { semicolonSeparator: true } },
+        [['buildUrl', ['search', { term: 'a;b;c' }]]],
+      ],
+      // templates.test.ts:1098
+      [
+        [{ key: 'feed', main: '{scheme}://{host}/feed?id={id}' }],
+        {},
+        [['readUrl', ['http://example.org/feed?id=7', { isAnyHost: true }]]],
+      ],
+      // templates.test.ts:1111
+      [
+        [{ key: 'feed', main: 'https://example.com/feed?alt=rss' }],
+        {},
+        [['readUrl', ['https://example.com/feed']]],
+      ],
+      // templates.test.ts:1168
+      [
+        [{ key: 'proxy', main: 'https://example.com/p/{+url}?x=1' }],
+        {},
+        [['readUrl', ['https://example.com/p/a?x=1&y=2']]],
+      ],
+      // templates.test.ts:1227
+      [
+        [{ key: 'search', main: 'https://example.com/search?url={url}' }],
+        {},
+        [['readUrl', [`https://example.com/search?url=${'a'.repeat(9100)}`]]],
+      ],
+      // templates.test.ts:1334
+      [
+        [
+          { key: 'docs', main: 'https://example.com/docs{/path*}' },
+          { key: 'search', main: 'https://example.com/search{?q}' },
+          { key: 'feed', main: 'https://example.com/feed?alt=rss{&page,limit}' },
+          { key: 'repo', main: 'https://example.com/{owner}{/tail*}' },
+          { key: 'proxy', main: 'https://proxy.example.com/{+url}' },
+          { key: 'guide', main: 'https://guide.example.com/{page}{#section}' },
+          { key: 'find', main: 'https://find.example.com/{?q,query*}' },
+        ],
+        {},
+        [['readUrl', ['https://example.com/feed?alt=rss&page=2']]],
+      ],
+    ]
+
+    it.each(twinCases)(
+      'should give twin %# the result of its query test',
+      (rows, options, calls) => {
+        for (const [received, expected] of readTwinCalls(rows, options, calls)) {
+          expect(received).toEqual(expected)
+        }
+      },
+    )
+
+    it.todo('should keep a fragment pair no template names in the main URL, as the query keeps one', () => {
+      // Open choice 1: a fragment pair no template names leaves the main URL, as `#x=1&t=30` gives
+      // `#t=30`, where a query keeps such a pair. Keep it as the query does (a) or drop it (b)?
+    })
+
+    it.todo('should read fragment pairs whose every name is optional, as the query reads {?a,b}', () => {
+      // Open choice 2: a template whose every fragment pair is optional, as `#{&a,b}`, is refused,
+      // where a query writes `{?a,b}`. Add a spelling for it (a) or keep it refused (b)?
+    })
+
+    it.todo('should read passed fragment pairs, as the query reads {?rest*}', () => {
+      // Open choice 3: fragment pairs take no passed pairs, where a query writes `{?rest*}` and
+      // `{&rest*}`. Read passed fragment pairs (a) or keep them refused (b)?
+    })
+
+    it('should ask a check of a twin again for a URL it read before', () => {
+      const state = { isAllowed: true }
+      const table = defineTable([{ key: 'item', main: 'https://example.com/items#id={id}' }], {
+        checks: { id: () => state.isAllowed },
+        lenient: { fragmentPairs: true },
+      })
+      const value = 'https://example.com/items#id=5'
+
+      table.readUrl(value)
+      state.isAllowed = false
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should give the twins of 300 rows that all refuse a value the result of the query', () => {
+      const rows = Array.from({ length: 300 }, (_, index) => {
+        return { key: 'item', main: `https://example.com/{username}?id${index}={id}` }
+      })
+      const query = Array.from({ length: 300 }, (_, index) => `id${index}=alice`).join('&')
+      const options: UrlTableOptions = { checks: { id: digitsRegex }, isFallThrough: true }
+      const calls: Array<TwinCall> = [['readUrl', [`https://example.com/alice?${query}`]]]
+
+      for (const [received, expected] of readTwinCalls(rows, options, calls)) {
+        expect(received).toEqual(expected)
+      }
+    })
+
+    it('should give the twins of 300 rows that a parameter all refuses the result of the query', () => {
+      const pages = Array.from({ length: 300 }, () => {
+        return { key: 'page', main: 'https://example.com/{username}' }
+      })
+      const rows = [{ key: 'feed', main: 'https://example.com/{username}?view=feed' }, ...pages]
+      const options: UrlTableOptions = { isFallThrough: true }
+      const calls: Array<TwinCall> = [['readUrl', ['https://example.com/alice?view=other']]]
+
+      for (const [received, expected] of readTwinCalls(rows, options, calls)) {
+        expect(received).toEqual(expected)
+      }
     })
   })
 })
