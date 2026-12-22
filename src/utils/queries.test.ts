@@ -5,8 +5,8 @@ import {
   type HrefParts,
   isEntityText,
   isNamed,
+  type Pair,
   parseQuery,
-  type QueryPair,
   readAmpersandEntities,
   readSemicolons,
   toPair,
@@ -18,7 +18,7 @@ import {
 describe('toPair', () => {
   it('should split a pair at its first equals sign', () => {
     const value = 'id=5=7'
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: 'id=5=7',
       rawName: 'id',
       rawValue: '5=7',
@@ -30,7 +30,7 @@ describe('toPair', () => {
 
   it('should give a bare name no value', () => {
     const value = 'rss'
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: 'rss',
       rawName: 'rss',
       name: 'rss',
@@ -41,7 +41,7 @@ describe('toPair', () => {
 
   it('should give a name behind an equals sign an empty value', () => {
     const value = 'rss='
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: 'rss=',
       rawName: 'rss',
       rawValue: '',
@@ -53,7 +53,7 @@ describe('toPair', () => {
 
   it('should read + in a name as a space', () => {
     const value = 'sort+by=date'
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: 'sort+by=date',
       rawName: 'sort+by',
       rawValue: 'date',
@@ -65,7 +65,7 @@ describe('toPair', () => {
 
   it('should read %20 in a name as a space', () => {
     const value = 'sort%20by=date'
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: 'sort%20by=date',
       rawName: 'sort%20by',
       rawValue: 'date',
@@ -77,7 +77,7 @@ describe('toPair', () => {
 
   it('should keep an escape that is no UTF-8 in a name as written', () => {
     const value = 'id%FF=5'
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: 'id%FF=5',
       rawName: 'id%FF',
       rawValue: '5',
@@ -89,7 +89,7 @@ describe('toPair', () => {
 
   it('should keep a question mark that opens a name', () => {
     const value = '?page=2'
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: '?page=2',
       rawName: '?page',
       rawValue: '2',
@@ -104,7 +104,7 @@ describe('appendValue', () => {
   it('should write a value behind a pair that ends in an equals sign', () => {
     const value = toPair('id=')
     const valueText = '5'
-    const expected: QueryPair = {
+    const expected: Pair = {
       text: 'id=5',
       rawName: 'id',
       rawValue: '5',
@@ -126,7 +126,7 @@ describe('parseQuery', () => {
 
   it('should return no pair for no query', () => {
     const value = ''
-    const expected: Array<QueryPair> = []
+    const expected: Array<Pair> = []
 
     expect(parseQuery(value)).toEqual(expected)
   })
@@ -191,7 +191,7 @@ describe('writeQuery', () => {
   })
 
   it('should write nothing for no pair', () => {
-    const value: Array<QueryPair> = []
+    const value: Array<Pair> = []
     const expected = ''
 
     expect(writeQuery(value)).toBe(expected)

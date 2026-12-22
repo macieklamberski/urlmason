@@ -6,8 +6,8 @@ import {
   cutHref,
   isNamed,
   isNameOf,
+  type Pair,
   parseQuery,
-  type QueryPair,
   writeBase,
   writeQuery,
 } from '../utils/queries.js'
@@ -70,30 +70,32 @@ export const createMains = <Row extends UrlRow>(
     // A fragment no template of the row writes stays, a bare `#` included, but under
     // `isFragmentKept: false`.
     const otherHash = context.options.isFragmentKept === false ? '' : readQuery(tableUrl).hash
+    const query = template.pairs.query
+    const mainQuery = main.pairs.query
     // A parameter the main URL does not name stays, only when its `{?a,b}` names it where it has
     // one, and never under `isQueryKept: false`.
-    const isKept = (pair: QueryPair): boolean => {
+    const isKept = (pair: Pair): boolean => {
       // A passed query takes every pair, so each one is a value of the main URL.
-      if (main.passedName !== undefined) {
+      if (mainQuery.passedName !== undefined) {
         return true
       }
 
-      if (main.optionalNames.length > 0 || context.options.isQueryKept === false) {
-        return isNamed(pair, main.optionalNames)
+      if (mainQuery.optionalNames.length > 0 || context.options.isQueryKept === false) {
+        return isNamed(pair, mainQuery.optionalNames)
       }
 
       return true
     }
 
     // A value the alias reads under an optional name is written where the main URL writes it.
-    const movedNames = template.optionalNames.filter((name) => main.checkNames.includes(name))
-    const ownNames = [...template.ownNames, ...main.ownNames, ...movedNames]
-    const isOwnFlag = (pair: QueryPair): boolean => {
-      return template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)
+    const movedNames = query.optionalNames.filter((name) => main.checkNames.includes(name))
+    const ownNames = [...query.ownNames, ...mainQuery.ownNames, ...movedNames]
+    const isOwnFlag = (pair: Pair): boolean => {
+      return query.isFlagPair(pair, rawRead.values) || mainQuery.isFlagPair(pair, rawRead.values)
     }
     const keptPairs = pairs
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-      .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
+      .map((pair) => (mainQuery.passedName === undefined ? pair : mainQuery.spellPair(pair)))
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
@@ -111,15 +113,15 @@ export const createMains = <Row extends UrlRow>(
     }
 
     const hasOtherValue = pairs.some((pair) => {
-      const isMainPair = isNamed(pair, main.ownNames) && !isNamed(pair, template.ownNames)
+      const isMainPair = isNamed(pair, mainQuery.ownNames) && !isNamed(pair, query.ownNames)
       const isMainFlag =
-        main.isFlagPair(pair, rawRead.values) && !template.isFlagPair(pair, rawRead.values)
+        mainQuery.isFlagPair(pair, rawRead.values) && !query.isFlagPair(pair, rawRead.values)
 
       if (!isMainPair && !isMainFlag) {
         return false
       }
 
-      const values = main.readOwnPair(pair, rawRead.values)
+      const values = mainQuery.readOwnPair(pair, rawRead.values)
 
       return !values?.every(([name, value]) => isSameRead(main, name, value, rawRead.values[name]))
     })
@@ -131,9 +133,9 @@ export const createMains = <Row extends UrlRow>(
     }
 
     // A parameter the main URL sets, given twice, is read differently from server to server.
-    const isMainPairTwice = main.ownNames.some((name) => {
+    const isMainPairTwice = mainQuery.ownNames.some((name) => {
       return (
-        !isNameOf(name, template.ownNames) && pairs.filter((pair) => isNamed(pair, name)).length > 1
+        !isNameOf(name, query.ownNames) && pairs.filter((pair) => isNamed(pair, name)).length > 1
       )
     })
 
@@ -159,6 +161,7 @@ export const createMains = <Row extends UrlRow>(
   // The pairs no row names are spelled strictly too.
   const writeStrictMainUrl = (readBack: FoundTemplate, mainUrl: string): string | undefined => {
     const [main] = context.compiledRows[readBack.template.rowIndex]
+    const mainQuery = main.pairs.query
     const values = omit(readBack.params, [openTailName])
 
     const templateUrl = main.getUrl(values, 'strict').url
@@ -187,12 +190,12 @@ export const createMains = <Row extends UrlRow>(
       .filter((pair) => {
         return (
           pair.text &&
-          !isNamed(pair, main.takenNames) &&
-          !main.isFlagPair(pair, values) &&
-          main.passedName === undefined
+          !isNamed(pair, mainQuery.takenNames) &&
+          !mainQuery.isFlagPair(pair, values) &&
+          mainQuery.passedName === undefined
         )
       })
-      .map((pair) => main.spellUrlPair(pair, 'strict'))
+      .map((pair) => mainQuery.spellPair(pair, 'strict'))
     const pairs = [...parseQuery(builtBody.slice(queryStart)), ...keptPairs]
     const base = writeBase(builtBody.slice(0, queryStart), pairs)
 
@@ -248,13 +251,13 @@ export const createMains = <Row extends UrlRow>(
 
     // A value moved into the main URL can hold its fixed text, as `Alice_by_Bob` written into
     // `{board}_by_{user}`, so the main URL reads under other values.
-    const { optionalNames, passedName } = readBack.template
+    const { carriedNames } = readBack.template.pairs.query
     const isReadAsWritten = Object.entries(readBack.params).every(([name, value]) => {
       const sourceValue = source.params[name]
 
       // A pair the source does not name is copied into the main URL as written, as `page=3` from
       // an alias into `{?page}`, so it holds no fixed text of the main URL.
-      if (sourceValue === undefined && (optionalNames.includes(name) || name === passedName)) {
+      if (sourceValue === undefined && carriedNames.includes(name)) {
         return true
       }
 

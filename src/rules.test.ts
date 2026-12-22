@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  validateEntityNames,
+  validateOptionalPlacement,
+  validatePairPlaceholders,
+  validatePairValueNames,
+  validateParamNames,
+  validateSemicolons,
+} from './pairs.js'
+import {
   type CheckNames,
   type NamedTemplate,
   type ReservedPlacement,
@@ -12,7 +20,6 @@ import {
   validateCheckRegexAnchors,
   validateCheckRegexFlags,
   validateDotSegments,
-  validateEntityNames,
   validateExpressions,
   validateFragment,
   validateHostEnd,
@@ -25,15 +32,10 @@ import {
   validateListSplit,
   validateOldSpellings,
   validateOpenTail,
-  validateOptionalPlacement,
-  validateParamNames,
   validatePatternGroups,
   validatePrototypeNames,
-  validateQueryPlaceholders,
-  validateQueryValueNames,
   validateReservedNames,
   validateReservedPlacement,
-  validateSemicolons,
   validateTemplateMatch,
   validateTenantHost,
 } from './rules.js'
@@ -662,10 +664,10 @@ describe('validateOptionalPlacement', () => {
   })
 })
 
-describe('validateQueryPlaceholders', () => {
+describe('validatePairPlaceholders', () => {
   it('should throw for a placeholder in the name of a pair with a value', () => {
     const value = 'https://example.com/feed?{name}=1'
-    const throwing = () => validateQueryPlaceholders(value, [], [['{name}', '1']], '?{name}=1')
+    const throwing = () => validatePairPlaceholders(value, [], [['{name}', '1']], '?{name}=1')
 
     expect(throwing).toThrow('Not a URL template: https://example.com/feed?{name}=1')
   })
@@ -673,7 +675,7 @@ describe('validateQueryPlaceholders', () => {
   it('should throw for a flag written escaped', () => {
     const value = 'https://example.com/spip.php?article%7Bid%7D'
     const throwing = () => {
-      return validateQueryPlaceholders(value, ['article{id}'], [], '?article%7Bid%7D')
+      return validatePairPlaceholders(value, ['article{id}'], [], '?article%7Bid%7D')
     }
 
     expect(throwing).toThrow('Not a URL template: https://example.com/spip.php?article%7Bid%7D')
@@ -682,7 +684,7 @@ describe('validateQueryPlaceholders', () => {
   it('should throw for an escaped placeholder beside the same placeholder', () => {
     const value = 'https://example.com/p?{id}&%7Bid%7D'
     const throwing = () => {
-      return validateQueryPlaceholders(value, ['{id}', '{id}'], [], '?{id}&%7Bid%7D')
+      return validatePairPlaceholders(value, ['{id}', '{id}'], [], '?{id}&%7Bid%7D')
     }
 
     expect(throwing).toThrow('Not a URL template: https://example.com/p?{id}&%7Bid%7D')
@@ -690,42 +692,42 @@ describe('validateQueryPlaceholders', () => {
 
   it('should throw for an escaped placeholder in a fixed value', () => {
     const value = 'https://example.com/f?q=%7Bx%7D'
-    const throwing = () => validateQueryPlaceholders(value, [], [['q', '{x}']], '?q=%7Bx%7D')
+    const throwing = () => validatePairPlaceholders(value, [], [['q', '{x}']], '?q=%7Bx%7D')
 
     expect(throwing).toThrow('Not a URL template: https://example.com/f?q=%7Bx%7D')
   })
 
   it('should throw for a list in a query value', () => {
     const value = 'https://example.com/x?q={/tags*}'
-    const throwing = () => validateQueryPlaceholders(value, [], [['q', '{/tags*}']], '?q={/tags*}')
+    const throwing = () => validatePairPlaceholders(value, [], [['q', '{/tags*}']], '?q={/tags*}')
 
     expect(throwing).toThrow('Not a URL template: https://example.com/x?q={/tags*}')
   })
 
   it('should take a flag whose fixed text holds an escape', () => {
     const value = 'https://example.com/p?caf%C3%A9{id}'
-    const throwing = () => validateQueryPlaceholders(value, ['café{id}'], [], '?caf%C3%A9{id}')
+    const throwing = () => validatePairPlaceholders(value, ['café{id}'], [], '?caf%C3%A9{id}')
 
     expect(throwing).not.toThrow()
   })
 
   it('should take a placeholder in the name of a flag', () => {
     const value = 'https://example.com/spip.php?article{id}'
-    const throwing = () => validateQueryPlaceholders(value, ['article{id}'], [], '?article{id}')
+    const throwing = () => validatePairPlaceholders(value, ['article{id}'], [], '?article{id}')
 
     expect(throwing).not.toThrow()
   })
 })
 
-describe('validateQueryValueNames', () => {
+describe('validatePairValueNames', () => {
   it('should throw for a query name a placeholder also reads', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/{page}{?page}',
-      queryValueNames: ['page'],
+      pairValueNames: ['page'],
       placeholderNames: ['page'],
       reservedNames: [],
     }
-    const throwing = () => validateQueryValueNames(value)
+    const throwing = () => validatePairValueNames(value)
 
     expect(throwing).toThrow('Not a URL template: https://example.com/{page}{?page}')
   })
@@ -733,11 +735,11 @@ describe('validateQueryValueNames', () => {
   it('should throw for a query name a reserved value also reads', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/{+url}{?url}',
-      queryValueNames: ['url'],
+      pairValueNames: ['url'],
       placeholderNames: [],
       reservedNames: ['url'],
     }
-    const throwing = () => validateQueryValueNames(value)
+    const throwing = () => validatePairValueNames(value)
 
     expect(throwing).toThrow('Not a URL template: https://example.com/{+url}{?url}')
   })
@@ -745,11 +747,11 @@ describe('validateQueryValueNames', () => {
   it('should take query names no other part reads', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/{user}{?page}',
-      queryValueNames: ['page'],
+      pairValueNames: ['page'],
       placeholderNames: ['user'],
       reservedNames: [],
     }
-    const throwing = () => validateQueryValueNames(value)
+    const throwing = () => validatePairValueNames(value)
 
     expect(throwing).not.toThrow()
   })
@@ -789,7 +791,7 @@ describe('validateReservedNames', () => {
   it('should throw for a reserved value read twice', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/{+url}#{+url}',
-      queryValueNames: [],
+      pairValueNames: [],
       placeholderNames: [],
       reservedNames: ['url', 'url'],
     }
@@ -801,7 +803,7 @@ describe('validateReservedNames', () => {
   it('should throw for a reserved value a placeholder also reads', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/{url}/{+url}',
-      queryValueNames: [],
+      pairValueNames: [],
       placeholderNames: ['url'],
       reservedNames: ['url'],
     }
@@ -813,7 +815,7 @@ describe('validateReservedNames', () => {
   it('should take a reserved value read once', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/{user}/{+url}',
-      queryValueNames: [],
+      pairValueNames: [],
       placeholderNames: ['user'],
       reservedNames: ['url'],
     }
@@ -827,7 +829,7 @@ describe('validatePrototypeNames', () => {
   it('should throw for a reserved value named as a member of every object', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/go/{+constructor}',
-      queryValueNames: [],
+      pairValueNames: [],
       placeholderNames: [],
       reservedNames: ['constructor'],
     }
@@ -841,7 +843,7 @@ describe('validatePrototypeNames', () => {
   it('should throw for a placeholder named as a member of every object', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/u/{constructor}',
-      queryValueNames: [],
+      pairValueNames: [],
       placeholderNames: ['constructor'],
       reservedNames: [],
     }
@@ -855,7 +857,7 @@ describe('validatePrototypeNames', () => {
   it('should throw for a query name named as a member of every object', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/u{?toString}',
-      queryValueNames: ['toString'],
+      pairValueNames: ['toString'],
       placeholderNames: [],
       reservedNames: [],
     }
@@ -869,7 +871,7 @@ describe('validatePrototypeNames', () => {
   it('should take names no object holds', () => {
     const value: TemplateNameLists = {
       template: 'https://example.com/{user}/{+url}{?page}',
-      queryValueNames: ['page'],
+      pairValueNames: ['page'],
       placeholderNames: ['user'],
       reservedNames: ['url'],
     }
@@ -1036,13 +1038,13 @@ describe('validateEntityNames', () => {
 
   it('should take names under the mark that start with no `amp;`', () => {
     const value = parseTemplate('https://example.com/feed?alt=rss')
-    const throwing = () => validateEntityNames('feed', value, true)
+    const throwing = () => validateEntityNames('feed', value.pairs.query, true)
 
     expect(throwing).not.toThrow()
   })
 
   it('should throw for a name that starts with `amp;` under the mark', () => {
-    const throwing = () => validateEntityNames('feed', parsed, true)
+    const throwing = () => validateEntityNames('feed', parsed.pairs.query, true)
 
     expect(throwing).toThrow(
       'The feed row sets amp;page, which the ampersand mark reads as another parameter',
@@ -1050,14 +1052,14 @@ describe('validateEntityNames', () => {
   })
 
   it('should take a name that starts with `amp;` without the mark', () => {
-    const throwing = () => validateEntityNames('feed', parsed, false)
+    const throwing = () => validateEntityNames('feed', parsed.pairs.query, false)
 
     expect(throwing).not.toThrow()
   })
 
   it('should throw for a flag that starts with `amp;` under the mark', () => {
     const value = parseTemplate('https://example.com/feed?alt=rss&amp;{id}')
-    const throwing = () => validateEntityNames('feed', value, true)
+    const throwing = () => validateEntityNames('feed', value.pairs.query, true)
 
     expect(throwing).toThrow(
       'The feed row sets amp;{id}, which the ampersand mark reads as another parameter',

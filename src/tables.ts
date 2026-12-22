@@ -1,5 +1,4 @@
 import {
-  decodeFormPart,
   decodePercent,
   isAnyOf,
   isPlainObject,
@@ -11,17 +10,16 @@ import {
   setKey,
   trimObject,
 } from 'trousse'
+import { validateEntityNames, validateSemicolons } from './pairs.js'
 import {
   type CheckNames,
   validateCaseMark,
   validateCheckNames,
   validateDefaults,
-  validateEntityNames,
   validateHostEntries,
   validateListNames,
   validateListSplit,
   validateOpenTail,
-  validateSemicolons,
   validateTenantHost,
 } from './rules.js'
 import { createBuilds } from './table/builds.js'
@@ -77,12 +75,7 @@ import {
   type RowCheckFunction,
   toCheckFunctions,
 } from './utils/checks.js'
-import {
-  isUtf8Text,
-  singleEscapeRegex,
-  toLowerCaseValue,
-  toUpperCaseEscapes,
-} from './utils/escapes.js'
+import { isUtf8Text, toLowerCaseValue } from './utils/escapes.js'
 import {
   dropWww,
   getListedDomain,
@@ -106,7 +99,7 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { appendValue, isNamed, isNameOf, toPair, writeBase } from './utils/queries.js'
+import { isNamed, writeBase } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
@@ -207,8 +200,7 @@ const toTemplateNames = (built: ParsedTemplate): TemplateNames => {
   return {
     checkNames: [
       ...built.names.map(toBareName),
-      ...parsed.optionalNames,
-      ...(parsed.passedName === undefined ? [] : [parsed.passedName]),
+      ...parsed.pairs.query.carriedNames,
       ...(parsed.isOpen ? [openTailName] : []),
     ],
     reservedNames: [...parsed.reservedNames, ...parsed.fragmentReservedNames],
@@ -227,7 +219,7 @@ const validateRowTemplate = ({
   const parsed = toOwnTemplate(built)
 
   validateListSplit(key, parsed.listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
-  validateEntityNames(key, parsed, lenient?.ampersandEntity === true)
+  validateEntityNames(key, parsed.pairs.query, lenient?.ampersandEntity === true)
   validateSemicolons(key, parsed.search, lenient)
   validateTenantHost(key, parsed.jobs.parentName, options.hosts?.tenant?.length ?? 0)
   validateOpenTail(key, parsed)
@@ -242,10 +234,9 @@ const hasNonUtf8Value = (template: RowTemplate, rawRead: RawRead): boolean => {
     .filter(([name]) => !template.reservedValueNames.includes(name))
     .map(([, param]) => param.value)
   // A passed query takes every pair no other part of the template names.
+  const { passedName, takenNames } = template.pairs.query
   const passedPairs =
-    template.passedName === undefined
-      ? []
-      : rawRead.pairs.filter((pair) => !isNamed(pair, template.takenNames))
+    passedName === undefined ? [] : rawRead.pairs.filter((pair) => !isNamed(pair, takenNames))
 
   return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
 }
@@ -271,8 +262,6 @@ const compileRowTemplate = ({
 
   // A reserved value that ends a template takes whatever follows, as an open tail does.
   const isOpenEnded = isOpen || restName !== undefined
-
-  const ownNames = parsed.params.map((param) => param.name)
 
   const hosts = options.hosts?.exact ?? []
   const tenantDomains = (options.hosts?.tenant ?? []).map((domain) => toEntrySource(domain))
@@ -349,7 +338,6 @@ const compileRowTemplate = ({
 
     return builtCompiled
   }
-  const ownParams = compiled.params
   const { getCaptured } = compiled
   const toRefusal = (listParams: Record<string, UrlValue>): BuiltUrl['refusal'] => {
     const params = toCheckParams(listParams)
@@ -456,14 +444,14 @@ const compileRowTemplate = ({
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = toTemplateNames(built).reservedNames
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
+  const query = compiled.pairs.query
   // A flag's value sits in its name, so it is spelled as a name.
-  const flagValueNames = new Set(parsed.nameFlags.flatMap(toPlaceholderNames))
+  const flagValueNames = new Set(query.nameFlags.flatMap(toPlaceholderNames))
   const pipeNames = isPipeFree ? everyReservedName : []
-  const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
-  const flagShapes = parsed.nameFlags.map((text) =>
+  const flagShapes = query.nameFlags.map((text) =>
     text.replace(placeholderRegex, toShapePlaceholder),
   )
-  const shapeNames = [...ownNames, ...flagShapes]
+  const shapeNames = [...query.ownNames, ...flagShapes]
     .map((name) => name.toLowerCase())
     .sort((left, right) => left.localeCompare(right))
   const shapeQuery = shapeNames.join('&')
@@ -474,7 +462,7 @@ const compileRowTemplate = ({
   // A read takes a URL under either scheme and a parameter by its name, so neither is text that
   // stands where another template takes a value.
   const fixedText = unmarkBraces(
-    [host, readPath, ...parsed.nameFlags, ...ownParams.map((param) => param.value)]
+    [host, readPath, ...query.nameFlags, ...query.params.map((param) => param.value)]
       .join('')
       .replace(placeholderRegex, ''),
   )
@@ -825,7 +813,9 @@ const compileRowTemplate = ({
     }
 
     if (!listNames.has(name)) {
-      return compiled.spellUrlText(value, flagValueNames.has(name) ? 'queryName' : part)
+      return flagValueNames.has(name)
+        ? query.spellText(value, true)
+        : compiled.spellUrlText(value, part)
     }
 
     return value
@@ -853,9 +843,10 @@ const compileRowTemplate = ({
       setKey(rawValues, 'base', [...origin.writtenBase])
     }
 
-    const passed = parsed.passedName === undefined ? undefined : rawRead.values[parsed.passedName]
+    const { passedName } = query
+    const passed = passedName === undefined ? undefined : rawRead.values[passedName]
 
-    if (parsed.passedName !== undefined && isPlainObject(passed)) {
+    if (passedName !== undefined && isPlainObject(passed)) {
       const toRawItems = (name: string): string | Array<string> => {
         const items = rawRead.pairs.filter((pair) => isNamed(pair, name))
         const texts = items.map((pair) => pair.rawValue ?? '')
@@ -867,7 +858,7 @@ const compileRowTemplate = ({
 
       setKey(
         rawValues,
-        parsed.passedName,
+        passedName,
         Object.fromEntries(names.map((name) => [name, toRawItems(name)])),
       )
     }
@@ -916,31 +907,7 @@ const compileRowTemplate = ({
       return fill(text, part, (literal) => encodeLiteral(literal, part))
     }
     const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
-    const pairs = ownParams.map((own) => {
-      if (!own.isFilled) {
-        return own.pair
-      }
-
-      return appendValue(own.pair, fill(own.rawValue, 'query', compiled.encodeFixedQueryText))
-    })
-
-    for (const { rawText } of compiled.nameFlags) {
-      pairs.push(compiled.toWrittenPair(fill(rawText, 'query', compiled.encodeFixedQueryName)))
-    }
-
-    for (const name of parsed.optionalNames) {
-      if (!rawParams[name]) {
-        continue
-      }
-
-      const value = fillValue(name, 'query')
-      // A name the URL gives with no `=` is written with none.
-      const isBare =
-        !value && rawRead.pairs.some((pair) => pair.name === name && pair.rawValue === undefined)
-
-      pairs.push(toPair(isBare ? name : `${name}=${value}`))
-    }
-
+    const pairs = query.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
     const filledPath = fillText(path, 'path')
     const hash =
       parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
@@ -950,7 +917,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const writtenPairs = compiled.orderPairs([...pairs, ...keptPairs], rawRead.values)
+    const writtenPairs = query.orderPairs([...pairs, ...keptPairs], rawRead.values)
 
     return {
       base: writeBase(`${origin}${filledPath}`, writtenPairs),
@@ -1043,52 +1010,13 @@ const compileRowTemplate = ({
     return { url }
   }
 
-  const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
-    const param = ownParams.find((own) => isNamed(pair, own.name))
-
-    // A name escaped where the template writes it otherwise, as `%74ype` for `type`, is read
-    // differently from server to server.
-    if (
-      param &&
-      singleEscapeRegex.test(pair.rawName) &&
-      !isNameOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
-    ) {
-      return
-    }
-
-    // A name in another case, as `TYPE` for `type`, is read differently from server to server.
-    if (param && lenient?.textCase !== true && pair.name !== param.name) {
-      return
-    }
-
-    const flagMatch = pair.rawValue ? undefined : compiled.readFlagName(pair.name, known)
-    const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
-
-    if (!match) {
-      return
-    }
-
-    const values: Array<[name: string, value: string]> = []
-
-    for (const [group, value] of Object.entries(match.groups ?? {})) {
-      values.push([getCaptured(group).name, value])
-    }
-
-    return values
-  }
-
   return {
     rowIndex,
     isAlias,
     text: built.text,
     names: built.names,
-    ownNames,
-    optionalNames: parsed.optionalNames,
-    takenNames: parsed.takenNames,
+    pairs: compiled.pairs,
     hostNames,
-    fixedQuery: fixedParams.map((param) => [param.name, unmarkBraces(param.value)]),
-    valueNames: ownParams.filter((param) => param.value.includes('{')).map((param) => param.name),
-    readOwnPair,
     asGivenRegex,
     getOptionalWwwRegex,
     hostHint: toHostHint(),
@@ -1102,7 +1030,6 @@ const compileRowTemplate = ({
     reservedValueNames: everyReservedName,
     getRawUrl,
     toRawValues,
-    spellUrlPair: compiled.spellUrlPair,
     fixedScheme: jobs.schemeName === undefined ? scheme : undefined,
     toRefusal,
     toRefusedNames,
@@ -1111,12 +1038,8 @@ const compileRowTemplate = ({
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
     restName,
     hasFragment: parsed.fragment !== undefined,
-    nameFlagCount: parsed.nameFlags.length,
-    passedName: parsed.passedName,
+    nameFlagCount: query.nameFlags.length,
     checkNames,
-    isFlagPair: (pair, values) => {
-      return !pair.rawValue && compiled.readFlagName(pair.name, values) !== undefined
-    },
     getUrl,
     fillUrl: (params) => {
       const values = getBuiltCompiled().getValues(params)
@@ -1215,8 +1138,8 @@ const validateTableRows = (
     templates.map(({ rowIndex, built }) => ({
       key: rows[rowIndex].key,
       names: built.names,
-      optionalNames: built.optionalNames,
-      passedName: built.passedName,
+      optionalNames: built.pairs.query.optionalNames,
+      passedName: built.pairs.query.passedName,
     })),
   )
   validateCheckNames(toCheckNames(rows, templates, lenient))
@@ -1275,8 +1198,8 @@ const createTable = <const Row extends UrlRow>({
     return {
       key: rows[template.rowIndex].key,
       names: template.names,
-      optionalNames: template.optionalNames,
-      passedName: template.passedName,
+      optionalNames: template.pairs.query.optionalNames,
+      passedName: template.pairs.query.passedName,
     }
   })
 
@@ -1305,8 +1228,8 @@ const createTable = <const Row extends UrlRow>({
       return right.openDepth - left.openDepth
     }
 
-    const leftNameCount = left.ownNames.length + left.nameFlagCount
-    const rightNameCount = right.ownNames.length + right.nameFlagCount
+    const leftNameCount = left.pairs.query.ownNames.length + left.nameFlagCount
+    const rightNameCount = right.pairs.query.ownNames.length + right.nameFlagCount
 
     if (leftNameCount !== rightNameCount) {
       return rightNameCount - leftNameCount

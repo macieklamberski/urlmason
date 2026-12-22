@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { compileTemplate, parseTemplate, type TemplateRead } from '../templates.js'
 import type { FixedSpelling } from '../utils/escapes.js'
-import type { QueryPair } from '../utils/queries.js'
+import type { Pair } from '../utils/queries.js'
 import { readQuery, type TableUrl, toTableUrl, toWrittenPathOffset } from '../utils/urls.js'
 import type { RawParams, RawRead } from './context.js'
 import { createRawReads, type RawReads, type WrittenMatch } from './raw.js'
@@ -257,7 +257,7 @@ describe('readRawParams', () => {
   it('should write a flag given with an equals sign without it under a loose read', () => {
     const value = 'https://example.com/search?feed='
     const options: RawReadOptions = { isLoose: true }
-    const expected: Array<QueryPair> = [{ text: 'feed', rawName: 'feed', name: 'feed' }]
+    const expected: Array<Pair> = [{ text: 'feed', rawName: 'feed', name: 'feed' }]
 
     const rawRead = readRaw('https://example.com/search?feed', value, options)
 

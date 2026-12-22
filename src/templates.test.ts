@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import type { ParsedPairs } from './pairs.js'
 import { defineTable } from './tables.js'
 import {
   type ListSplit,
@@ -208,7 +209,7 @@ describe('parseTemplate', () => {
 
   it('should read the query parameters the template sets', () => {
     const value = 'https://example.com/feed?alt=rss&id={id}&xml'
-    const expected: ParsedTemplate['params'] = [
+    const expected: ParsedPairs['params'] = [
       {
         name: 'alt',
         value: 'rss',
@@ -234,7 +235,7 @@ describe('parseTemplate', () => {
         isFilled: false,
       },
     ]
-    const params = parseTemplate(value).params
+    const params = parseTemplate(value).pairs.query.params
 
     expect(params).toMatchObject(expected)
   })
@@ -242,7 +243,7 @@ describe('parseTemplate', () => {
   it('should read no parameter from an empty pair of the query', () => {
     const value = 'https://example.com/feed?alt=rss&&page=1'
     const expected = ['alt', 'page']
-    const names = parseTemplate(value).params.map((param) => param.name)
+    const names = parseTemplate(value).pairs.query.params.map((param) => param.name)
 
     expect(names).toEqual(expected)
   })
@@ -390,12 +391,12 @@ describe('parseTemplate', () => {
 
   it('should read the last query name with an asterisk as the passed query', () => {
     const value = 'https://example.com/search{?page,query*}'
-    const expected: Partial<ParsedTemplate> = {
+    const expected: Partial<ParsedPairs> = {
       passedName: 'query',
       optionalNames: ['page'],
     }
 
-    expect(parseTemplate(value)).toMatchObject(expected)
+    expect(parseTemplate(value).pairs.query).toMatchObject(expected)
   })
 
   it('should throw for a passed query whose name a placeholder also reads', () => {

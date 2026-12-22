@@ -1,4 +1,5 @@
 import { isAnyOf } from 'trousse'
+import type { CompiledPairs } from '../pairs.js'
 import type { ReadMatches } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { isNameOf } from '../utils/queries.js'
@@ -6,28 +7,28 @@ import { readQuery, type TableUrl } from '../utils/urls.js'
 import type { RowTemplate, TableContext } from './context.js'
 import type { Gate } from './steps.js'
 
-type SelectorTemplate = Pick<RowTemplate, 'fixedQuery' | 'asGivenRegex' | 'getOptionalWwwRegex'>
+type FixedPairsTemplate = {
+  pairs: { query: Pick<CompiledPairs, 'fixedPairs'> }
+}
+
+type SelectorTemplate = FixedPairsTemplate &
+  Pick<RowTemplate, 'asGivenRegex' | 'getOptionalWwwRegex'>
 
 export type GateContext = Pick<TableContext<UrlRow>, 'lenient'> & {
   rows: Array<Pick<UrlRow, 'key'>>
-  compiledRows: Array<Array<Pick<RowTemplate, 'fixedQuery'>>>
+  compiledRows: Array<Array<FixedPairsTemplate>>
   // The parameters that tell each key's feeds apart, and the templates that set a fixed value.
   keySelectorNames: Record<string, Array<string>>
-  fixedQueryTemplates: Array<SelectorTemplate>
+  fixedPairTemplates: Array<SelectorTemplate>
 }
 
 // A template's read of a URL, with its values after the value steps.
 export type GateRead = {
-  template: Pick<
-    RowTemplate,
-    | 'rowIndex'
-    | 'fixedQuery'
-    | 'valueNames'
-    | 'optionalNames'
-    | 'passedName'
-    | 'readRawParams'
-    | 'toRefusal'
-  >
+  template: Pick<RowTemplate, 'rowIndex' | 'readRawParams' | 'toRefusal'> & {
+    pairs: {
+      query: Pick<CompiledPairs, 'fixedPairs' | 'valueNames' | 'optionalNames' | 'passedName'>
+    }
+  }
   tableUrl: TableUrl
   isWwwOptional: boolean
   matches: ReadMatches
@@ -38,10 +39,12 @@ export type GateRead = {
 // A parameter that the templates of a key set to different fixed values, or that only some of
 // them set, tells that key's feeds apart, as `alt=rss` beside a row with no `alt`. Under
 // another value it names a feed no row knows.
-const getSelectorNames = (keyTemplates: Array<Pick<RowTemplate, 'fixedQuery'>>): Array<string> => {
-  const fixedNames = keyTemplates.flatMap((template) => template.fixedQuery.map(([name]) => name))
-  const getFixedValues = (template: Pick<RowTemplate, 'fixedQuery'>, name: string): string => {
-    const values = template.fixedQuery
+const getSelectorNames = (keyTemplates: Array<FixedPairsTemplate>): Array<string> => {
+  const fixedNames = keyTemplates.flatMap((template) => {
+    return template.pairs.query.fixedPairs.map(([name]) => name)
+  })
+  const getFixedValues = (template: FixedPairsTemplate, name: string): string => {
+    const values = template.pairs.query.fixedPairs
       .filter(([fixedName]) => fixedName === name)
       .map(([, value]) => value)
 
@@ -65,11 +68,11 @@ export const createGateContext = (
       return [key, getSelectorNames(keyEntries.flatMap(([, templates]) => templates))]
     }),
   )
-  const fixedQueryTemplates = context.compiled.filter(
-    (candidate) => candidate.fixedQuery.length > 0,
-  )
+  const fixedPairTemplates = context.compiled.filter((candidate) => {
+    return candidate.pairs.query.fixedPairs.length > 0
+  })
 
-  return { ...context, keySelectorNames, fixedQueryTemplates }
+  return { ...context, keySelectorNames, fixedPairTemplates }
 }
 
 // A fixed value in another case, as `type=Post` for `type=post`, can be another feed on the
@@ -87,15 +90,15 @@ const getPathSelectorNames = (
   context: GateContext,
   isCaseFree: boolean,
 ): Array<string> => {
-  return context.fixedQueryTemplates
+  return context.fixedPairTemplates
     .filter((candidate) => {
       const regex = read.isWwwOptional ? candidate.getOptionalWwwRegex() : candidate.asGivenRegex
 
       return regex.test(read.tableUrl.hostPath)
     })
-    .flatMap((candidate) => candidate.fixedQuery)
+    .flatMap((candidate) => candidate.pairs.query.fixedPairs)
     .filter(([name, value]) => {
-      return !read.template.fixedQuery.some(([ownName, ownValue]) => {
+      return !read.template.pairs.query.fixedPairs.some(([ownName, ownValue]) => {
         return isNameOf(name, ownName) && isSameFixedValue(value, ownValue, isCaseFree)
       })
     })
@@ -121,14 +124,15 @@ const hasUnlistedSelector = (
   ]
 
   // A passed query takes every parameter, so none names a feed the row doesn't know.
-  if (names.length === 0 || template.passedName !== undefined) {
+  if (names.length === 0 || template.pairs.query.passedName !== undefined) {
     return false
   }
 
   const rowFixedQuery = context.compiledRows[template.rowIndex].flatMap(
-    (candidate) => candidate.fixedQuery,
+    (candidate) => candidate.pairs.query.fixedPairs,
   )
-  const openNames = [...template.valueNames, ...template.optionalNames]
+  const { valueNames, optionalNames } = template.pairs.query
+  const openNames = [...valueNames, ...optionalNames]
 
   return [...readQuery(tableUrl).searchParams].some(([name, value]) => {
     const isSelectorName = isNameOf(name, names)

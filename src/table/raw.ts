@@ -1,31 +1,14 @@
-import { decodeFormPart, isPresent, setKey } from 'trousse'
+import { isPresent, setKey } from 'trousse'
 import {
   type CompiledTemplate,
   encodeLiteral,
   type ParsedTemplate,
   type TemplatePart,
 } from '../templates.js'
-import type { UrlEncoding } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
-import {
-  type FixedSpelling,
-  isSpelledAs,
-  toDecodedText,
-  toFoldedEscapes,
-  toLowerCaseValue,
-  toSpacedText,
-  toUpperCaseEscapes,
-} from '../utils/escapes.js'
-import { toWrittenLength, toWrittenOffset } from '../utils/paths.js'
-import {
-  isMultiSegment,
-  mapTemplate,
-  openTailName,
-  placeholderRegex,
-  toBareName,
-} from '../utils/placeholders.js'
-import { isNamed, isNameOf, type QueryPair, toFlagNames, toPair } from '../utils/queries.js'
-import type { MapText } from '../utils/texts.js'
+import { type FixedSpelling, isSpelledAs, toLowerCaseValue } from '../utils/escapes.js'
+import { toWrittenOffset } from '../utils/paths.js'
+import { isMultiSegment, openTailName, toPieces } from '../utils/placeholders.js'
 import { readQuery, readWrittenRest, toUrlJobValues, toWrittenPathOffset } from '../utils/urls.js'
 import type { RawParams, RowTemplate } from './context.js'
 
@@ -65,6 +48,16 @@ export type RawContext = {
   pipeNames: Array<string>
 }
 
+// A part of a URL as written, its values in their spelling, and the values set in the raw values.
+export type RawPartReads = {
+  readWrittenPart: (writtenPart: WrittenPart) => WrittenMatch | undefined
+  respellValues: (
+    match: WrittenMatch,
+    lowercaseNames: Array<string>,
+  ) => Pick<WrittenMatch, 'groups'> & { text: string }
+  readRawGroups: (rawParams: RawParams, groups?: Record<string, string>) => boolean
+}
+
 // The raw read of a template, and the read of one part of a URL as written it runs on.
 export type RawReads = {
   readWrittenPart: (writtenPart: WrittenPart) => WrittenMatch | undefined
@@ -74,13 +67,10 @@ export type RawReads = {
 const slashRunRegex = /\/{2,}/g
 const trailingSlashesRegex = /\/+$/
 
-const encodings: Array<UrlEncoding> = ['pretty', 'strict']
-
 export const createRawReads = (context: RawContext): RawReads => {
   const { parsed, compiled, isSlashRun, isSlashFree, hasSlash, pathEndName, pipeNames } = context
   const { path, isOpen, jobs, restName } = parsed
   const { getCaptured } = compiled
-  const ownParams = compiled.params
 
   // A name the template holds twice reads one value, so two different ones read nothing. A list
   // read under the slash run mark holds one slash between its segments, as its main URL writes it.
@@ -145,26 +135,10 @@ export const createRawReads = (context: RawContext): RawReads => {
     return hasSlash ? `${bare}/` : bare
   }
 
-  // A text split at its placeholders, its fixed text as `mapLiteral` writes it.
-  const toPieces = (text: string, mapLiteral: MapText): Array<string> => {
-    return text.split(placeholderRegex).map((piece, index) => {
-      return index % 2 === 1 ? piece : mapLiteral(piece)
-    })
-  }
   const pathPieces = toPieces(path, (literal) => encodeLiteral(literal, 'path'))
   const fragmentPieces = toPieces(parsed.fragment ?? '', (literal) => {
     return encodeLiteral(literal, 'fragment')
   })
-  // A query value as the template writes it, and as a loose read takes it.
-  const queryPieces = Object.fromEntries(
-    ownParams.map((param) => [
-      param.name,
-      {
-        written: toPieces(param.rawValue, compiled.encodeFixedQueryText),
-        loose: toPieces(param.value, compiled.encodeQueryText),
-      },
-    ]),
-  )
   // A value that ends the path takes a slash behind it as its own.
   const pathEndNames = [pathEndName, restName].filter(isPresent)
 
@@ -255,35 +229,12 @@ export const createRawReads = (context: RawContext): RawReads => {
     isFlagFolded = false,
   ) => {
     const { url } = tableUrl
-    const givenPairs = readQuery(tableUrl).pairs
-    // A `+` in a query value is a space, as the decoded read takes it.
-    const pairs = isLoose
-      ? givenPairs.map((pair) => {
-          if (!pair.rawValue?.includes('+')) {
-            return pair
-          }
-
-          return toPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
-        })
-      : givenPairs
-    // A name and fixed text with each escaped letter past ASCII as the `i` flag folds it.
-    const toFolded: MapText = (text) => (isFlagFolded ? toFoldedEscapes(text) : text)
     const spelling: FixedSpelling = {
       isCaseFree,
       isFlagFolded,
       isLoose,
       isRun: isRespelled && isSlashRun,
       isSlashEscapable: false,
-    }
-    const queryPart = (text: string): Omit<WrittenPart, 'match' | 'pieces'> => {
-      return {
-        part: 'query',
-        text,
-        start: 0,
-        end: text.length,
-        toOffset: (offset) => toWrittenLength(text, offset, decodeFormPart),
-        spelling: { ...spelling, isRun: false, isSlashEscapable: true },
-      }
     }
     const { hostname, path: writtenPath } = tableUrl
     const hostMatch = matches.hostPath
@@ -350,209 +301,20 @@ export const createRawReads = (context: RawContext): RawReads => {
       return
     }
 
-    const respelledPairs = [...pairs]
-    // A parameter given twice or in another spelling than the row's, as another case, is read
-    // differently from server to server. `id%FF` and `id%EF%BF%BD` are one name to a server that
-    // reads an escape no UTF-8 holds as U+FFFD.
-    const decodedNames = pairs.map((pair) => toDecodedText(pair.name))
-    const isGivenOnce = (name: string, spellings: Array<string>): boolean => {
-      const decodedName = toDecodedText(name)
-      const named = pairs.filter((_, index) => isNameOf(decodedNames[index], decodedName))
-
-      const isSpelled = (pair: QueryPair): boolean => {
-        const rawName = toFolded(toUpperCaseEscapes(pair.rawName))
-        const folded = spellings.map(toFolded)
-
-        return isCaseFree ? isNameOf(rawName, folded) : folded.includes(rawName)
-      }
-
-      const isOnce =
-        named.length < 2 || (isLoose && named.every((pair) => pair.rawValue === named[0].rawValue))
-
-      return isOnce && named.every(isSpelled)
-    }
-
-    // The value of a pair the read lowercased, written in lowercase in the pair too.
-    const lowercasePair = (index: number): string => {
-      const { rawName, rawValue = '' } = pairs[index]
-      const value = toLowerCaseValue(rawValue)
-
-      if (value !== rawValue) {
-        respelledPairs[index] = toPair(`${rawName}=${value}`)
-      }
-
-      return value
-    }
-
-    for (const name of parsed.optionalNames) {
-      const index = pairs.findIndex((given) => isNamed(given, name))
-
-      if (!isGivenOnce(name, [name])) {
-        return
-      }
-
-      if (index === -1 || params[name] === undefined) {
-        continue
-      }
-
-      const value = lowercaseNames.includes(name)
-        ? lowercasePair(index)
-        : (pairs[index].rawValue ?? '')
-
-      setKey(rawParams, name, { value, part: 'query' })
-    }
-
-    for (const param of ownParams) {
-      // The author's own spelling of the name counts, as `a%b` beside its written `a%25b`.
-      if (!isGivenOnce(param.name, [param.writtenName, param.rawName])) {
-        return
-      }
-
-      // The row took the URL, so a pair under each own name is there.
-      const index = pairs.findIndex((pair) => isNamed(pair, param.name))
-      const { rawName, rawValue } = pairs[index]
-
-      // The read took the URL, so a flag's pair holds no value.
-      if (param.isFlag) {
-        // A flag written with an equals sign and no value, as `?xml=`, is the flag, read loosely
-        // since the main URL writes it without the sign.
-        if (rawValue !== undefined) {
-          if (!isLoose) {
-            return
-          }
-
-          respelledPairs[index] = toPair(rawName)
-        }
-
-        continue
-      }
-
-      const decodedMatch = matches.params?.[param.name]
-      const pieces = queryPieces[param.name]
-      // The decoded read took this pair, so it has a value and a match. The check narrows the type.
-      const queryMatch =
-        rawValue === undefined || !decodedMatch
-          ? undefined
-          : readWrittenPart({
-              ...queryPart(rawValue),
-              match: decodedMatch,
-              pieces: isLoose ? pieces.loose : pieces.written,
-            })
-
-      if (!queryMatch) {
-        return
-      }
-
-      const respelledValue = respellValues(queryMatch, lowercaseNames)
-
-      if (!readRawGroups(rawParams, respelledValue.groups)) {
-        return
-      }
-
-      if (respelledValue.text !== rawValue) {
-        respelledPairs[index] = toPair(`${rawName}=${respelledValue.text}`)
-      }
-    }
-
-    const flagNames = toFlagNames(pairs)
-    // The decoded read decides which pair each flag takes, and the pair has to be written as the
-    // template writes the flag.
-    const flagIndexes = compiled.claimFlags(flagNames, params)
-
-    for (const [flagIndex, flag] of compiled.nameFlags.entries()) {
-      const index = flagIndexes[flagIndex]
-      const decodedMatch = matches.flags?.[flagIndex]
-      // The name is compared whole below, so its fixed text needs no comparison of its own. The
-      // decoded read claimed a pair and a match for each flag, so the check narrows the type.
-      const flagMatch =
-        index === -1 || !decodedMatch
-          ? undefined
-          : readWrittenPart({ ...queryPart(pairs[index].rawName), match: decodedMatch })
-
-      // A flag written with an equals sign and no value, as `?article12=`, is read loosely.
-      if (!flagMatch || (pairs[index].rawValue !== undefined && !isLoose)) {
-        return
-      }
-
-      // A flag's name is a parameter's name, a value it holds included, so one escaped where a
-      // build writes it otherwise, as `%61rticle12` or `article%312` for `article{id}`, is read
-      // differently from server to server. The template's own spelling of its fixed text counts.
-      const { rawName } = pairs[index]
-      const groups = Object.entries(flagMatch.groups ?? {})
-      // The name a build writes in an encoding, its fixed text as the build or the template does.
-      const toName = (encoding: UrlEncoding, isFixedAsWritten: boolean): string => {
-        const spell: MapText = (text) => compiled.spellUrlText(text, 'queryName', encoding)
-        const values: Record<string, string> = {}
-
-        for (const [group, text] of groups) {
-          setKey(values, getCaptured(group).name, spell(text))
-        }
-
-        return mapTemplate(
-          flag.rawText,
-          (name) => values[toBareName(name)] ?? '',
-          isFixedAsWritten ? (fixed) => fixed : spell,
-        )
-      }
-      const toCompared = (text: string): string => {
-        const upper = toFolded(toUpperCaseEscapes(text))
-
-        return isCaseFree ? upper.toLowerCase() : upper
-      }
-      const names = encodings.flatMap((encoding) => [
-        toName(encoding, false),
-        toName(encoding, true),
-      ])
-
-      if (!names.some((name) => toCompared(name) === toCompared(rawName))) {
-        return
-      }
-
-      const respelledName = respellValues(flagMatch, lowercaseNames)
-
-      if (!readRawGroups(rawParams, respelledName.groups)) {
-        return
-      }
-
-      // The flag is written as a build writes it, without an equals sign, its values as read.
-      const valueTexts: Record<string, string> = {}
-
-      for (const [group, text] of Object.entries(respelledName.groups)) {
-        setKey(valueTexts, getCaptured(group).name, text)
-      }
-
-      const builtName = mapTemplate(
-        flag.rawText,
-        (name) => valueTexts[toBareName(name)] ?? '',
-        compiled.encodeFixedQueryName,
-      )
-
-      respelledPairs[index] = toPair(builtName)
-    }
-
-    // A flag given twice, as `?article12&%61rticle12`, is read differently from server to server,
-    // but a loose read takes a copy spelled as the flag it read, as a parameter's.
-    const claimedNames = flagIndexes.map((index) => pairs[index]?.rawName)
-    const hasFlagCopy = flagNames.some((name, index) => {
-      return (
-        name !== undefined &&
-        !flagIndexes.includes(index) &&
-        compiled.readFlagName(name, params) !== undefined &&
-        !(isLoose && claimedNames.includes(pairs[index].rawName))
-      )
+    const respelledPairs = compiled.pairs.query.readRaw({
+      pairs: readQuery(tableUrl).pairs,
+      matches,
+      values: params,
+      lowercaseNames,
+      rawParams,
+      spelling,
+      readWrittenPart,
+      respellValues,
+      readRawGroups,
     })
 
-    if (hasFlagCopy) {
+    if (!respelledPairs) {
       return
-    }
-
-    // A passed query takes every pair no other part of the template names.
-    if (parsed.passedName !== undefined && lowercaseNames.includes(parsed.passedName)) {
-      for (const [index, pair] of pairs.entries()) {
-        if (!flagIndexes.includes(index) && !isNamed(pair, parsed.takenNames)) {
-          lowercasePair(index)
-        }
-      }
     }
 
     let hash: string | undefined
