@@ -1,6 +1,6 @@
+import type { CompiledPairs } from '../pairs.js'
 import type { CheckNames } from '../rules.js'
 import type {
-  CompiledTemplate,
   ParsedTemplate,
   ReadMatches,
   TemplateJobs,
@@ -41,6 +41,8 @@ export type RowTemplate = {
   restName?: string
   // The pairs no other part of the template names, as `query` of `{?query*}`.
   passedName?: string
+  // The query names a URL may leave out: the optional ones, then the passed one.
+  carriedNames: Array<string>
   // The query parameters the template sets itself.
   ownNames: Array<string>
   // The placeholders of the host, which a URL reads in any case.
@@ -143,7 +145,7 @@ export type RowTemplate = {
   // The template's URL with values written as they were read, and the pairs no row names kept.
   getRawUrl: (rawRead: RawRead, keptPairs: Array<QueryPair>) => RawUrl | undefined
   // A pair as a URL spells it, in the spelling a build of the row writes.
-  spellUrlPair: CompiledTemplate['spellUrlPair']
+  spellUrlPair: CompiledPairs['spellPair']
 }
 
 // A template's URL for the values, or why the values build none. A value the types or a table

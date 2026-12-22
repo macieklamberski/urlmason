@@ -1,7 +1,6 @@
-import { isAnyOf } from 'trousse'
+import { hasUnlistedPair, toOtherFixedNames, toSelectorNames } from '../pairs.js'
 import type { ReadMatches } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
-import { isNameOf } from '../utils/queries.js'
 import { readQuery, type TableUrl } from '../utils/urls.js'
 import type { RowTemplate, TableContext } from './context.js'
 import type { Gate } from './steps.js'
@@ -36,21 +35,9 @@ export type GateRead = {
 }
 
 // A parameter that the templates of a key set to different fixed values, or that only some of
-// them set, tells that key's feeds apart, as `alt=rss` beside a row with no `alt`. Under
-// another value it names a feed no row knows.
+// them set, tells that key's feeds apart. Under another value it names a feed no row knows.
 const getSelectorNames = (keyTemplates: Array<Pick<RowTemplate, 'fixedQuery'>>): Array<string> => {
-  const fixedNames = keyTemplates.flatMap((template) => template.fixedQuery.map(([name]) => name))
-  const getFixedValues = (template: Pick<RowTemplate, 'fixedQuery'>, name: string): string => {
-    const values = template.fixedQuery
-      .filter(([fixedName]) => fixedName === name)
-      .map(([, value]) => value)
-
-    return JSON.stringify([...values].sort((left, right) => left.localeCompare(right)))
-  }
-
-  return [...new Set(fixedNames)].filter((name) => {
-    return new Set(keyTemplates.map((template) => getFixedValues(template, name))).size > 1
-  })
+  return toSelectorNames(keyTemplates.map((template) => template.fixedQuery))
 }
 
 export const createGateContext = (
@@ -72,14 +59,6 @@ export const createGateContext = (
   return { ...context, keySelectorNames, fixedQueryTemplates }
 }
 
-// A fixed value in another case, as `type=Post` for `type=post`, can be another feed on the
-// server, so only the fixed case mark reads it as the same.
-const isSameFixedValue = (value: string, fixedValue: string, isCaseFree: boolean): boolean => {
-  return isCaseFree
-    ? isAnyOf(value, fixedValue, (text) => text.toLowerCase())
-    : value === fixedValue
-}
-
 // A parameter another template taking the same host and path sets to a value this one does
 // not set, tells the two apart too, also across keys, as `type=comments` on `/feed`.
 const getPathSelectorNames = (
@@ -93,13 +72,9 @@ const getPathSelectorNames = (
 
       return regex.test(read.tableUrl.hostPath)
     })
-    .flatMap((candidate) => candidate.fixedQuery)
-    .filter(([name, value]) => {
-      return !read.template.fixedQuery.some(([ownName, ownValue]) => {
-        return isNameOf(name, ownName) && isSameFixedValue(value, ownValue, isCaseFree)
-      })
+    .flatMap((candidate) => {
+      return toOtherFixedNames(candidate.fixedQuery, read.template.fixedQuery, isCaseFree)
     })
-    .map(([name]) => name)
 }
 
 const hasUnlistedSelector = (
@@ -128,19 +103,13 @@ const hasUnlistedSelector = (
   const rowFixedQuery = context.compiledRows[template.rowIndex].flatMap(
     (candidate) => candidate.fixedQuery,
   )
-  const openNames = [...template.valueNames, ...template.optionalNames]
 
-  return [...readQuery(tableUrl).searchParams].some(([name, value]) => {
-    const isSelectorName = isNameOf(name, names)
-    const isOpenName = isNameOf(name, openNames)
-
-    if (!isSelectorName || isOpenName) {
-      return false
-    }
-
-    return !rowFixedQuery.some(([fixedName, fixedValue]) => {
-      return isNameOf(name, fixedName) && isSameFixedValue(value, fixedValue, isCaseFree)
-    })
+  return hasUnlistedPair({
+    searchParams: readQuery(tableUrl).searchParams,
+    selectorNames: names,
+    openNames: [...template.valueNames, ...template.optionalNames],
+    fixedPairs: rowFixedQuery,
+    isCaseFree,
   })
 }
 

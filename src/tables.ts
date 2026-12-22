@@ -1,8 +1,6 @@
 import {
-  decodeFormPart,
   decodePercent,
   isAnyOf,
-  isPlainObject,
   isPresent,
   isString,
   omit,
@@ -12,16 +10,23 @@ import {
   trimObject,
 } from 'trousse'
 import {
+  toFixedPairs,
+  toPairParts,
+  toPairsShape,
+  toPassedPairs,
+  toValuePairNames,
+  validateEntityNames,
+  validateSemicolons,
+} from './pairs.js'
+import {
   type CheckNames,
   validateCaseMark,
   validateCheckNames,
   validateDefaults,
-  validateEntityNames,
   validateHostEntries,
   validateListNames,
   validateListSplit,
   validateOpenTail,
-  validateSemicolons,
   validateTenantHost,
 } from './rules.js'
 import { createBuilds } from './table/builds.js'
@@ -77,12 +82,7 @@ import {
   type RowCheckFunction,
   toCheckFunctions,
 } from './utils/checks.js'
-import {
-  isUtf8Text,
-  singleEscapeRegex,
-  toLowerCaseValue,
-  toUpperCaseEscapes,
-} from './utils/escapes.js'
+import { isUtf8Text, toLowerCaseValue } from './utils/escapes.js'
 import {
   dropWww,
   getListedDomain,
@@ -106,7 +106,7 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { appendValue, isNamed, isNameOf, toPair, writeBase } from './utils/queries.js'
+import { writeBase } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
 import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
@@ -207,8 +207,7 @@ const toTemplateNames = (built: ParsedTemplate): TemplateNames => {
   return {
     checkNames: [
       ...built.names.map(toBareName),
-      ...parsed.optionalNames,
-      ...(parsed.passedName === undefined ? [] : [parsed.passedName]),
+      ...parsed.carriedNames,
       ...(parsed.isOpen ? [openTailName] : []),
     ],
     reservedNames: [...parsed.reservedNames, ...parsed.fragmentReservedNames],
@@ -241,11 +240,7 @@ const hasNonUtf8Value = (template: RowTemplate, rawRead: RawRead): boolean => {
   const values = Object.entries(rawRead.params)
     .filter(([name]) => !template.reservedValueNames.includes(name))
     .map(([, param]) => param.value)
-  // A passed query takes every pair no other part of the template names.
-  const passedPairs =
-    template.passedName === undefined
-      ? []
-      : rawRead.pairs.filter((pair) => !isNamed(pair, template.takenNames))
+  const passedPairs = toPassedPairs(template, rawRead.pairs)
 
   return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
 }
@@ -349,7 +344,6 @@ const compileRowTemplate = ({
 
     return builtCompiled
   }
-  const ownParams = compiled.params
   const { getCaptured } = compiled
   const toRefusal = (listParams: Record<string, UrlValue>): BuiltUrl['refusal'] => {
     const params = toCheckParams(listParams)
@@ -456,17 +450,8 @@ const compileRowTemplate = ({
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = toTemplateNames(built).reservedNames
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
-  // A flag's value sits in its name, so it is spelled as a name.
-  const flagValueNames = new Set(parsed.nameFlags.flatMap(toPlaceholderNames))
   const pipeNames = isPipeFree ? everyReservedName : []
-  const fixedParams = ownParams.filter((param) => !param.value.includes('{'))
-  const flagShapes = parsed.nameFlags.map((text) =>
-    text.replace(placeholderRegex, toShapePlaceholder),
-  )
-  const shapeNames = [...ownNames, ...flagShapes]
-    .map((name) => name.toLowerCase())
-    .sort((left, right) => left.localeCompare(right))
-  const shapeQuery = shapeNames.join('&')
+  const shapeQuery = toPairsShape(parsed)
   // The shape leaves the trailing slash out, so a twin under the slash mark shares it, and two
   // templates that take one URL take it on one host.
   const readPath = path.replace(trailingSlashRegex, '')
@@ -474,9 +459,7 @@ const compileRowTemplate = ({
   // A read takes a URL under either scheme and a parameter by its name, so neither is text that
   // stands where another template takes a value.
   const fixedText = unmarkBraces(
-    [host, readPath, ...parsed.nameFlags, ...ownParams.map((param) => param.value)]
-      .join('')
-      .replace(placeholderRegex, ''),
+    [host, readPath, ...toPairParts(parsed)].join('').replace(placeholderRegex, ''),
   )
   // A `#` is in no template, so an open template shares its shape with no template that is not.
   const shape = `${shapePath}${isOpenEnded ? '#' : ''}?${shapeQuery}`
@@ -825,7 +808,10 @@ const compileRowTemplate = ({
     }
 
     if (!listNames.has(name)) {
-      return compiled.spellUrlText(value, flagValueNames.has(name) ? 'queryName' : part)
+      // A flag's value sits in its name, so it is spelled as a name.
+      return compiled.query.nameValueNames.includes(name)
+        ? compiled.query.spellText(value, true)
+        : compiled.spellUrlText(value, part)
     }
 
     return value
@@ -853,23 +839,10 @@ const compileRowTemplate = ({
       setKey(rawValues, 'base', [...origin.writtenBase])
     }
 
-    const passed = parsed.passedName === undefined ? undefined : rawRead.values[parsed.passedName]
+    const rawPassed = compiled.query.readRawPassed(rawRead.pairs, rawRead.values)
 
-    if (parsed.passedName !== undefined && isPlainObject(passed)) {
-      const toRawItems = (name: string): string | Array<string> => {
-        const items = rawRead.pairs.filter((pair) => isNamed(pair, name))
-        const texts = items.map((pair) => pair.rawValue ?? '')
-
-        return texts.length === 1 ? texts[0] : texts
-      }
-
-      const names = Object.keys(passed)
-
-      setKey(
-        rawValues,
-        parsed.passedName,
-        Object.fromEntries(names.map((name) => [name, toRawItems(name)])),
-      )
+    if (rawPassed) {
+      setKey(rawValues, ...rawPassed)
     }
 
     return rawValues
@@ -916,31 +889,7 @@ const compileRowTemplate = ({
       return fill(text, part, (literal) => encodeLiteral(literal, part))
     }
     const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
-    const pairs = ownParams.map((own) => {
-      if (!own.isFilled) {
-        return own.pair
-      }
-
-      return appendValue(own.pair, fill(own.rawValue, 'query', compiled.encodeFixedQueryText))
-    })
-
-    for (const { rawText } of compiled.nameFlags) {
-      pairs.push(compiled.toWrittenPair(fill(rawText, 'query', compiled.encodeFixedQueryName)))
-    }
-
-    for (const name of parsed.optionalNames) {
-      if (!rawParams[name]) {
-        continue
-      }
-
-      const value = fillValue(name, 'query')
-      // A name the URL gives with no `=` is written with none.
-      const isBare =
-        !value && rawRead.pairs.some((pair) => pair.name === name && pair.rawValue === undefined)
-
-      pairs.push(toPair(isBare ? name : `${name}=${value}`))
-    }
-
+    const pairs = compiled.query.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
     const filledPath = fillText(path, 'path')
     const hash =
       parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
@@ -950,7 +899,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const writtenPairs = compiled.orderPairs([...pairs, ...keptPairs], rawRead.values)
+    const writtenPairs = compiled.query.orderPairs([...pairs, ...keptPairs], rawRead.values)
 
     return {
       base: writeBase(`${origin}${filledPath}`, writtenPairs),
@@ -1044,37 +993,7 @@ const compileRowTemplate = ({
   }
 
   const readOwnPair: RowTemplate['readOwnPair'] = (pair, known) => {
-    const param = ownParams.find((own) => isNamed(pair, own.name))
-
-    // A name escaped where the template writes it otherwise, as `%74ype` for `type`, is read
-    // differently from server to server.
-    if (
-      param &&
-      singleEscapeRegex.test(pair.rawName) &&
-      !isNameOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
-    ) {
-      return
-    }
-
-    // A name in another case, as `TYPE` for `type`, is read differently from server to server.
-    if (param && lenient?.textCase !== true && pair.name !== param.name) {
-      return
-    }
-
-    const flagMatch = pair.rawValue ? undefined : compiled.readFlagName(pair.name, known)
-    const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
-
-    if (!match) {
-      return
-    }
-
-    const values: Array<[name: string, value: string]> = []
-
-    for (const [group, value] of Object.entries(match.groups ?? {})) {
-      values.push([getCaptured(group).name, value])
-    }
-
-    return values
+    return compiled.query.readOwnPair(pair, known, lenient?.textCase === true)
   }
 
   return {
@@ -1086,8 +1005,9 @@ const compileRowTemplate = ({
     optionalNames: parsed.optionalNames,
     takenNames: parsed.takenNames,
     hostNames,
-    fixedQuery: fixedParams.map((param) => [param.name, unmarkBraces(param.value)]),
-    valueNames: ownParams.filter((param) => param.value.includes('{')).map((param) => param.name),
+    carriedNames: parsed.carriedNames,
+    fixedQuery: toFixedPairs(parsed),
+    valueNames: toValuePairNames(parsed),
     readOwnPair,
     asGivenRegex,
     getOptionalWwwRegex,
@@ -1102,7 +1022,7 @@ const compileRowTemplate = ({
     reservedValueNames: everyReservedName,
     getRawUrl,
     toRawValues,
-    spellUrlPair: compiled.spellUrlPair,
+    spellUrlPair: compiled.query.spellPair,
     fixedScheme: jobs.schemeName === undefined ? scheme : undefined,
     toRefusal,
     toRefusedNames,
@@ -1114,9 +1034,7 @@ const compileRowTemplate = ({
     nameFlagCount: parsed.nameFlags.length,
     passedName: parsed.passedName,
     checkNames,
-    isFlagPair: (pair, values) => {
-      return !pair.rawValue && compiled.readFlagName(pair.name, values) !== undefined
-    },
+    isFlagPair: compiled.query.isFlagPair,
     getUrl,
     fillUrl: (params) => {
       const values = getBuiltCompiled().getValues(params)

@@ -9,9 +9,22 @@ import {
 } from 'trousse'
 import type { UrlMap, UrlValue } from '../types.js'
 import { isMultiSegment } from './placeholders.js'
+import type { MapText } from './texts.js'
 
 // A lone surrogate, as text cut inside an emoji, has no UTF-8 form.
 const loneSurrogateRegex = /\p{Cs}/u
+
+// A value in a slot of one value, as `{id}`. A list is its items joined by commas, each item's own
+// commas encoded, so the separators stay apart from them.
+export const encodeSlot = (value: UrlValue, encode: MapText): string => {
+  const items = isPlainObject(value) ? toMapItems(value) : value
+
+  if (!Array.isArray(items)) {
+    return encode(items)
+  }
+
+  return items.map((item) => encode(item).replaceAll(',', '%2C')).join(',')
+}
 
 // A map as the names and values it holds, one after another, as `['lang', 'en']`.
 export const toMapItems = (map: UrlMap): Array<string> => {

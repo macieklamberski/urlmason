@@ -14,7 +14,6 @@ import {
   toBareName,
   toPlaceholderNames,
 } from './utils/placeholders.js'
-import { isEntityText } from './utils/queries.js'
 import { endAnchorRegex, groupReferenceRegex } from './utils/regexes.js'
 import { isTypedValue } from './utils/values.js'
 
@@ -338,60 +337,6 @@ export const validateReservedPlacement = (placement: ReservedPlacement): void =>
   }
 }
 
-// `{?a,b}` reads a template with no query, and `{&a,b}` one with a query.
-export const validateOptionalPlacement = (
-  template: string,
-  operator: string | undefined,
-  search: string | undefined,
-): void => {
-  if (operator !== undefined && (operator === '?') === Boolean(search)) {
-    throwInvalidTemplate(template)
-  }
-}
-
-// A placeholder names a parameter only in a flag, as `?article{id}`, and never one with a value,
-// as `?{name}=1`. A flag never writes one escaped, as `?%7Bname%7D`, which a value holds as fixed
-// text. A list in the query is built joined by commas and read back as one value.
-export const validateQueryPlaceholders = (
-  template: string,
-  nameFlags: Array<string>,
-  valueEntries: Array<[string, string]>,
-  search: string | undefined,
-): void => {
-  const countPlaceholders = (text: string): number => {
-    return toPlaceholderNames(text).length
-  }
-  const decodedTexts = [...nameFlags, ...valueEntries.flat()]
-  const decodedCount = decodedTexts.reduce((count, text) => count + countPlaceholders(text), 0)
-  // An escaped brace in a name decodes to a placeholder the template does not write, as `%7Bid%7D`.
-  const isEscapedPlaceholder = decodedCount !== countPlaceholders(search ?? '')
-
-  const hasNamedValue = valueEntries.some(([name]) => name.includes('{'))
-
-  if (isEscapedPlaceholder || hasNamedValue || search?.includes('{/')) {
-    throwInvalidTemplate(template)
-  }
-}
-
-// A name read from the query and a placeholder of the same name would give one value two sources.
-export const validateQueryValueNames = (names: TemplateNameLists): void => {
-  const otherNames = new Set([...names.placeholderNames, ...names.reservedNames])
-
-  if (names.queryValueNames.some((name) => otherNames.has(name))) {
-    throwInvalidTemplate(names.template)
-  }
-}
-
-// A parameter the template names twice, as `types=page&types=post`, has no one value to read.
-export const validateParamNames = (template: string, paramNames: Array<string>): void => {
-  // Query names match in any case, so `a` and `A` name one parameter.
-  const names = paramNames.map((name) => name.toLowerCase())
-
-  if (new Set(names).size !== names.length) {
-    throwInvalidTemplate(template)
-  }
-}
-
 // A name `Object.prototype` holds, as `constructor`, is found on every object of values, so a read
 // never takes it and a build given no value writes the member the object inherits.
 export const validatePrototypeNames = (names: TemplateNameLists): void => {
@@ -485,36 +430,6 @@ export const validateListSplit = (
 
   if (!checkNames.includes(listSplit.list) && !checkNames.includes(listSplit.reserved)) {
     throw new Error(t(locales.errors.uncheckedListSplit, { key, ...listSplit }))
-  }
-}
-
-// Behind another pair a name that starts with `amp;` is written `&amp;`, which a table under the
-// mark reads as `&`.
-export const validateEntityNames = (
-  key: string,
-  parsed: ParsedTemplate,
-  isMarked: boolean,
-): void => {
-  if (!isMarked) {
-    return
-  }
-
-  const names = [...parsed.params.map((param) => param.name), ...parsed.nameFlags]
-  const name = names.find(isEntityText)
-
-  if (name !== undefined) {
-    throw new Error(t(locales.errors.ampersandEntityName, { key, name }))
-  }
-}
-
-// A `;` the row writes in its own query is a separator to a table under the mark.
-export const validateSemicolons = (
-  key: string,
-  search: string | undefined,
-  lenient: UrlLenient | undefined,
-): void => {
-  if (lenient?.semicolonSeparator === true && search?.includes(';')) {
-    throw new Error(t(locales.errors.semicolonInQuery, { key }))
   }
 }
 

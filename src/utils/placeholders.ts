@@ -73,3 +73,10 @@ export const mapTemplate = (
     })
     .join('')
 }
+
+// A text split at its placeholders, its fixed text as `mapLiteral` writes it.
+export const toPieces = (text: string, mapLiteral: MapText): Array<string> => {
+  return text.split(placeholderRegex).map((piece, index) => {
+    return index % 2 === 1 ? piece : mapLiteral(piece)
+  })
+}

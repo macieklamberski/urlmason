@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  validateEntityNames,
+  validateOptionalPlacement,
+  validateParamNames,
+  validateQueryPlaceholders,
+  validateQueryValueNames,
+  validateSemicolons,
+} from './pairs.js'
+import {
   type CheckNames,
   type NamedTemplate,
   type ReservedPlacement,
@@ -12,7 +20,6 @@ import {
   validateCheckRegexAnchors,
   validateCheckRegexFlags,
   validateDotSegments,
-  validateEntityNames,
   validateExpressions,
   validateFragment,
   validateHostEnd,
@@ -25,15 +32,10 @@ import {
   validateListSplit,
   validateOldSpellings,
   validateOpenTail,
-  validateOptionalPlacement,
-  validateParamNames,
   validatePatternGroups,
   validatePrototypeNames,
-  validateQueryPlaceholders,
-  validateQueryValueNames,
   validateReservedNames,
   validateReservedPlacement,
-  validateSemicolons,
   validateTemplateMatch,
   validateTenantHost,
 } from './rules.js'
