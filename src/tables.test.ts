@@ -1699,6 +1699,24 @@ describe('defineTable', () => {
       },
     )
 
+    itBoth.each([['{?t}'], ['{?rest*}']])(
+      'should read the main URL first beside an alias that adds only %s',
+      (optional) => {
+        const table = defineTable([
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: [`https://example.com/v/{id}${optional}`],
+          },
+        ])
+        const value = 'https://example.com/v/abc.html'
+        const match = table.readUrl(value)
+
+        expect(match?.values).toEqual({ id: 'abc' })
+        expect(table.getMainUrl(value)).toBe(value)
+      },
+    )
+
     itBoth('should read a URL with an empty first parameter as exact', () => {
       const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }])
       const match = table.readUrl('https://ex.com/v/a?&t=1')
@@ -20967,6 +20985,134 @@ describe('defineTable', () => {
         ],
         comparedCall: ['getMainUrl', 'https://x.com/v/30?t=30&note=x'],
         comparedExpected: 'https://x.com/watch/30?t=30&note=x',
+      },
+      {
+        shape: 'optional names alone',
+        pass: 'read order and shape',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}#{&t}'],
+          },
+        ],
+        call: ['readUrl', 'https://example.com/v/abc.html'],
+        expected: {
+          key: 'video',
+          values: { id: 'abc' },
+          rawValues: { id: 'abc' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}{?t}'],
+          },
+        ],
+        comparedCall: ['readUrl', 'https://example.com/v/abc.html'],
+        comparedExpected: {
+          key: 'video',
+          values: { id: 'abc' },
+          rawValues: { id: 'abc' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+      },
+      {
+        shape: 'optional names alone',
+        pass: 'read order and shape',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}#{&t}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://example.com/v/abc.html'],
+        expected: 'https://example.com/v/abc.html',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}{?t}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://example.com/v/abc.html'],
+        comparedExpected: 'https://example.com/v/abc.html',
+      },
+      {
+        shape: 'passed pairs',
+        pass: 'read order and shape',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}#{&rest*}'],
+          },
+        ],
+        call: ['readUrl', 'https://example.com/v/abc.html'],
+        expected: {
+          key: 'video',
+          values: { id: 'abc' },
+          rawValues: { id: 'abc' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}{?rest*}'],
+          },
+        ],
+        comparedCall: ['readUrl', 'https://example.com/v/abc.html'],
+        comparedExpected: {
+          key: 'video',
+          values: { id: 'abc' },
+          rawValues: { id: 'abc' },
+          isExactMatch: true,
+          isLenientMatch: false,
+        },
+      },
+      {
+        shape: 'passed pairs',
+        pass: 'read order and shape',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}#{&rest*}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://example.com/v/abc.html'],
+        expected: 'https://example.com/v/abc.html',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: ['https://example.com/v/{id}{?rest*}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://example.com/v/abc.html'],
+        comparedExpected: 'https://example.com/v/abc.html',
       },
     ]
 
