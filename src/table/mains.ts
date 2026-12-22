@@ -1,6 +1,7 @@
-import { decodeFormPart, isAnyOf, omit, parseUrl } from 'trousse'
+import { decodeFormPart, isAnyOf, isString, omit, parseUrl } from 'trousse'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
+import { spellValue } from '../utils/escapes.js'
 import { openTailName } from '../utils/placeholders.js'
 import {
   cutHref,
@@ -8,6 +9,7 @@ import {
   isNameOf,
   parseQuery,
   type QueryPair,
+  toPair,
   writeBase,
   writeQuery,
 } from '../utils/queries.js'
@@ -89,9 +91,18 @@ export const createMains = <Row extends UrlRow>(
     // of its fragment into the main query only where the fragment gave it. A query pair under a
     // name the main URL keeps in its fragment is a pair of its own.
     const mainQueryNames = [...main.optionalNames, ...main.ownNames]
-    const fragmentNames = template.fragmentOptionalNames.filter((name) => {
-      return rawRead.params[name] !== undefined && mainQueryNames.includes(name)
+    const givenFragmentNames = template.fragmentOptionalNames.filter((name) => {
+      return rawRead.params[name] !== undefined
     })
+    // A passed query takes one the main URL writes nowhere, as it takes a query pair under it.
+    const passedNames =
+      main.passedName === undefined
+        ? []
+        : givenFragmentNames.filter((name) => !main.checkNames.includes(name))
+    const fragmentNames = [
+      ...givenFragmentNames.filter((name) => mainQueryNames.includes(name)),
+      ...passedNames,
+    ]
     const movedNames = [
       ...template.optionalNames.filter((name) => main.checkNames.includes(name)),
       ...fragmentNames,
@@ -115,9 +126,15 @@ export const createMains = <Row extends UrlRow>(
     const isOwnFlag = (pair: QueryPair): boolean => {
       return template.isFlagPair(pair, rawRead.values) || main.isFlagPair(pair, rawRead.values)
     }
-    const keptPairs = pairs
-      .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-      .map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
+    const passedPairs = passedNames.flatMap((name) => {
+      const value = rawRead.values[name]
+
+      return isString(value) ? [toPair(`${name}=${spellValue(value, 'query')}`)] : []
+    })
+    const keptPairs = [
+      ...pairs.filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair)),
+      ...passedPairs,
+    ].map((pair) => (main.passedName === undefined ? pair : main.spellUrlPair(pair)))
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {

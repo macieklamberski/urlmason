@@ -8237,6 +8237,11 @@ describe('defineTable', () => {
         { key: 'passed', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}' },
         { key: 'passedCut', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}&mode=clip' },
         { key: 'plain', main: 'https://plain.example.com/v/{id}' },
+        {
+          key: 'passedMain',
+          main: 'https://pmain.example.com/v/{id}{?rest*}#t={t}',
+          aliases: ['https://palias.example.com/v/{id}#t={t}{&end}'],
+        },
         { key: 'quote', main: "https://quote.example.com/v/{id}#name=o'neil&t={t}" },
         { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
         {
@@ -8351,6 +8356,12 @@ describe('defineTable', () => {
       'https://video.example.com/r/abc#?t=30&end=60',
     ]
     const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      ['https://palias.example.com/v/abc#t=1&end=2', 'https://pmain.example.com/v/abc?end=2#t=1'],
+      [
+        'https://palias.example.com/v/abc#t=1&end=a+b',
+        'https://pmain.example.com/v/abc?end=a%2Bb#t=1',
+      ],
+      ['https://palias.example.com/v/abc?end=3#t=1&end=2', undefined],
       [
         "https://quote.example.com/v/abc#name=o'neil&t=1",
         "https://quote.example.com/v/abc#name=o'neil&t=1",
