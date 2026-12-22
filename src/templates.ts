@@ -294,6 +294,8 @@ export type CompiledTemplate = {
   fragmentPairs?: CompiledTemplate
   // The pairs of a fragment, given without its `#`, as the query's marks split them.
   toFragmentPairs: (hash: string) => Array<QueryPair>
+  // The names and values of those pairs, decoded as fragment values.
+  readFragmentParams: (hash: string) => URLSearchParams
   // The match of the first flag that takes a pair with no value under the name: its pattern takes
   // the name, no other part of the template names it, and the checks pass the values it holds.
   readFlagName: (name: string, values: Record<string, UrlValue>) => RegExpExecArray | undefined
@@ -1323,6 +1325,10 @@ export const compileTemplate = ({
 
     return pairs.map((pair) => ({ ...pair, name: decodePercent(pair.rawName) }))
   }
+  const readFragmentParams: CompiledTemplate['readFragmentParams'] = (hash) => {
+    return toSearchParams(toFragmentPairs(hash), decodePercent)
+  }
+
   const fragmentCaptures = Object.fromEntries(
     fragmentReservedNames.map((name) => [name, reservedCapture]),
   )
@@ -1383,8 +1389,7 @@ export const compileTemplate = ({
     hash: string,
     known: Record<string, UrlValue>,
   ): TemplateRead | undefined => {
-    const fragmentPairs = toFragmentPairs(hash)
-    const read = pairs.read(undefined, () => toSearchParams(fragmentPairs, decodePercent))
+    const read = pairs.read(undefined, () => readFragmentParams(hash))
 
     if (!read) {
       return
@@ -1405,7 +1410,7 @@ export const compileTemplate = ({
       matches: { fragmentPairs: read.matches },
       isCaseBlind: copyRead.isCaseBlind,
       isLenientRead:
-        hash.startsWith('?') || writeQuery(fragmentPairs) !== writeQuery(parseQuery(hash)),
+        hash.startsWith('?') || writeQuery(toFragmentPairs(hash)) !== writeQuery(parseQuery(hash)),
     }
   }
 
@@ -1884,6 +1889,7 @@ export const compileTemplate = ({
     readFragment,
     fragmentPairs,
     toFragmentPairs,
+    readFragmentParams,
     readFlagName,
     claimFlags,
     orderPairs,

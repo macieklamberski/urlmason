@@ -115,7 +115,6 @@ import {
   isNameOf,
   type QueryPair,
   toPair,
-  toSearchParams,
   writeBase,
 } from './utils/queries.js'
 import { isCasedSource, toLengthGuard } from './utils/regexes.js'
@@ -1142,9 +1141,7 @@ const compileRowTemplate = ({
         return []
       }
 
-      const pairs = compiled.toFragmentPairs(readQuery(tableUrl).hash.slice(1))
-
-      return [...toSearchParams(pairs, decodePercent)]
+      return [...compiled.readFragmentParams(readQuery(tableUrl).hash.slice(1))]
     },
     readOwnPair,
     asGivenRegex,
