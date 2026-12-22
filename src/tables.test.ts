@@ -3093,6 +3093,77 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    itBoth('should write the strict main URL of optional names given no value', () => {
+      const table = defineTable([{ key: 'watch', main: 'https://example.com/watch/{id}{?t}' }])
+      const value = 'https://example.com/watch/abc'
+      const expected = 'https://example.com/watch/abc'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    itBoth('should write a pair whose name holds a plus once in the strict main URL', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://example.com/v/{id}?a+b={x}' }])
+      const value = 'https://example.com/v/1?a+b=2'
+      const expected = 'https://example.com/v/1?a+b=2'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    itBoth('should return undefined for an entity left in pairs only the main URL reads', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'w',
+            main: 'https://example.com/w/{id}?c={c}',
+            aliases: ['https://example.com/v/{id}/{c}'],
+          },
+        ],
+        { lenient: { ampersandEntity: true } },
+      )
+      const value = 'https://example.com/v/1/2?amp;x=1'
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
+    itBoth('should keep the pairs of an alias where only the other part is not kept', () => {
+      const option = isFragmentPart() ? { isQueryKept: false } : { isFragmentKept: false }
+      const table = defineTable(
+        [
+          {
+            key: 'watch',
+            main: 'https://example.com/watch/{t}',
+            aliases: ['https://example.com/v?t={t}'],
+          },
+        ],
+        option,
+      )
+      const value = 'https://example.com/v?t=30&note=x'
+      const expected = 'https://example.com/watch/30?note=x'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth(
+      'should keep the part of an alias that reads none of it where only the other is not kept',
+      () => {
+        const option = isFragmentPart() ? { isQueryKept: false } : { isFragmentKept: false }
+        const table = defineTable(
+          [
+            {
+              key: 'watch',
+              main: 'https://example.com/watch/{t}',
+              aliases: ['https://example.com/v/{t}'],
+            },
+          ],
+          option,
+        )
+        const value = 'https://example.com/v/30?t=30&note=x'
+        const expected = 'https://example.com/watch/30?t=30&note=x'
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
+
     it('should keep the encoding of a value', () => {
       const value = 'https://example.com/caf%C3%A9/rss20.xml'
       const expected = 'https://feeds.example.com/caf%C3%A9/rss20.xml'
@@ -8822,6 +8893,25 @@ describe('defineTable', () => {
       expect(table.buildUrl('clip', { id: 'abc', t: 'a;b' })).toBe(
         'https://video.example.com/v/abc#t=a%3Bb',
       )
+    })
+
+    it('should read pairs behind #? only the main URL reads as lenient', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'watch',
+            main: 'https://example.com/watch/{id}#{&t}',
+            aliases: ['https://example.com/v/{id}'],
+          },
+        ],
+        { lenient: fragmentPairs },
+      )
+      const match = table.readUrl('https://example.com/v/1#?t=30')
+
+      expect(table.getMainUrl('https://example.com/v/1#?t=30')).toBe(
+        'https://example.com/watch/1#t=30',
+      )
+      expect(match).toMatchObject(lenient)
     })
 
     it.each(throwCases)('should throw for %s under %o', (main, mark, message) => {
@@ -20496,9 +20586,9 @@ describe('defineTable', () => {
           },
         ],
         call: ['getMainUrl', 'https://ex.com/w/a#t=1&x=2'],
-        expected: 'https://ex.com/v/a#t=1&x=2',
+        expected: 'https://ex.com/v/a#t=1',
         comparison: 'the query twin',
-        comparedOptions: { isFragmentKept: false },
+        comparedOptions: { isQueryKept: false },
         comparedRows: [
           {
             key: 'clip',
@@ -20507,7 +20597,7 @@ describe('defineTable', () => {
           },
         ],
         comparedCall: ['getMainUrl', 'https://ex.com/w/a?t=1&x=2'],
-        comparedExpected: 'https://ex.com/v/a?t=1&x=2',
+        comparedExpected: 'https://ex.com/v/a?t=1',
       },
       {
         shape: 'isFragmentKept: false',
@@ -20524,7 +20614,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/a#t=1&x=2'],
         expected: 'https://ex.com/v/a#t=1&x=2',
         comparison: 'the query twin',
-        comparedOptions: { isFragmentKept: false },
+        comparedOptions: { isQueryKept: false },
         comparedRows: [
           {
             key: 'clip',
@@ -20550,7 +20640,7 @@ describe('defineTable', () => {
         call: ['getMainUrl', 'https://ex.com/w/x#a=1&x=2'],
         expected: 'https://ex.com/v/x#a=1',
         comparison: 'the query twin',
-        comparedOptions: { isFragmentKept: false },
+        comparedOptions: { isQueryKept: false },
         comparedRows: [
           {
             key: 'clip',
@@ -20684,6 +20774,144 @@ describe('defineTable', () => {
         comparedRows: [{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }],
         comparedCall: ['getMainUrl', 'https://ex.com/v/x?&t=1'],
         comparedExpected: 'https://ex.com/v/x?t=1',
+      },
+      {
+        shape: 'strict encoding',
+        pass: 'optional names alone',
+        marks: {},
+        options: {},
+        rows: [{ key: 'watch', main: 'https://example.com/watch/{id}#{&t}' }],
+        call: ['getMainUrl', 'https://example.com/watch/abc', { encoding: 'strict' }],
+        expected: 'https://example.com/watch/abc',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [{ key: 'watch', main: 'https://example.com/watch/{id}{?t}' }],
+        comparedCall: ['getMainUrl', 'https://example.com/watch/abc', { encoding: 'strict' }],
+        comparedExpected: 'https://example.com/watch/abc',
+      },
+      {
+        shape: 'strict encoding',
+        pass: 'kept pairs',
+        marks: {},
+        options: {},
+        rows: [{ key: 'clip', main: 'https://example.com/v/{id}#a+b={x}' }],
+        call: ['getMainUrl', 'https://example.com/v/1#a+b=2', { encoding: 'strict' }],
+        expected: 'https://example.com/v/1#a+b=2',
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [{ key: 'clip', main: 'https://example.com/v/{id}?a+b={x}' }],
+        comparedCall: ['getMainUrl', 'https://example.com/v/1?a+b=2', { encoding: 'strict' }],
+        comparedExpected: 'https://example.com/v/1?a+b=2',
+      },
+      {
+        shape: '#?',
+        pass: 'template read',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'watch',
+            main: 'https://x.com/watch/{id}#{&t}',
+            aliases: ['https://x.com/v/{id}'],
+          },
+        ],
+        call: ['readUrl', 'https://x.com/v/1#?t=30'],
+        expected: {
+          key: 'watch',
+          values: { id: '1' },
+          rawValues: { id: '1' },
+          isExactMatch: false,
+          isLenientMatch: true,
+        },
+        comparison: 'the table without the mark',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'watch',
+            main: 'https://x.com/watch/{id}#{&t}',
+            aliases: ['https://x.com/v/{id}'],
+          },
+        ],
+        comparedCall: ['readUrl', 'https://x.com/v/1#?t=30'],
+        comparedExpected: { thrown: 'Not a URL template: https://x.com/watch/{id}#{&t}' },
+      },
+      {
+        shape: '#?',
+        pass: 'main URL',
+        marks: {},
+        options: {},
+        rows: [
+          {
+            key: 'watch',
+            main: 'https://x.com/watch/{id}#{&t}',
+            aliases: ['https://x.com/v/{id}'],
+          },
+        ],
+        call: ['getMainUrl', 'https://x.com/v/1#?t=30'],
+        expected: 'https://x.com/watch/1#t=30',
+        comparison: 'the table without the mark',
+        comparedOptions: {},
+        comparedRows: [
+          {
+            key: 'watch',
+            main: 'https://x.com/watch/{id}#{&t}',
+            aliases: ['https://x.com/v/{id}'],
+          },
+        ],
+        comparedCall: ['getMainUrl', 'https://x.com/v/1#?t=30'],
+        comparedExpected: { thrown: 'Not a URL template: https://x.com/watch/{id}#{&t}' },
+      },
+      {
+        shape: 'entities and ;',
+        pass: 'main URL',
+        marks: { ampersandEntity: true },
+        options: {},
+        rows: [
+          { key: 'w', main: 'https://x.com/w/{id}#c={c}', aliases: ['https://x.com/v/{id}/{c}'] },
+        ],
+        call: ['getMainUrl', 'https://x.com/v/1/2#amp;x=1'],
+        expected: undefined,
+        comparison: 'the query twin',
+        comparedOptions: {},
+        comparedRows: [
+          { key: 'w', main: 'https://x.com/w/{id}?c={c}', aliases: ['https://x.com/v/{id}/{c}'] },
+        ],
+        comparedCall: ['getMainUrl', 'https://x.com/v/1/2?amp;x=1'],
+        comparedExpected: undefined,
+      },
+      {
+        shape: 'isFragmentKept: false',
+        pass: 'kept pairs',
+        marks: {},
+        options: { isQueryKept: false },
+        rows: [
+          { key: 'watch', main: 'https://x.com/watch/{t}', aliases: ['https://x.com/v#t={t}'] },
+        ],
+        call: ['getMainUrl', 'https://x.com/v#t=30&note=x'],
+        expected: 'https://x.com/watch/30#note=x',
+        comparison: 'the query twin',
+        comparedOptions: { isFragmentKept: false },
+        comparedRows: [
+          { key: 'watch', main: 'https://x.com/watch/{t}', aliases: ['https://x.com/v?t={t}'] },
+        ],
+        comparedCall: ['getMainUrl', 'https://x.com/v?t=30&note=x'],
+        comparedExpected: 'https://x.com/watch/30?note=x',
+      },
+      {
+        shape: 'isFragmentKept: false',
+        pass: 'kept pairs',
+        marks: {},
+        options: { isQueryKept: false },
+        rows: [{ key: 'watch', main: 'https://x.com/watch/{t}', aliases: ['https://x.com/v/{t}'] }],
+        call: ['getMainUrl', 'https://x.com/v/30#t=30&note=x'],
+        expected: 'https://x.com/watch/30#t=30&note=x',
+        comparison: 'the query twin',
+        comparedOptions: { isFragmentKept: false },
+        comparedRows: [
+          { key: 'watch', main: 'https://x.com/watch/{t}', aliases: ['https://x.com/v/{t}'] },
+        ],
+        comparedCall: ['getMainUrl', 'https://x.com/v/30?t=30&note=x'],
+        comparedExpected: 'https://x.com/watch/30?t=30&note=x',
       },
     ]
 
