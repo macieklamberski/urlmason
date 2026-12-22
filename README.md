@@ -260,7 +260,7 @@ A row holds its `key`, its `main` URL and its `aliases`. `isBuildOnly` marks a r
 <details>
 <summary>How the templates of a row are ranked</summary>
 
-Inside a row, a template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count. Then one that writes a fragment, then the one with more fixed text in its host, path and values, so `/posts` before `/{id}`. The scheme and the parameter names don't count, since a read takes either scheme and a parameter by its name. So an alias that spells a URL more strictly than its main URL reads it first, whatever order the row lists them in.
+Inside a row, a template without an open end, `{/tail*}` or a `{+name}` that takes the rest of the URL, goes before one with it, and of two with one, the one with more segments in front of it. Then the one that writes more query parameters, as `alt=rss`, `id={id}` or a flag with a value in the name, while `{?a,b}` names don't count, and under `fragmentPairs` the pairs of a fragment count the same way, so `#{&a,b}` alone doesn't. Then one that writes a fragment as text, then the one with more fixed text in its host, path and values, so `/posts` before `/{id}`. The scheme and the parameter names don't count, since a read takes either scheme and a parameter by its name. So an alias that spells a URL more strictly than its main URL reads it first, whatever order the row lists them in.
 
 </details>
 

@@ -1306,9 +1306,15 @@ const createTable = <const Row extends UrlRow>({
       return rightNameCount - leftNameCount
     }
 
-    // A template that writes a fragment is read before one that takes any.
-    if (left.hasFragment !== right.hasFragment) {
-      return Number(right.hasFragment) - Number(left.hasFragment)
+    // A template that writes a fragment as text is read before one that takes any. Fragment pairs
+    // count as the query's do, by the names they set, so optional or passed ones alone take any
+    // URL, as `{?t}` does.
+    const hasTextFragment = (template: RowTemplate): boolean => {
+      return template.hasFragment && !template.pairs.fragment
+    }
+
+    if (hasTextFragment(left) !== hasTextFragment(right)) {
+      return Number(hasTextFragment(right)) - Number(hasTextFragment(left))
     }
 
     // Fixed text is read before a placeholder that takes it, as `/posts` before `/{id}`.
