@@ -357,15 +357,11 @@ export const createRawReads = (context: RawContext): RawReads => {
       return
     }
 
+    const pairsRead = { params, lowercaseNames, rawParams, isCaseFree, isLoose, isFlagFolded }
     const respelledPairs = readRawPairs({
+      ...pairsRead,
       givenPairs: readQuery(tableUrl).pairs,
       matches,
-      params,
-      lowercaseNames,
-      rawParams,
-      isCaseFree,
-      isLoose,
-      isFlagFolded,
     })
 
     if (!respelledPairs) {
@@ -377,14 +373,9 @@ export const createRawReads = (context: RawContext): RawReads => {
 
     if (fragmentRawReads) {
       fragmentPairs = fragmentRawReads.readRawPairs({
+        ...pairsRead,
         givenPairs: compiled.toFragmentPairs(readQuery(tableUrl).hash.slice(1)),
         matches: matches.fragmentPairs ?? {},
-        params,
-        lowercaseNames,
-        rawParams,
-        isCaseFree,
-        isLoose,
-        isFlagFolded,
       })
 
       if (!fragmentPairs) {
