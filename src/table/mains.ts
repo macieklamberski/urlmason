@@ -239,7 +239,9 @@ export const createMains = <Row extends UrlRow>(
         : `${mainUrl}${reservedRest}`
     }
 
-    // A fragment the alias writes is its own, and no part of a main URL that writes none.
+    // A fragment the alias writes as text is its own, and no part of a main URL that writes none.
+    // Pairs of a fragment no template names stay as written pairs, as `#autoplay=1&t=30` behind
+    // `#autoplay=1` keeps `#t=30`, as a query keeps them.
     const givenHash = template.hasFragment ? '' : otherHash
 
     // The fragment stays as given, as on a URL already on its main host.

@@ -457,10 +457,12 @@ const toDecode = (settings: PairsSettings): MapText => {
 const toPartTexts = (settings: PairsSettings): PartTexts => {
   return {
     settings,
+    // The reader drops one leading `?`: the query's own opener, or behind `#` the `?` a lenient
+    // read drops, so `??x=1` holds the pair `?x=1` as the query reads it.
     readText: (text) => {
-      const ownText = text.startsWith(settings.opener) ? text.slice(1) : text
+      const isOpenerKept = settings.opener === '?' || !text.startsWith(settings.opener)
 
-      return parseQuery(ownText, toDecode(settings))
+      return parseQuery(isOpenerKept ? text : text.slice(1), toDecode(settings))
     },
     write: (pairs) => writeQuery(pairs, settings.opener),
   }

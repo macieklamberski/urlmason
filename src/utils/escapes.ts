@@ -174,6 +174,7 @@ const unreservedOtherRegex = /[^\w\-.~:/?#[\]@!$&'()*+,;=\P{ASCII}\p{Cc}]/gu
 const strayPercentRegex = /%(?![0-9a-f]{2})/gi
 export const reservedEndRegex = /[?#]/
 const hashRegex = /#/
+const leadingQuestionMarkRegex = /^\?/
 // The characters with a meaning inside a regex character class.
 const classSyntaxRegex = /[\\\]^-]/g
 const queryParts = ['query', 'queryName']
@@ -255,7 +256,10 @@ export const spellValue = (
     return encodeStrictValue(value)
   }
 
-  return encodeDecoded(value, (piece) => escapeValue(piece, part), valueRegexes[part].one)
+  const spelled = encodeDecoded(value, (piece) => escapeValue(piece, part), valueRegexes[part].one)
+
+  // A fragment pair's name that opens on `?` is escaped there, since a read drops a `?` behind `#`.
+  return part === 'fragmentPairName' ? spelled.replace(leadingQuestionMarkRegex, '%3F') : spelled
 }
 
 // A value as a URL spells it, a query `+` read as a space. Pretty spells it as `spellValue` does
