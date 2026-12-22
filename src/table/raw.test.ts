@@ -1,6 +1,8 @@
+// biome-ignore-all lint/suspicious/noMisplacedAssertion: itBoth runs each test it takes in it().
 import { describe, expect, it } from 'bun:test'
 import { compileTemplate, parseTemplate, type TemplateRead } from '../templates.js'
 import type { FixedSpelling } from '../utils/escapes.js'
+import { isFragmentPart, itBoth, toFragmentTwin, toFragmentUrl } from '../utils/parts.testing.js'
 import type { Pair } from '../utils/queries.js'
 import { type TableUrl, toTableUrl, toWrittenPathOffset } from '../utils/urls.js'
 import type { RawParams, RawRead } from './context.js'
@@ -17,7 +19,6 @@ type RawReadOptions = {
   lowercaseNames?: Array<string>
   isCaseFree?: boolean
   isLoose?: boolean
-  isFragmentPairs?: boolean
 }
 
 const strictSpelling: FixedSpelling = {
@@ -29,7 +30,6 @@ const strictSpelling: FixedSpelling = {
 const tagTemplate = 'https://example.com/tags/{tag}'
 const tagPieces = ['/tags/', 'tag', '']
 const searchTemplate = 'https://example.com/search?q={query}'
-const fragmentSearchTemplate = 'https://example.com/search#q={query}'
 
 const readDecoded = (template: string, url: string, isFragmentPairs = false): DecodedRead => {
   const parsed = parseTemplate(template, isFragmentPairs)
@@ -86,10 +86,14 @@ const readRaw = (
   url: string,
   options: RawReadOptions = {},
 ): RawRead | undefined => {
-  const { lowercaseNames = [], isCaseFree = false, isLoose = false, isFragmentPairs } = options
-  const { tableUrl, match, read, rawReads } = readDecoded(template, url, isFragmentPairs)
-
-  return rawReads.readRawParams(
+  // In the fragment part the template and the URL are their twins, and a value read from the
+  // fragment pairs answers as one of the query.
+  const isFragment = isFragmentPart()
+  const readTemplate = isFragment ? (toFragmentTwin(template) ?? template) : template
+  const readUrl = isFragment ? (toFragmentUrl(url) ?? url) : url
+  const { tableUrl, match, read, rawReads } = readDecoded(readTemplate, readUrl, isFragment)
+  const { lowercaseNames = [], isCaseFree = false, isLoose = false } = options
+  const rawRead = rawReads.readRawParams(
     tableUrl,
     { ...read.matches, hostPath: match },
     read.values,
@@ -98,6 +102,16 @@ const readRaw = (
     isCaseFree,
     isLoose,
   )
+
+  if (!isFragment || !rawRead) {
+    return rawRead
+  }
+
+  const params = Object.entries(rawRead.params).map(([name, param]) => {
+    return [name, param.part === 'fragment' ? { ...param, part: 'query' } : param]
+  })
+
+  return { ...rawRead, params: Object.fromEntries(params) }
 }
 
 describe('readWrittenPart', () => {
@@ -175,7 +189,7 @@ describe('readRawParams', () => {
     expect(readRaw(tagTemplate, value)).toEqual(expected)
   })
 
-  it('should read a query value as the URL spells it', () => {
+  itBoth('should read a query value as the URL spells it', () => {
     const value = 'https://example.com/search?q=caf%C3%A9'
     const expected: RawParams = { query: { value: 'caf%C3%A9', part: 'query' } }
 
@@ -184,7 +198,7 @@ describe('readRawParams', () => {
     expect(rawRead?.params).toEqual(expected)
   })
 
-  it('should read an optional query value as the URL spells it', () => {
+  itBoth('should read an optional query value as the URL spells it', () => {
     const value = 'https://example.com/search?page=2'
     const expected: RawParams = { page: { value: '2', part: 'query' } }
 
@@ -209,13 +223,13 @@ describe('readRawParams', () => {
     expect(readRaw(tagTemplate, value)).toBeUndefined()
   })
 
-  it('should read nothing for a parameter given twice', () => {
+  itBoth('should read nothing for a parameter given twice', () => {
     const value = 'https://example.com/search?q=news&q=news'
 
     expect(readRaw(searchTemplate, value)).toBeUndefined()
   })
 
-  it('should read a parameter given twice with one value under a loose read', () => {
+  itBoth('should read a parameter given twice with one value under a loose read', () => {
     const value = 'https://example.com/search?q=news&q=news'
     const options: RawReadOptions = { isLoose: true }
     const expected: RawParams = { query: { value: 'news', part: 'query' } }
@@ -225,13 +239,13 @@ describe('readRawParams', () => {
     expect(rawRead?.params).toEqual(expected)
   })
 
-  it('should read nothing for a parameter name with an escape', () => {
+  itBoth('should read nothing for a parameter name with an escape', () => {
     const value = 'https://example.com/search?%71=news'
 
     expect(readRaw(searchTemplate, value)).toBeUndefined()
   })
 
-  it('should keep a plus in a query value as written', () => {
+  itBoth('should keep a plus in a query value as written', () => {
     const value = 'https://example.com/search?q=world+news'
     const expected: RawParams = { query: { value: 'world+news', part: 'query' } }
 
@@ -246,73 +260,6 @@ describe('readRawParams', () => {
     const expected: RawParams = { query: { value: 'world%20news', part: 'query' } }
 
     const rawRead = readRaw(searchTemplate, value, options)
-
-    expect(rawRead?.params).toEqual(expected)
-  })
-
-  it('should read a fragment pair value as the URL spells it', () => {
-    const value = 'https://example.com/search#q=caf%C3%A9'
-    const options: RawReadOptions = { isFragmentPairs: true }
-    const expected: RawParams = { query: { value: 'caf%C3%A9', part: 'fragment' } }
-
-    const rawRead = readRaw(fragmentSearchTemplate, value, options)
-
-    expect(rawRead?.params).toEqual(expected)
-  })
-
-  it('should read an optional fragment pair value as the URL spells it', () => {
-    const value = 'https://example.com/search#q=a&page=2'
-    const options: RawReadOptions = { isFragmentPairs: true }
-    const expected: RawParams = {
-      page: { value: '2', part: 'fragment' },
-      query: { value: 'a', part: 'fragment' },
-    }
-
-    const rawRead = readRaw('https://example.com/search#q={query}{&page}', value, options)
-
-    expect(rawRead?.params).toEqual(expected)
-  })
-
-  it('should read nothing for a fragment pair given twice', () => {
-    const value = 'https://example.com/search#q=news&q=news'
-    const options: RawReadOptions = { isFragmentPairs: true }
-
-    expect(readRaw(fragmentSearchTemplate, value, options)).toBeUndefined()
-  })
-
-  it('should read a fragment pair given twice with one value under a loose read', () => {
-    const value = 'https://example.com/search#q=news&q=news'
-    const options: RawReadOptions = { isFragmentPairs: true, isLoose: true }
-    const expected: RawParams = { query: { value: 'news', part: 'fragment' } }
-
-    const rawRead = readRaw(fragmentSearchTemplate, value, options)
-
-    expect(rawRead?.params).toEqual(expected)
-  })
-
-  it('should read nothing for a fragment pair name with an escape', () => {
-    const value = 'https://example.com/search#%71=news'
-    const options: RawReadOptions = { isFragmentPairs: true }
-
-    expect(readRaw(fragmentSearchTemplate, value, options)).toBeUndefined()
-  })
-
-  it('should keep a plus in a fragment pair value as written', () => {
-    const value = 'https://example.com/search#q=world+news'
-    const options: RawReadOptions = { isFragmentPairs: true }
-    const expected: RawParams = { query: { value: 'world+news', part: 'fragment' } }
-
-    const rawRead = readRaw(fragmentSearchTemplate, value, options)
-
-    expect(rawRead?.params).toEqual(expected)
-  })
-
-  it('should keep a plus in a fragment pair value as written under a loose read', () => {
-    const value = 'https://example.com/search#q=world+news'
-    const options: RawReadOptions = { isFragmentPairs: true, isLoose: true }
-    const expected: RawParams = { query: { value: 'world+news', part: 'fragment' } }
-
-    const rawRead = readRaw(fragmentSearchTemplate, value, options)
 
     expect(rawRead?.params).toEqual(expected)
   })
