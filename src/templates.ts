@@ -926,8 +926,7 @@ const parseTemplateText = (
   }
 
   validateQueryValueNames(names)
-  validateParamNames(template, [...paramNames, ...(fragmentPairs?.takenNames ?? [])])
-  validateParamNames(template, names.queryValueNames)
+  validateParamNames(template, [...paramNames, ...(fragmentPairs?.optionalNames ?? [])])
   validatePrototypeNames(names)
 
   const plainPath = givenPath.replace(reservedRegex, '{$1}')

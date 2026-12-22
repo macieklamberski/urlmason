@@ -8248,6 +8248,11 @@ describe('defineTable', () => {
 
   describe('with a fragment of pairs', () => {
     const fragmentPairsOptions: UrlTableOptions = { lenient: { fragmentPairs: true } }
+    const sharedNameTemplates = [
+      'https://x.example.com/v{?end}#end=1&t={t}',
+      'https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}',
+      'https://x.example.com/v?t=1#t={t}',
+    ]
 
     const clips = defineTable(
       [
@@ -8772,14 +8777,14 @@ describe('defineTable', () => {
       expect(throwing).toThrow('Not a URL template: https://x.example.com/v?end=1#t={t}{&end}')
     })
 
-    it('should throw for an optional query name the fragment writes as a pair', () => {
-      const rows: Array<UrlRow> = [
-        { key: 'clip', main: 'https://x.example.com/v{?end}#end=1&t={t}' },
-      ]
-      const throwing = () => defineTable(rows, fragmentPairsOptions)
+    it.each(sharedNameTemplates)(
+      'should take %s, whose fragment pairs write a query name as fixed text',
+      (main) => {
+        const throwing = () => defineTable([{ key: 'clip', main }], fragmentPairsOptions)
 
-      expect(throwing).toThrow('Not a URL template: https://x.example.com/v{?end}#end=1&t={t}')
-    })
+        expect(throwing).not.toThrow()
+      },
+    )
 
     it('should throw for a query name the fragment repeats in another case', () => {
       const rows: Array<UrlRow> = [
