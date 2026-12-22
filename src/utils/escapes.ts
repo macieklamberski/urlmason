@@ -148,8 +148,9 @@ export const encodeStrictValue = (value: string): string => {
   return encodeURIComponent(value).replace(subDelimiterRegex, toPercentEscape)
 }
 
-// The parts of a URL a text is spelled for. A query name is a query value that also escapes `=`.
-export type SpelledPart = 'path' | 'fragment' | 'fragmentPair' | 'query' | 'queryName'
+// The parts of a URL a text is spelled for. A pair name is a pair value that also escapes `=`.
+export type SpelledPart =
+  'path' | 'fragment' | 'fragmentPair' | 'fragmentPairName' | 'query' | 'queryName'
 
 // What a parser escapes in each part: the URL standard's percent-encode sets, and `\` it reads as
 // `/` in a path. See: https://url.spec.whatwg.org/#path-percent-encode-set.
@@ -160,6 +161,7 @@ const valueCharacters = {
   path: `${parserCharacters.path}#%+/?`,
   fragment: `${parserCharacters.fragment}#%+/?\\`,
   fragmentPair: `${parserCharacters.fragment}#%&+/?\\`,
+  fragmentPairName: `${parserCharacters.fragment}#%&+/=?\\`,
   query: `${parserCharacters.query}#%&+`,
   queryName: `${parserCharacters.query}#%&+=`,
 }
@@ -193,6 +195,7 @@ const textRegexes = {
   path: toCharacterRegexes(`${parserCharacters.path}%`),
   fragment: toCharacterRegexes(`${parserCharacters.fragment}%`),
   fragmentPair: toCharacterRegexes(`${parserCharacters.fragment}%`),
+  fragmentPairName: toCharacterRegexes(`${parserCharacters.fragment}%`),
   query: toCharacterRegexes(`${parserCharacters.query}%`),
   queryName: toCharacterRegexes(`${parserCharacters.query}%`),
 }
@@ -200,6 +203,7 @@ const valueRegexes = {
   path: toCharacterRegexes(valueCharacters.path),
   fragment: toCharacterRegexes(valueCharacters.fragment),
   fragmentPair: toCharacterRegexes(valueCharacters.fragmentPair),
+  fragmentPairName: toCharacterRegexes(valueCharacters.fragmentPairName),
   query: toCharacterRegexes(valueCharacters.query),
   queryName: toCharacterRegexes(valueCharacters.queryName),
 }

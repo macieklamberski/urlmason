@@ -94,7 +94,7 @@ import { isSameValue, toMapEntries, toMapItems, toValueText } from './utils/valu
 export type TemplatePart = 'host' | 'path' | 'query' | 'fragment'
 
 export type TextPart = Exclude<TemplatePart, 'host'>
-type QueryPart = 'query' | 'queryName' | 'fragmentPair'
+type QueryPart = 'query' | 'queryName' | 'fragmentPair' | 'fragmentPairName'
 
 // The pattern of a value, and of one character of it where a value can sit behind fixed text.
 type Capture = {
@@ -760,7 +760,7 @@ export const toOptionalNames = (parsed: ParsedTemplate): Array<string> => {
 }
 
 // The parts a value sits in a pair in, where a `;` would split it under the semicolon mark.
-const pairParts: Array<SpelledPart> = ['query', 'queryName', 'fragmentPair']
+const pairParts: Array<SpelledPart> = ['query', 'queryName', 'fragmentPair', 'fragmentPairName']
 
 const isPairPart = (part: SpelledPart): boolean => {
   return pairParts.includes(part)
@@ -1055,7 +1055,7 @@ export const compileTemplate = ({
   // A value of a fragment of pairs keeps a raw `+`, as a fragment value does.
   const valuePart: QueryPart = isFragmentPairs ? 'fragmentPair' : 'query'
   // Fixed text of a pair's name, spelled for the part the pairs sit in.
-  const namePart: QueryPart = isFragmentPairs ? 'fragmentPair' : 'queryName'
+  const namePart: QueryPart = isFragmentPairs ? 'fragmentPairName' : 'queryName'
   const capturedPart: TemplatePart = isFragmentPairs ? 'fragment' : 'query'
   // Fixed text of a fragment of pairs, as a loose read takes it, keeps a raw `+`.
   const encodeQueryText: MapText = (text) => {

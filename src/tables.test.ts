@@ -8204,7 +8204,7 @@ describe('defineTable', () => {
       Partial<Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'>>
     type FragmentReadCase = [value: string, expected: FragmentMatch]
     type FragmentBuildCase = [
-      key: 'clip' | 'search' | 'plus' | 'quote',
+      key: 'clip' | 'search' | 'plus' | 'quote' | 'equals',
       values: UrlValues,
       rawValues: UrlRawValues,
       expected: string | undefined,
@@ -8248,6 +8248,7 @@ describe('defineTable', () => {
           aliases: ['https://falias.example.com/v/{id}{?rest*}#t={t}'],
         },
         { key: 'quote', main: "https://quote.example.com/v/{id}#name=o'neil&t={t}" },
+        { key: 'equals', main: 'https://equals.example.com/v/{id}#a%3Db=1&t={t}' },
         { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
         {
           key: 'moved',
@@ -8268,6 +8269,10 @@ describe('defineTable', () => {
     ])
 
     const readCases: Array<FragmentReadCase> = [
+      [
+        'https://equals.example.com/v/abc#t=1&a%3Db=1',
+        { key: 'equals', values: { id: 'abc', t: '1' } },
+      ],
       [
         "https://quote.example.com/v/abc#name=o'neil&t=1",
         { key: 'quote', values: { id: 'abc', t: '1' }, ...exact },
@@ -8349,6 +8354,7 @@ describe('defineTable', () => {
       ],
     ]
     const refusedReads = [
+      'https://equals.example.com/v/abc#a=b=1&t=1',
       'https://passed.example.com/v/abc#t=30&mode=other',
       'https://plain.example.com/v/abc#t=30&mode=other',
       'https://video.example.com/v/abc#end=60',
@@ -8361,6 +8367,10 @@ describe('defineTable', () => {
       'https://video.example.com/r/abc#?t=30&end=60',
     ]
     const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      [
+        'https://equals.example.com/v/abc#t=1&a%3Db=1',
+        'https://equals.example.com/v/abc#a%3Db=1&t=1',
+      ],
       ['https://palias.example.com/v/abc#t=1&end=2', 'https://pmain.example.com/v/abc?end=2#t=1'],
       [
         'https://palias.example.com/v/abc#t=1&end=a+b',
@@ -8435,6 +8445,7 @@ describe('defineTable', () => {
       ],
     ]
     const buildCases: Array<FragmentBuildCase> = [
+      ['equals', { id: 'abc', t: '1' }, {}, 'https://equals.example.com/v/abc#a%3Db=1&t=1'],
       ['quote', { id: 'abc', t: '1' }, {}, "https://quote.example.com/v/abc#name=o'neil&t=1"],
       [
         'clip',
