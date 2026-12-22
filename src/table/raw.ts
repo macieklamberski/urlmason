@@ -273,6 +273,178 @@ export const createRawReads = (context: RawContext): RawReads => {
     })?.[1]
   }
 
+  const readRawParams: RowTemplate['readRawParams'] = (
+    tableUrl,
+    matches,
+    params,
+    lowercaseNames,
+    isRespelled,
+    isCaseFree,
+    isLoose,
+    isTailTaken = false,
+    isFlagFolded = false,
+  ) => {
+    const { url } = tableUrl
+    const spelling: FixedSpelling = {
+      isCaseFree,
+      isFlagFolded,
+      isLoose,
+      isRun: isRespelled && isSlashRun,
+      isSlashEscapable: false,
+    }
+    const { hostname, path: writtenPath } = tableUrl
+    const hostMatch = matches.hostPath
+
+    // A read always matches its host and path. The check narrows the type.
+    if (!hostMatch) {
+      return
+    }
+
+    const pathname = isRespelled ? respellSlash(writtenPath) : writtenPath
+    const hostPathText = `${hostname}${pathname}`
+    const toPathOffset = (offset: number): number | undefined => {
+      const written = toWrittenPathOffset(tableUrl, offset)
+
+      return written === undefined ? undefined : hostname.length + written
+    }
+    // An open template's path ends where its decoded match ends, in front of the tail.
+    const pathEnd = isOpen
+      ? toPathOffset((findTailRange(hostMatch)?.[0] ?? hostMatch.input.length + 1) - 1)
+      : hostPathText.length
+    // A template with no path is a site, which a URL names with or without the slash of its root.
+    const end = !path && pathEnd !== undefined ? hostname.length : pathEnd
+    const behind = hostPathText.slice(end)
+    const isBehindTaken = !behind || (!path && behind === '/') || (isOpen && isTailTaken)
+
+    if (end === undefined || !isBehindTaken) {
+      return
+    }
+
+    const hostPart = readWrittenPart({
+      match: hostMatch,
+      part: 'host',
+      text: hostPathText,
+      start: 0,
+      end: hostname.length,
+      toOffset: (offset) => offset,
+      spelling,
+    })
+    const pathPart = readWrittenPart({
+      match: hostMatch,
+      part: 'path',
+      text: hostPathText,
+      start: hostname.length,
+      end,
+      toOffset: toPathOffset,
+      pieces: pathPieces,
+      spelling,
+      endNames: pathEndNames,
+    })
+    const rawParams: RawParams = {}
+
+    if (!hostPart || !pathPart) {
+      return
+    }
+
+    const match: WrittenMatch = {
+      input: hostPathText,
+      groups: { ...hostPart.groups, ...pathPart.groups },
+      ranges: { ...hostPart.ranges, ...pathPart.ranges },
+    }
+    const respelledHostPath = respellValues(match, lowercaseNames)
+
+    if (!readRawGroups(rawParams, respelledHostPath.groups)) {
+      return
+    }
+
+    const respelledPairs = readRawPairs({
+      givenPairs: readQuery(tableUrl).pairs,
+      matches,
+      params,
+      lowercaseNames,
+      rawParams,
+      isCaseFree,
+      isLoose,
+      isFlagFolded,
+    })
+
+    if (!respelledPairs) {
+      return
+    }
+
+    let hash: string | undefined
+    let fragmentPairs: Array<QueryPair> | undefined
+
+    if (fragmentRawReads) {
+      fragmentPairs = fragmentRawReads.readRawPairs({
+        givenPairs: compiled.toFragmentPairs(readQuery(tableUrl).hash.slice(1)),
+        matches: matches.fragmentPairs ?? {},
+        params,
+        lowercaseNames,
+        rawParams,
+        isCaseFree,
+        isLoose,
+        isFlagFolded,
+      })
+
+      if (!fragmentPairs) {
+        return
+      }
+
+      hash = `#${fragmentPairs.map((pair) => pair.text).join('&')}`
+    } else if (parsed.fragment !== undefined) {
+      const written = readQuery(tableUrl).hash.slice(1)
+      const fragmentMatch =
+        matches.fragment &&
+        readWrittenPart({
+          match: matches.fragment,
+          part: 'fragment',
+          text: written,
+          start: 0,
+          end: written.length,
+          toOffset: (offset) => toWrittenOffset(written, offset),
+          pieces: fragmentPieces,
+          spelling: { ...spelling, isRun: false },
+        })
+
+      if (!fragmentMatch) {
+        return
+      }
+
+      const respelledFragment = respellValues(fragmentMatch, lowercaseNames)
+
+      if (!readRawGroups(rawParams, respelledFragment.groups)) {
+        return
+      }
+
+      hash = `#${respelledFragment.text}`
+    }
+
+    for (const [name, value] of Object.entries(toUrlJobValues(jobs, url))) {
+      setKey(rawParams, name, { value, part: 'host' })
+    }
+
+    // The query and the fragment behind the value that ends the template are part of it, with
+    // `%7C` as `|` where the pipe escape mark covers it, as its path is.
+    let rest: string | undefined
+
+    if (restName !== undefined) {
+      rest = toPipedText(pipeNames, restName, readWrittenRest(tableUrl))
+    }
+
+    return {
+      params: rawParams,
+      values: params,
+      pathname: respelledHostPath.text.slice(hostname.length),
+      pairs: respelledPairs,
+      hash,
+      fragmentPairs,
+      rest,
+      isRespelled,
+      isLoose,
+    }
+  }
+
   // The pairs of a query, or of a fragment the template writes as pairs, each value the template
   // takes read into the raw values, and the pairs respelled where the read lowercased a value.
   const readRawPairs = ({
@@ -514,178 +686,6 @@ export const createRawReads = (context: RawContext): RawReads => {
     }
 
     return respelledPairs
-  }
-
-  const readRawParams: RowTemplate['readRawParams'] = (
-    tableUrl,
-    matches,
-    params,
-    lowercaseNames,
-    isRespelled,
-    isCaseFree,
-    isLoose,
-    isTailTaken = false,
-    isFlagFolded = false,
-  ) => {
-    const { url } = tableUrl
-    const spelling: FixedSpelling = {
-      isCaseFree,
-      isFlagFolded,
-      isLoose,
-      isRun: isRespelled && isSlashRun,
-      isSlashEscapable: false,
-    }
-    const { hostname, path: writtenPath } = tableUrl
-    const hostMatch = matches.hostPath
-
-    // A read always matches its host and path. The check narrows the type.
-    if (!hostMatch) {
-      return
-    }
-
-    const pathname = isRespelled ? respellSlash(writtenPath) : writtenPath
-    const hostPathText = `${hostname}${pathname}`
-    const toPathOffset = (offset: number): number | undefined => {
-      const written = toWrittenPathOffset(tableUrl, offset)
-
-      return written === undefined ? undefined : hostname.length + written
-    }
-    // An open template's path ends where its decoded match ends, in front of the tail.
-    const pathEnd = isOpen
-      ? toPathOffset((findTailRange(hostMatch)?.[0] ?? hostMatch.input.length + 1) - 1)
-      : hostPathText.length
-    // A template with no path is a site, which a URL names with or without the slash of its root.
-    const end = !path && pathEnd !== undefined ? hostname.length : pathEnd
-    const behind = hostPathText.slice(end)
-    const isBehindTaken = !behind || (!path && behind === '/') || (isOpen && isTailTaken)
-
-    if (end === undefined || !isBehindTaken) {
-      return
-    }
-
-    const hostPart = readWrittenPart({
-      match: hostMatch,
-      part: 'host',
-      text: hostPathText,
-      start: 0,
-      end: hostname.length,
-      toOffset: (offset) => offset,
-      spelling,
-    })
-    const pathPart = readWrittenPart({
-      match: hostMatch,
-      part: 'path',
-      text: hostPathText,
-      start: hostname.length,
-      end,
-      toOffset: toPathOffset,
-      pieces: pathPieces,
-      spelling,
-      endNames: pathEndNames,
-    })
-    const rawParams: RawParams = {}
-
-    if (!hostPart || !pathPart) {
-      return
-    }
-
-    const match: WrittenMatch = {
-      input: hostPathText,
-      groups: { ...hostPart.groups, ...pathPart.groups },
-      ranges: { ...hostPart.ranges, ...pathPart.ranges },
-    }
-    const respelledHostPath = respellValues(match, lowercaseNames)
-
-    if (!readRawGroups(rawParams, respelledHostPath.groups)) {
-      return
-    }
-
-    const respelledPairs = readRawPairs({
-      givenPairs: readQuery(tableUrl).pairs,
-      matches,
-      params,
-      lowercaseNames,
-      rawParams,
-      isCaseFree,
-      isLoose,
-      isFlagFolded,
-    })
-
-    if (!respelledPairs) {
-      return
-    }
-
-    let hash: string | undefined
-    let fragmentPairs: Array<QueryPair> | undefined
-
-    if (fragmentRawReads) {
-      fragmentPairs = fragmentRawReads.readRawPairs({
-        givenPairs: compiled.toFragmentPairs(readQuery(tableUrl).hash.slice(1)),
-        matches: matches.fragmentPairs ?? {},
-        params,
-        lowercaseNames,
-        rawParams,
-        isCaseFree,
-        isLoose,
-        isFlagFolded,
-      })
-
-      if (!fragmentPairs) {
-        return
-      }
-
-      hash = `#${fragmentPairs.map((pair) => pair.text).join('&')}`
-    } else if (parsed.fragment !== undefined) {
-      const written = readQuery(tableUrl).hash.slice(1)
-      const fragmentMatch =
-        matches.fragment &&
-        readWrittenPart({
-          match: matches.fragment,
-          part: 'fragment',
-          text: written,
-          start: 0,
-          end: written.length,
-          toOffset: (offset) => toWrittenOffset(written, offset),
-          pieces: fragmentPieces,
-          spelling: { ...spelling, isRun: false },
-        })
-
-      if (!fragmentMatch) {
-        return
-      }
-
-      const respelledFragment = respellValues(fragmentMatch, lowercaseNames)
-
-      if (!readRawGroups(rawParams, respelledFragment.groups)) {
-        return
-      }
-
-      hash = `#${respelledFragment.text}`
-    }
-
-    for (const [name, value] of Object.entries(toUrlJobValues(jobs, url))) {
-      setKey(rawParams, name, { value, part: 'host' })
-    }
-
-    // The query and the fragment behind the value that ends the template are part of it, with
-    // `%7C` as `|` where the pipe escape mark covers it, as its path is.
-    let rest: string | undefined
-
-    if (restName !== undefined) {
-      rest = toPipedText(pipeNames, restName, readWrittenRest(tableUrl))
-    }
-
-    return {
-      params: rawParams,
-      values: params,
-      pathname: respelledHostPath.text.slice(hostname.length),
-      pairs: respelledPairs,
-      hash,
-      fragmentPairs,
-      rest,
-      isRespelled,
-      isLoose,
-    }
   }
 
   return { readWrittenPart, readRawPairs, readRawParams }

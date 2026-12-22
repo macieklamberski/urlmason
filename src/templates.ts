@@ -134,18 +134,15 @@ export type TemplateJobs = {
   parentName?: string
 }
 
+export type TemplateParseOptions = {
+  // The fragment pairs mark, which reads a fragment of only pairs as a query.
+  isFragmentPairs?: boolean
+  // How the query's fixed text decodes, as a fragment's for the pairs of one.
+  decodePart?: MapText
+}
+
 // A template read into its parts. Its text writes a list as `{/name*}` and the open tail as
 // `{/tail*}`.
-// The fragment pairs mark, which reads a fragment of only pairs as a query.
-export type TemplateParseOptions = {
-  isFragmentPairs?: boolean
-}
-
-type TemplateTextOptions = {
-  decodePart: MapText
-  isFragmentPairs: boolean
-}
-
 export type ParsedTemplate = {
   text: string
   scheme: string
@@ -306,7 +303,7 @@ export type CompiledTemplate = {
   // The pairs in the order the template writes them, and every other pair behind them as given.
   orderPairs: (pairs: Array<QueryPair>, values: Record<string, UrlValue>) => Array<QueryPair>
   // A value as a pretty build writes it in a part of the URL other than the host.
-  encodeValue: (value: string, part: TextPart | 'fragmentPair') => string
+  encodeValue: (value: string, part: TextPart) => string
   // Fixed text of a query value as the template writes it decoded, of a value and a name as a
   // pretty build writes it, and a pair as its text writes it.
   encodeQueryText: MapText
@@ -775,7 +772,7 @@ const parsePairFragment = (template: string, fragment: string): ParsedTemplate =
   const pairsTemplate = `${pairsQueryStart}${fragment}`
 
   try {
-    return parseTemplateText(pairsTemplate, { decodePart: decodePercent, isFragmentPairs: false })
+    return parseTemplate(pairsTemplate, { decodePart: decodePercent })
   } catch (error) {
     throw error instanceof Error
       ? new Error(error.message.replaceAll(pairsTemplate, template))
@@ -815,11 +812,10 @@ export const toAsciiHost = (host: string): string => {
   return host.split('.').map(toAsciiLabel).join('.')
 }
 
-// A template as its scheme, host, path, query parameters and fragment. The pairs of a fragment
-// decode as its values do, a `+` kept.
-const parseTemplateText = (
+// A template as its scheme, host, path, query parameters and fragment.
+export const parseTemplate = (
   template: string,
-  { decodePart, isFragmentPairs }: TemplateTextOptions,
+  { isFragmentPairs = false, decodePart = decodeFormPart }: TemplateParseOptions = {},
 ): ParsedTemplate => {
   validateOldSpellings(template)
   validateBraces(template)
@@ -983,13 +979,6 @@ const parseTemplateText = (
     queryOrder: entries.map(([name]) => (nameFlags.includes(name) ? name : unmarkBraces(name))),
     passedName,
   }
-}
-
-export const parseTemplate = (
-  template: string,
-  { isFragmentPairs = false }: TemplateParseOptions = {},
-): ParsedTemplate => {
-  return parseTemplateText(template, { decodePart: decodeFormPart, isFragmentPairs })
 }
 
 // A parsed template as the patterns that read a URL and the function that writes one. A value of
@@ -1701,10 +1690,12 @@ export const compileTemplate = ({
   const writtenFragment = fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment')
   const strictFragment =
     fragment === undefined ? undefined : encodeLiteral(fragment, 'fragment', 'strict')
+  // A value moved into a fragment of pairs is spelled as a pair's.
   const encodeValue: CompiledTemplate['encodeValue'] = (value, part) => {
-    const spelled = spellValue(value, part)
+    const spelledPart = part === 'fragment' && fragmentPairs ? 'fragmentPair' : part
+    const spelled = spellValue(value, spelledPart)
 
-    return isPairPart(part) ? toQueryText(spelled) : spelled
+    return isPairPart(spelledPart) ? toQueryText(spelled) : spelled
   }
   const fill: CompiledTemplate['fill'] = (values, encoding = 'pretty', rawValues = {}) => {
     const isStrict = encoding === 'strict'

@@ -82,7 +82,6 @@ import {
 } from './utils/checks.js'
 import {
   isUtf8Text,
-  type SpelledPart,
   singleEscapeRegex,
   toLowerCaseValue,
   toUpperCaseEscapes,
@@ -838,11 +837,7 @@ const compileRowTemplate = ({
 
   // A reserved value reads as written, and a host takes no escape a parser keeps. A list is
   // spelled a segment at a time, its slashes kept.
-  const toMainSpelling = (
-    name: string,
-    rawParam: RawParams[string],
-    spelledPart?: SpelledPart,
-  ): string => {
+  const toMainSpelling = (name: string, rawParam: RawParams[string]): string => {
     const { value, part } = rawParam
 
     if (part === 'host' || everyReservedName.includes(name)) {
@@ -850,9 +845,7 @@ const compileRowTemplate = ({
     }
 
     if (!listNames.has(name)) {
-      const valuePart = flagValueNames.has(name) ? 'queryName' : (spelledPart ?? part)
-
-      return compiled.spellUrlText(value, valuePart)
+      return compiled.spellUrlText(value, flagValueNames.has(name) ? 'queryName' : part)
     }
 
     return value
@@ -906,8 +899,7 @@ const compileRowTemplate = ({
     let isFilled = true
     // A value moved to another part of the URL is written as a pretty build writes it there. A
     // host takes only a value every part reads the same way.
-    // A value of a fragment of pairs is spelled as one, whichever part it was read from.
-    const fillValue = (name: string, part: TemplatePart, spelledPart?: 'fragmentPair'): string => {
+    const fillValue = (name: string, part: TemplatePart): string => {
       const rawParam = rawParams[name]
       const value = rawRead.values[name]
 
@@ -922,7 +914,7 @@ const compileRowTemplate = ({
       }
 
       if (rawParam.part === part) {
-        return toMainSpelling(name, rawParam, spelledPart)
+        return toMainSpelling(name, rawParam)
       }
 
       if (part === 'host' || !isString(value)) {
@@ -931,16 +923,11 @@ const compileRowTemplate = ({
         return ''
       }
 
-      return compiled.encodeValue(value, spelledPart ?? part)
+      return compiled.encodeValue(value, part)
     }
-    const fill = (
-      text: string,
-      part: TemplatePart,
-      mapLiteral?: MapText,
-      spelledPart?: 'fragmentPair',
-    ): string => {
+    const fill = (text: string, part: TemplatePart, mapLiteral?: MapText): string => {
       const fillPlaceholder = (placeholder: string): string => {
-        return fillValue(toBareName(placeholder), part, spelledPart)
+        return fillValue(toBareName(placeholder), part)
       }
 
       return mapTemplate(text, fillPlaceholder, mapLiteral)
@@ -954,18 +941,14 @@ const compileRowTemplate = ({
       own: CompiledTemplate,
       ownParsed: ParsedTemplate,
       givenPairs: Array<QueryPair>,
-      isFragment = false,
+      part: TemplatePart = 'query',
     ): Array<QueryPair> => {
-      const part = isFragment ? 'fragment' : 'query'
-      const spelledPart = isFragment ? 'fragmentPair' : undefined
       const ownPairs = own.params.map((param) => {
         if (!param.isFilled) {
           return param.pair
         }
 
-        const text = fill(param.rawValue, part, own.encodeFixedQueryText, spelledPart)
-
-        return appendValue(param.pair, text)
+        return appendValue(param.pair, fill(param.rawValue, part, own.encodeFixedQueryText))
       })
 
       for (const { rawText } of own.nameFlags) {
@@ -977,7 +960,7 @@ const compileRowTemplate = ({
           continue
         }
 
-        const value = fillValue(name, part, spelledPart)
+        const value = fillValue(name, part)
         // A name the URL gives with no `=` is written with none.
         const isBare =
           !value && givenPairs.some((pair) => pair.name === name && pair.rawValue === undefined)
@@ -998,7 +981,7 @@ const compileRowTemplate = ({
         compiled.fragmentPairs,
         parsed.fragmentPairs,
         rawRead.fragmentPairs ?? [],
-        true,
+        'fragment',
       )
 
       hash = `#${fragmentPairs.map((pair) => pair.text).join('&')}`
