@@ -513,7 +513,7 @@ Under `trailingSlash` and `slashRun` together, a run of slashes at the end of a 
 
 Every mark lets a template read a URL in its turn, so a template that reads it under the mark goes ahead of a later one that reads it as written, an alias of the same row included. Under `slashRun`, an alias `/legacy/{+raw}` reads `//legacy/x` as `x`, the way it reads `/legacy/x`, before its main `/{+raw}` can read it as `/legacy/x`.
 
-A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query or fragment pairs under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`. Under `fragmentPairs`, so do a bare name beside fragment pairs, as `#t={t}&muted`, a `{&…}` fragment name the query also writes, as `?end=1#t={t}{&end}`, and a row whose templates would move a value between the query and the fragment, as `{?end}#t={t}` beside `#t={t}{&end}`.
+A `valueCase` mark on a value that shares its part of the URL with another value throws when the table is defined, and so does a row that writes `;` in its query or fragment pairs under `semicolonSeparator`, or a name `ampersandEntity` would read as another, as `amp;b`. Under `fragmentPairs`, so do a bare name beside fragment pairs, as `#t={t}&muted`, a `{&…}` fragment name the query also writes, as `?end=1#t={t}{&end}`, and a row whose main URL and an alias would move a value between the query and the fragment, as `{?end}#t={t}` beside `#t={t}{&end}`. Two aliases that read a value from different parts keep it in each one's own part.
 
 </details>
 

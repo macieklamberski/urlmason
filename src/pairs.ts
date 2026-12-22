@@ -420,32 +420,33 @@ const toValueNames = (parsed: ParsedPairs | undefined): Array<string> => {
   return [...texts.flatMap(toPlaceholderNames), ...parsed.carriedNames].map(toBareName)
 }
 
-// A value one template of a row reads from its fragment pairs and another from its query by name
-// would move between the two parts in a main URL.
+// A value an alias reads from its fragment pairs and the main template from its query by name, or
+// the other way round, would move between the two parts in the main URL.
 export const validatePairMoves = (
   key: string,
   templates: Array<Pick<ParsedTemplate, 'pairs'>>,
 ): void => {
-  for (const fragmentTemplate of templates) {
-    for (const queryTemplate of templates) {
-      if (fragmentTemplate === queryTemplate) {
-        continue
-      }
+  const [main, ...aliases] = templates
+  // A value moves only from an alias into the main URL, so two aliases never move one.
+  const moves = aliases.flatMap((alias) => [
+    [main, alias],
+    [alias, main],
+  ])
 
-      // A name both templates read from one part stays in it, so it does not move.
-      const queryNames = toValueNames(queryTemplate.pairs.query).filter((queryName) => {
-        return (
-          !toValueNames(queryTemplate.pairs.fragment).includes(queryName) &&
-          !toValueNames(fragmentTemplate.pairs.query).includes(queryName)
-        )
-      })
-      const name = toValueNames(fragmentTemplate.pairs.fragment).find((fragmentName) => {
-        return queryNames.includes(fragmentName)
-      })
+  for (const [fragmentTemplate, queryTemplate] of moves) {
+    // A name both templates read from one part stays in it, so it does not move.
+    const queryNames = toValueNames(queryTemplate.pairs.query).filter((queryName) => {
+      return (
+        !toValueNames(queryTemplate.pairs.fragment).includes(queryName) &&
+        !toValueNames(fragmentTemplate.pairs.query).includes(queryName)
+      )
+    })
+    const name = toValueNames(fragmentTemplate.pairs.fragment).find((fragmentName) => {
+      return queryNames.includes(fragmentName)
+    })
 
-      if (name !== undefined) {
-        throw new Error(t(locales.errors.pairsMove, { key, name }))
-      }
+    if (name !== undefined) {
+      throw new Error(t(locales.errors.pairsMove, { key, name }))
     }
   }
 }
