@@ -8233,6 +8233,7 @@ describe('defineTable', () => {
         { key: 'cut', main: 'https://modes.example.com/v/{id}#t={t}&mode=clip' },
         { key: 'plus', main: 'https://plus.example.com/v/{id}#lang=c+&t={t}' },
         { key: 'plusName', main: 'https://plus.example.com/n/{id}#a+b=1&t={t}' },
+        { key: 'muted', main: 'https://muted.example.com/v/{id}#t={t}&muted=' },
         {
           key: 'moved',
           main: 'https://moved.example.com/v/{id}{?end}#t={t}',
@@ -8252,6 +8253,14 @@ describe('defineTable', () => {
     ])
 
     const readCases: Array<FragmentReadCase> = [
+      [
+        'https://muted.example.com/v/abc#muted&t=30',
+        { key: 'muted', values: { id: 'abc', t: '30' }, ...exact },
+      ],
+      [
+        'https://muted.example.com/v/abc#muted=&t=30',
+        { key: 'muted', values: { id: 'abc', t: '30' }, ...notExact },
+      ],
       [
         'https://video.example.com/v/abc#t=30&end=60',
         { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
@@ -8402,6 +8411,11 @@ describe('defineTable', () => {
     ]
     const throwCases: Array<FragmentThrowCase> = [
       [
+        'https://video.example.com/v/{id}#t={t}&muted',
+        fragmentPairs,
+        'Not a URL template: https://video.example.com/v/{id}#t={t}&muted',
+      ],
+      [
         'https://video.example.com/v/{id}#t={t}{&end}',
         {},
         'Not a URL template: https://video.example.com/v/{id}#t={t}{&end}',
@@ -8447,6 +8461,8 @@ describe('defineTable', () => {
       ['https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}', fragmentPairs],
       ['https://video.example.com/v?t=1#t={t}', fragmentPairs],
       ['https://docs.example.com/d/{id}/preview{?gid}#gid={tab}', {}],
+      ['https://video.example.com/v/{id}#t={t}&muted', {}],
+      ['https://video.example.com/#!/video/{id}', fragmentPairs],
     ]
 
     it.each(readCases)('should read %s', (value, expected) => {

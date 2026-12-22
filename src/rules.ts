@@ -88,7 +88,10 @@ const fragmentRefusedRegex = /\{[/?&#]/
 // A fragment of only `name=value` pairs, with optional names behind them, as `t={t}{&end}`. A name
 // holds no slash or `?`, so `/watch?v={id}` stays fixed text.
 const pairFragmentRegex =
-  /^[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})+(?:&[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})+)*(?:\{&[\w-]+(?:,[\w-]+)*\})?$/
+  /^[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})*(?:&[^=&{}#/?]+=(?:[^&{}#]|\{[\w-]+\})*)*(?:\{&[\w-]+(?:,[\w-]+)*\})?$/
+// A pair of a fragment, as `t={t}`, and the optional names that end a fragment of pairs.
+const fragmentPairRegex = /^[^=&{}#/?]+=/
+const fragmentOptionalRegex = /\{&[^{}]*\}$/
 // An expression with the next one right behind it, as `{first}` of `{first}{second}`.
 const adjacentExpressionRegex = /\{(?<body>[^{}]*)\}(?=\{(?<next>[^{}]*)\})/g
 // An expression a URL part ends at, the query and the fragment.
@@ -167,8 +170,14 @@ export const validateFragment = (
   const isFragmentRefused =
     fragment !== undefined && (!fragment || (fragmentRefusedRegex.test(fragment) && !isPairs))
   const isCutExpression = braceRegex.test(body.replace(expressionRegex, ''))
+  // A pair beside a name with no `=`, as `t={t}&muted`, would read as fixed text under the mark.
+  const parts = fragment?.replace(fragmentOptionalRegex, '').split('&') ?? []
+  const isMixedPairs =
+    isFragmentPairs &&
+    parts.some((part) => fragmentPairRegex.test(part)) &&
+    parts.some((part) => !part.includes('='))
 
-  if (isFragmentRefused || isCutExpression || body.includes('#')) {
+  if (isFragmentRefused || isCutExpression || isMixedPairs || body.includes('#')) {
     throwInvalidTemplate(template)
   }
 }

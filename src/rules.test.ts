@@ -574,8 +574,22 @@ describe('validateFragment', () => {
 })
 
 describe('isPairFragment', () => {
-  const pairFragments = ['t={t}', 't={t}&end={end}', 't={t}{&end,l}', '!v={id}&feature=related']
-  const otherFragments = ['!/video/{id}', 'section', '/watch?v={id}', '{&end}', 'rss', 't=']
+  const pairFragments = [
+    't={t}',
+    't={t}&end={end}',
+    't={t}{&end,l}',
+    '!v={id}&feature=related',
+    't=',
+    't={t}&muted=',
+  ]
+  const otherFragments = [
+    '!/video/{id}',
+    'section',
+    '/watch?v={id}',
+    '{&end}',
+    'rss',
+    't={t}&muted',
+  ]
 
   it.each(pairFragments)('should return true for %s', (value) => {
     expect(isPairFragment(value)).toBe(true)
