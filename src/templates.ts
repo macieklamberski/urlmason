@@ -18,6 +18,7 @@ import {
   isPairFragment,
   type TemplateNameLists,
   validateAdjacentValues,
+  validateBareNames,
   validateBasePlacement,
   validateBraces,
   validateDotSegments,
@@ -823,12 +824,15 @@ export const parseTemplate = (
 
   const [body, givenFragment] = cutFragment(template)
 
-  validateFragment(template, body, givenFragment, isFragmentPairs)
+  const isPairs = givenFragment !== undefined && isFragmentPairs && isPairFragment(givenFragment)
 
-  const fragmentPairs =
-    givenFragment !== undefined && isFragmentPairs && isPairFragment(givenFragment)
-      ? parsePairFragment(template, givenFragment)
-      : undefined
+  validateFragment(template, body, givenFragment, isPairs)
+
+  if (isFragmentPairs) {
+    validateBareNames(template, givenFragment)
+  }
+
+  const fragmentPairs = isPairs ? parsePairFragment(template, givenFragment) : undefined
 
   // The optional names close the template: `{?a,b}` where it has no query, `{&a,b}` behind one.
   const optional = optionalQueryRegex.exec(body)

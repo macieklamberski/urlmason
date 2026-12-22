@@ -164,20 +164,26 @@ export const validateFragment = (
   template: string,
   body: string,
   fragment: string | undefined,
-  isFragmentPairs = false,
+  isPairs = false,
 ): void => {
-  const isPairs = fragment !== undefined && isFragmentPairs && isPairFragment(fragment)
   const isFragmentRefused =
     fragment !== undefined && (!fragment || (fragmentRefusedRegex.test(fragment) && !isPairs))
   const isCutExpression = braceRegex.test(body.replace(expressionRegex, ''))
-  // A pair beside a name with no `=`, as `t={t}&muted`, would read as fixed text under the mark.
+
+  if (isFragmentRefused || isCutExpression || body.includes('#')) {
+    throwInvalidTemplate(template)
+  }
+}
+
+// A pair beside a name with no `=`, as `t={t}&muted`, would read as fixed text under the fragment
+// pairs mark.
+export const validateBareNames = (template: string, fragment: string | undefined): void => {
   const parts = fragment?.replace(fragmentOptionalRegex, '').split('&') ?? []
-  const isMixedPairs =
-    isFragmentPairs &&
+
+  if (
     parts.some((part) => fragmentPairRegex.test(part)) &&
     parts.some((part) => !part.includes('='))
-
-  if (isFragmentRefused || isCutExpression || isMixedPairs || body.includes('#')) {
+  ) {
     throwInvalidTemplate(template)
   }
 }

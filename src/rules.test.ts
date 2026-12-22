@@ -6,6 +6,7 @@ import {
   type ReservedPlacement,
   type TemplateNameLists,
   validateAdjacentValues,
+  validateBareNames,
   validateBasePlacement,
   validateBraces,
   validateCaseMark,
@@ -544,7 +545,7 @@ describe('validateFragment', () => {
   ]
 
   it.each(refusedFragments)('should throw for %o', ({ body, fragment }) => {
-    const throwing = () => validateFragment(template, body, fragment, true)
+    const throwing = () => validateFragment(template, body, fragment)
 
     expect(throwing).toThrow('Not a URL template: https://example.com/watch#{/path*}')
   })
@@ -556,7 +557,7 @@ describe('validateFragment', () => {
     expect(throwing).not.toThrow()
   })
 
-  it('should take optional names behind the pairs of a fragment under the fragment pairs mark', () => {
+  it('should take optional names behind the pairs of a fragment read as pairs', () => {
     const value = 'https://example.com/watch#t={t}{&end}'
     const throwing = () => {
       validateFragment(value, 'https://example.com/watch', 't={t}{&end}', true)
@@ -565,11 +566,28 @@ describe('validateFragment', () => {
     expect(throwing).not.toThrow()
   })
 
-  it('should throw for optional names behind the pairs of a fragment without the mark', () => {
+  it('should throw for optional names behind a fragment not read as pairs', () => {
     const value = 'https://example.com/watch#t={t}{&end}'
     const throwing = () => validateFragment(value, 'https://example.com/watch', 't={t}{&end}')
 
     expect(throwing).toThrow('Not a URL template: https://example.com/watch#t={t}{&end}')
+  })
+})
+
+describe('validateBareNames', () => {
+  const takenFragments: Array<string> = ['t={t}&muted=', 't={t}{&end}', '!/video/{id}', 'muted']
+
+  it('should throw for a name with no = beside the pairs of a fragment', () => {
+    const value = 'https://example.com/watch#t={t}&muted'
+    const throwing = () => validateBareNames(value, 't={t}&muted')
+
+    expect(throwing).toThrow('Not a URL template: https://example.com/watch#t={t}&muted')
+  })
+
+  it.each(takenFragments)('should take %s', (fragment) => {
+    const throwing = () => validateBareNames('https://example.com/watch', fragment)
+
+    expect(throwing).not.toThrow()
   })
 })
 
