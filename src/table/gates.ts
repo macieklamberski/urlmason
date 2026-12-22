@@ -128,23 +128,42 @@ const getPathSelectorNames = (
     .map(([name]) => name)
 }
 
+// One part of a URL the selectors read: its fixed pairs, the names the template reads a value
+// under there, and the pairs the URL gives there.
+type SelectorRead = {
+  part: SelectorPart
+  openNames: Array<string>
+  givenParams: Array<[name: string, value: string]>
+}
+
+const toSelectorReads = ({ template, tableUrl }: GateRead): Array<SelectorRead> => {
+  return [
+    {
+      part: 'fixedQuery',
+      openNames: [...template.valueNames, ...template.optionalNames],
+      // A URL with no query has no parameter to refuse.
+      givenParams: tableUrl.url.search ? [...readQuery(tableUrl).searchParams] : [],
+    },
+    {
+      part: 'fixedFragment',
+      openNames: [...template.fragmentValueNames, ...template.fragmentOptionalNames],
+      givenParams: template.readFragmentParams(tableUrl),
+    },
+  ]
+}
+
 const hasUnlistedSelector = (
   read: GateRead,
   context: GateContext,
   isCaseFree: boolean,
-  part: SelectorPart,
+  { part, openNames, givenParams }: SelectorRead,
 ): boolean => {
-  const { template, tableUrl } = read
-  const isQuery = part === 'fixedQuery'
+  const { template } = read
 
-  // A URL with no query has no parameter to refuse.
-  if (isQuery && !tableUrl.url.search) {
+  if (givenParams.length === 0) {
     return false
   }
 
-  const givenParams = isQuery
-    ? [...readQuery(tableUrl).searchParams]
-    : template.readFragmentParams(tableUrl)
   const row = context.rows[template.rowIndex]
   const names = [
     ...context.keySelectorNames[part][row.key],
@@ -159,9 +178,6 @@ const hasUnlistedSelector = (
   const rowFixedQuery = context.compiledRows[template.rowIndex].flatMap(
     (candidate) => candidate[part],
   )
-  const openNames = isQuery
-    ? [...template.valueNames, ...template.optionalNames]
-    : [...template.fragmentValueNames, ...template.fragmentOptionalNames]
 
   return givenParams.some(([name, value]) => {
     const isSelectorName = isNameOf(name, names)
@@ -217,8 +233,11 @@ export const valueChecks: Gate<GateRead, GateContext> = (read) => {
 }
 
 export const listedSelectors: Gate<GateRead, GateContext> = (read, context) => {
+  const selectorReads = toSelectorReads(read)
   const isUnlisted = (isCaseFree: boolean): boolean => {
-    return selectorParts.some((part) => hasUnlistedSelector(read, context, isCaseFree, part))
+    return selectorReads.some((selectorRead) => {
+      return hasUnlistedSelector(read, context, isCaseFree, selectorRead)
+    })
   }
 
   if (!isUnlisted(false)) {
