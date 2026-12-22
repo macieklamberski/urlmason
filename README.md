@@ -483,7 +483,7 @@ const table = defineTable(rows, {
 <details>
 <summary><a id="query-parameters-and-fall-through"></a>Query parameters and fall-through</summary>
 
-`isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair. Under `fragmentPairs` the same holds for the pairs of a fragment.
+`isQueryKept` is `true` when left out, so a rewrite keeps every query parameter of a row that names none. A row that writes `{?a,b}` keeps only those names, and one with `{?query*}` keeps every pair. Under `fragmentPairs` the pairs of a fragment follow `isFragmentKept` the same way, with `{&a,b}` and `{&rest*}`, and `isQueryKept` leaves them alone.
 
 `isFragmentKept` is `true` when left out, so a rewrite keeps a fragment its row does not write. With `false`, `https://example.com/embed/a1b2c3#t=24` under `https://example.com/embed/{id}` gives `https://example.com/embed/a1b2c3`, while a row that writes `{#section}` or a fixed `#!/` keeps writing it. A URL whose fragment the main URL drops is still an exact match, as one whose query parameters it drops is.
 

@@ -5,6 +5,7 @@ import {
   mapPartPairs,
   type PairsPart,
   pairsPartNames,
+  pairsParts,
   readMarkedQuery,
   readPartTexts,
   type UrlPairs,
@@ -13,15 +14,7 @@ import { toCarriedNames } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
-import {
-  cutHref,
-  isNamed,
-  isNameOf,
-  type Pair,
-  parseQuery,
-  writeBase,
-  writeQuery,
-} from '../utils/queries.js'
+import { cutHref, isNamed, isNameOf, type Pair, writeBase, writeQuery } from '../utils/queries.js'
 import { readWrittenRest, type TableUrl } from '../utils/urls.js'
 import { isSameValue } from '../utils/values.js'
 import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } from './context.js'
@@ -40,6 +33,83 @@ export const readGivenPairs = (
   const pairs = template.pairs[part] ?? (template.hasFragment ? undefined : main.pairs[part])
 
   return pairs?.readUrl(tableUrl) ?? { pairs: [], searchParams: new URLSearchParams() }
+}
+
+// The pairs of each part a read gives its main URL, the ones the main URL keeps of them, and
+// whether a mark split a part that only the main URL reads, which the read then needed.
+export type KeptPairs = {
+  given: Record<PairsPart, Array<Pair>>
+  kept: Record<PairsPart, Array<Pair>>
+  isMarked: boolean
+}
+
+export const readKeptPairs = (
+  context: Pick<TableContext<UrlRow>, 'compiledRows' | 'options'>,
+  template: RowTemplate,
+  tableUrl: TableUrl,
+  rawRead: RawRead,
+): KeptPairs => {
+  const [main] = context.compiledRows[template.rowIndex]
+  // The query and the fragment behind a reserved value are part of it.
+  const hasReserved = template.restName !== undefined
+  const reads = mapPairsParts((part) => readGivenPairs(template, main, tableUrl, part))
+  // The pairs of each part as the template read them, or split as the main URL's pairs split
+  // them where the template reads none.
+  const given = mapPairsParts((part) => {
+    if (hasReserved) {
+      return []
+    }
+
+    return (rawRead.pairs[part] ?? reads[part].pairs).filter((pair) => pair.text)
+  })
+  // A pair the main URL does not name stays in its part, only when its `{?a,b}` or `{&a,b}`
+  // names it where it has one, and never under the part's keep option set to false, as
+  // `isQueryKept: false`.
+  const toKeptPairs = (part: PairsPart): Array<Pair> => {
+    const ownPairs = template.pairs[part]
+    const mainPairs = main.pairs[part]
+
+    // A main URL that writes the part as text, as a fragment, keeps none of its pairs.
+    if (!mainPairs && main.hasFragment) {
+      return []
+    }
+
+    const optionalNames = mainPairs?.optionalNames ?? []
+    const isKeptOff = context.options[pairsParts[part].settings.keepOption] === false
+    const isKept = (pair: Pair): boolean => {
+      // A passed query takes every pair, so each one is a value of the main URL.
+      if (mainPairs?.passedName !== undefined) {
+        return true
+      }
+
+      if (optionalNames.length > 0 || isKeptOff) {
+        return isNamed(pair, optionalNames)
+      }
+
+      return true
+    }
+    // A value the alias reads under an optional name is written where the main URL writes it.
+    const movedNames = (ownPairs?.optionalNames ?? []).filter((name) => {
+      return main.checkNames.includes(name)
+    })
+    const ownNames = [...(ownPairs?.ownNames ?? []), ...(mainPairs?.ownNames ?? []), ...movedNames]
+    const isOwnFlag = (pair: Pair): boolean => {
+      return (
+        ownPairs?.isFlagPair(pair, rawRead.values) === true ||
+        mainPairs?.isFlagPair(pair, rawRead.values) === true
+      )
+    }
+
+    return given[part]
+      .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
+      .map((pair) => (mainPairs?.passedName === undefined ? pair : mainPairs.spellPair(pair)))
+  }
+  const kept = mapPairsParts(toKeptPairs)
+  const isMarked = pairsPartNames.some((part) => {
+    return !template.pairs[part] && reads[part].isMarked === true && kept[part].length > 0
+  })
+
+  return { given, kept, isMarked }
 }
 
 // The main URL a table writes for a URL it reads, and the reads that check it.
@@ -97,66 +167,13 @@ export const createMains = <Row extends UrlRow>(
       context.options.isFragmentKept === false
         ? ''
         : readMarkedQuery(tableUrl, context.lenient).hash
-    // The pairs of each part as the template read them, or split as the main URL's pairs split
-    // them where the template reads none.
-    const givenPairs = mapPairsParts((part) => {
-      if (hasReserved) {
-        return []
-      }
-
-      const readPairs = rawRead.pairs[part] ?? readGivenPairs(template, main, tableUrl, part).pairs
-
-      return readPairs.filter((pair) => pair.text)
-    })
-    // A pair the main URL does not name stays in its part, only when its `{?a,b}` or `{&a,b}`
-    // names it where it has one, and never under `isQueryKept: false`.
-    const toKeptPairs = (part: PairsPart, givenPairs: Array<Pair>): Array<Pair> => {
-      const ownPairs = template.pairs[part]
-      const mainPairs = main.pairs[part]
-
-      // A main URL with no fragment keeps the pairs of one as it keeps a query it writes none of,
-      // but under `isFragmentKept: false`.
-      if (!mainPairs && (main.hasFragment || context.options.isFragmentKept === false)) {
-        return []
-      }
-
-      const optionalNames = mainPairs?.optionalNames ?? []
-      const isKept = (pair: Pair): boolean => {
-        // A passed query takes every pair, so each one is a value of the main URL.
-        if (mainPairs?.passedName !== undefined) {
-          return true
-        }
-
-        if (optionalNames.length > 0 || context.options.isQueryKept === false) {
-          return isNamed(pair, optionalNames)
-        }
-
-        return true
-      }
-      // A value the alias reads under an optional name is written where the main URL writes it.
-      const movedNames = (ownPairs?.optionalNames ?? []).filter((name) => {
-        return main.checkNames.includes(name)
-      })
-      const ownNames = [
-        ...(ownPairs?.ownNames ?? []),
-        ...(mainPairs?.ownNames ?? []),
-        ...movedNames,
-      ]
-      const isOwnFlag = (pair: Pair): boolean => {
-        return (
-          ownPairs?.isFlagPair(pair, rawRead.values) === true ||
-          mainPairs?.isFlagPair(pair, rawRead.values) === true
-        )
-      }
-
-      return givenPairs
-        .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
-        .map((pair) => (mainPairs?.passedName === undefined ? pair : mainPairs.spellPair(pair)))
-    }
-    const rawUrl = main.getRawUrl(
+    const { given: givenPairs, kept: keptPairs } = readKeptPairs(
+      context,
+      template,
+      tableUrl,
       rawRead,
-      mapPairsParts((part) => toKeptPairs(part, givenPairs[part])),
     )
+    const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
       return
@@ -250,8 +267,9 @@ export const createMains = <Row extends UrlRow>(
       return builtUrl
     }
 
-    // A fragment the main URL writes is built strictly too, and any other stays as given.
-    const hashStart = main.hasFragment ? builtUrl.indexOf('#') : builtUrl.length
+    // A fragment the main URL writes is built strictly too, and any other stays as given. Optional
+    // names alone, as `#{&t}`, build no `#` without a value.
+    const hashStart = builtUrl.includes('#') ? builtUrl.indexOf('#') : builtUrl.length
     const builtBody = builtUrl.slice(0, hashStart)
     const queryStart = builtBody.includes('?') ? builtBody.indexOf('?') : builtBody.length
     const givenTexts = readPartTexts(cutHref(parsedMainUrl))
@@ -262,7 +280,8 @@ export const createMains = <Row extends UrlRow>(
     // The build wrote every pair the row names, its optional ones and flags included, and passed
     // pairs took every other pair of their part.
     const toKeptPairs = (pairs: CompiledPairs, text: string): Array<Pair> => {
-      return parseQuery(text.slice(1))
+      return pairs
+        .readText(text)
         .filter((pair) => {
           return (
             pair.text &&
@@ -274,7 +293,7 @@ export const createMains = <Row extends UrlRow>(
         .map((pair) => pairs.spellPair(pair, 'strict'))
     }
     const strictPairs = mapPartPairs(main.pairs, (pairs, part) => {
-      return [...parseQuery(builtTexts[part].slice(1)), ...toKeptPairs(pairs, givenTexts[part])]
+      return [...pairs.readText(builtTexts[part]), ...toKeptPairs(pairs, givenTexts[part])]
     })
     const base = writeBase(builtBody.slice(0, queryStart), strictPairs.query)
     const writeHash = (): string => {
