@@ -8525,6 +8525,38 @@ describe('defineTable', () => {
         'https://video.example.com/v/abc',
       ],
     ]
+    const sharedPartCases: Array<[main: string, alias: string, value: string, expected: string]> = [
+      [
+        'https://docs.example.com/d/{id}/edit#gid={gid}',
+        'https://docs.example.com/d/{id}/edit?gid={gid}#gid={gid}',
+        'https://docs.example.com/d/a/edit?gid=1#gid=1',
+        'https://docs.example.com/d/a/edit#gid=1',
+      ],
+      [
+        'https://docs.example.com/d/{id}/edit?gid={gid}#gid={gid}',
+        'https://docs.example.com/d/{id}/edit?gid={gid}',
+        'https://docs.example.com/d/a/edit?gid=1',
+        'https://docs.example.com/d/a/edit?gid=1#gid=1',
+      ],
+    ]
+    const anchorCases: Array<[value: string, mark: UrlLenient, expected: FragmentMatch]> = [
+      ['https://ex.com/v/abc#mode', fragmentPairs, { key: 'page', values: { slug: 'abc' } }],
+      ['https://ex.com/v/abc#mode', {}, { key: 'page', values: { slug: 'abc' } }],
+      ['https://ex.com/a#mode', fragmentPairs, { key: 'rest', values: { rest: 'a#mode' } }],
+      ['https://ex.com/a#mode', {}, { key: 'rest', values: { rest: 'a#mode' } }],
+    ]
+    const fixedValueCases: Array<[value: string, main: string, aliases: Array<string>]> = [
+      [
+        'https://ex.com/w/a#t=1&mode=clip',
+        'https://ex.com/v/{id}#t={t}',
+        ['https://ex.com/w/{id}#t={t}&mode={m}', 'https://ex.com/w/{id}#t={t}&mode=clip'],
+      ],
+      [
+        'https://ex.com/w/a?t=1&mode=clip',
+        'https://ex.com/v/{id}?t={t}',
+        ['https://ex.com/w/{id}?t={t}&mode={m}', 'https://ex.com/w/{id}?t={t}&mode=clip'],
+      ],
+    ]
     const mainPairCases: Array<[main: string, value: string]> = [
       [
         'https://video.example.com/feeds#alt=rss',
@@ -8619,6 +8651,55 @@ describe('defineTable', () => {
 
       expect(throwing).toThrow('The clip row reads')
     })
+
+    it('should read &amp; behind a # of a fragment under the entity mark', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}{&end}' }], {
+        lenient: { ...fragmentPairs, ampersandEntity: true },
+      })
+
+      expect(table.readUrl('https://ex.com/v/abc#t=1#x&amp;end=2')).toMatchObject({
+        values: { id: 'abc', t: '1#x', end: '2' },
+        ...lenient,
+      })
+    })
+
+    it.each(sharedPartCases)(
+      'should define %s beside %s, which read a name from one part',
+      (main, alias, value, expected) => {
+        const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: fragmentPairs,
+        })
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
+
+    it.each(anchorCases)(
+      'should read the anchor of %s beside a row that sets a fragment pair under %o',
+      (value, mark, expected) => {
+        const table = defineTable(
+          [
+            { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
+            { key: 'page', main: 'https://ex.com/v/{slug}' },
+            { key: 'rest', main: 'https://ex.com/{+rest}' },
+          ],
+          { lenient: mark },
+        )
+
+        expect(table.readUrl(value)).toMatchObject(expected)
+      },
+    )
+
+    it.each(fixedValueCases)(
+      'should read %s by the alias that sets the value, as a fixed pair is text',
+      (value, main, aliases) => {
+        const table = defineTable([{ key: 'clip', main, aliases }], { lenient: fragmentPairs })
+
+        const match = table.readUrl(value)
+
+        expect(match?.values).toEqual({ id: 'a', t: '1' })
+      },
+    )
 
     it.each(passedCases)(
       'should define %s beside %s, whose passed pairs move no value',

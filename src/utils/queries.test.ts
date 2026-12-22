@@ -8,6 +8,7 @@ import {
   type Pair,
   parseQuery,
   readAmpersandEntities,
+  readFragmentEntities,
   readSemicolons,
   toPair,
   toSearchParams,
@@ -443,6 +444,22 @@ describe('readAmpersandEntities', () => {
     const value = '#a=1&#038;b=2'
 
     expect(readAmpersandEntities(value)).toBe(value)
+  })
+})
+
+describe('readFragmentEntities', () => {
+  it('should read &amp; behind a # of the fragment as &', () => {
+    const value = 't=1#x&amp;end=2'
+    const expected = 't=1#x&end=2'
+
+    expect(readFragmentEntities(value)).toBe(expected)
+  })
+
+  it('should read &#038; as &', () => {
+    const value = 't=1&#038;end=2'
+    const expected = 't=1&end=2'
+
+    expect(readFragmentEntities(value)).toBe(expected)
   })
 })
 

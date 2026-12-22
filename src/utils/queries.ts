@@ -36,6 +36,8 @@ const leadingQuestionMarkRegex = /^\?/
 const entityRunRegex = new RegExp(`^${entityRunSource}`)
 // The first `#` no entity holds starts the fragment, which is matched whole and kept as written.
 const ampersandEntityRegex = new RegExp(`&${entityRunSource}|#.*`, 'gs')
+// Inside a fragment a `#` is text, so only the entities are read.
+const fragmentEntityRegex = new RegExp(`&${entityRunSource}`, 'gs')
 const pairSeparatorRegex = /=(.*)/s
 // A scheme and host with no path, where a parser reads the path `/` before a query.
 const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
@@ -84,6 +86,11 @@ export const toFlagNames = (pairs: Array<Pair>): Array<string | undefined> => {
 // the text before the fragment is cut, since the `#` of `&#038;` would start one.
 export const readAmpersandEntities = (text: string): string => {
   return text.replace(ampersandEntityRegex, (match) => (match.startsWith('#') ? match : '&'))
+}
+
+// A fragment's text, with `&` and a run of entities behind it read as `&`, a `#` in it included.
+export const readFragmentEntities = (text: string): string => {
+  return text.replace(fragmentEntityRegex, '&')
 }
 
 // `;` between two pairs read as `&`, as some servers split a query.

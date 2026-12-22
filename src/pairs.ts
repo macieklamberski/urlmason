@@ -52,7 +52,7 @@ import {
   isNameOf,
   type Pair,
   parseQuery,
-  readAmpersandEntities,
+  readFragmentEntities,
   toFlagNames,
   toPair,
   toSearchParams,
@@ -392,7 +392,13 @@ export const validatePairMoves = (
         continue
       }
 
-      const queryNames = toValueNames(queryTemplate.pairs.query)
+      // A name both templates read from one part stays in it, so it does not move.
+      const queryNames = toValueNames(queryTemplate.pairs.query).filter((queryName) => {
+        return (
+          !toValueNames(queryTemplate.pairs.fragment).includes(queryName) &&
+          !toValueNames(fragmentTemplate.pairs.query).includes(queryName)
+        )
+      })
       const name = toValueNames(fragmentTemplate.pairs.fragment).find((fragmentName) => {
         return queryNames.includes(fragmentName)
       })
@@ -410,6 +416,7 @@ const toDecode = (settings: PairsSettings): MapText => {
 
 // The rewrites split a query under the marks. A fragment is split here, only for a template that
 // reads it as pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` dropped.
+// A fragment with no `=` is an anchor, as `#mode`, and holds no pairs, as a template's does not.
 const readUrlPairs = (
   settings: PairsSettings,
   tableUrl: TableUrl,
@@ -425,9 +432,9 @@ const readUrlPairs = (
     return settings.marks.includes(mark) && lenient[mark] === true
   }
   const written = query.hash.slice(1)
-  const entityRead = isMarkOn('ampersandEntity') ? readAmpersandEntities(written) : written
+  const entityRead = isMarkOn('ampersandEntity') ? readFragmentEntities(written) : written
   const text = isMarkOn('semicolonSeparator') ? entityRead.replaceAll(';', '&') : entityRead
-  const pairs = parseQuery(text, toDecode(settings))
+  const pairs = text.includes('=') ? parseQuery(text, toDecode(settings)) : []
 
   return {
     pairs,

@@ -468,10 +468,11 @@ const compileRowTemplate = ({
   const shapePath = readPath.replace(placeholderRegex, toShapePlaceholder)
   // A read takes a URL under either scheme and a parameter by its name, so neither is text that
   // stands where another template takes a value.
+  const pairValues = Object.values(compiled.pairs).flatMap((pairs) => {
+    return [...pairs.nameFlags, ...pairs.params.map((param) => param.value)]
+  })
   const fixedText = unmarkBraces(
-    [host, readPath, ...query.nameFlags, ...query.params.map((param) => param.value)]
-      .join('')
-      .replace(placeholderRegex, ''),
+    [host, readPath, ...pairValues].join('').replace(placeholderRegex, ''),
   )
   // A `#` is in no template, so an open template shares its shape with no template that is not.
   const shape = `${shapePath}${isOpenEnded ? '#' : ''}?${shapeQuery}`
