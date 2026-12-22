@@ -136,6 +136,16 @@ export type TemplateJobs = {
 
 // A template read into its parts. Its text writes a list as `{/name*}` and the open tail as
 // `{/tail*}`.
+// The fragment pairs mark, which reads a fragment of only pairs as a query.
+export type TemplateParseOptions = {
+  isFragmentPairs?: boolean
+}
+
+type TemplateTextOptions = {
+  decodePart: MapText
+  isFragmentPairs: boolean
+}
+
 export type ParsedTemplate = {
   text: string
   scheme: string
@@ -765,7 +775,7 @@ const parsePairFragment = (template: string, fragment: string): ParsedTemplate =
   const pairsTemplate = `${pairsQueryStart}${fragment}`
 
   try {
-    return parseTemplateText(pairsTemplate, decodePercent)
+    return parseTemplateText(pairsTemplate, { decodePart: decodePercent, isFragmentPairs: false })
   } catch (error) {
     throw error instanceof Error
       ? new Error(error.message.replaceAll(pairsTemplate, template))
@@ -807,17 +817,20 @@ export const toAsciiHost = (host: string): string => {
 
 // A template as its scheme, host, path, query parameters and fragment. The pairs of a fragment
 // decode as its values do, a `+` kept.
-const parseTemplateText = (template: string, decodePart: MapText): ParsedTemplate => {
+const parseTemplateText = (
+  template: string,
+  { decodePart, isFragmentPairs }: TemplateTextOptions,
+): ParsedTemplate => {
   validateOldSpellings(template)
   validateBraces(template)
   validateExpressions(template)
 
   const [body, givenFragment] = cutFragment(template)
 
-  validateFragment(template, body, givenFragment)
+  validateFragment(template, body, givenFragment, isFragmentPairs)
 
   const fragmentPairs =
-    givenFragment !== undefined && isPairFragment(givenFragment)
+    givenFragment !== undefined && isFragmentPairs && isPairFragment(givenFragment)
       ? parsePairFragment(template, givenFragment)
       : undefined
 
@@ -973,8 +986,11 @@ const parseTemplateText = (template: string, decodePart: MapText): ParsedTemplat
   }
 }
 
-export const parseTemplate = (template: string): ParsedTemplate => {
-  return parseTemplateText(template, decodeFormPart)
+export const parseTemplate = (
+  template: string,
+  { isFragmentPairs = false }: TemplateParseOptions = {},
+): ParsedTemplate => {
+  return parseTemplateText(template, { decodePart: decodeFormPart, isFragmentPairs })
 }
 
 // A parsed template as the patterns that read a URL and the function that writes one. A value of

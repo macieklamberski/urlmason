@@ -14,6 +14,9 @@ export type UrlLenient = {
   ampersandEntity?: boolean | undefined
   // `;` between query pairs read as `&`. A row under it that writes `;` in its own query throws.
   semicolonSeparator?: boolean | undefined
+  // A fragment of only `name=value` pairs, as `#t={t}{&end}`, read and built as a query is, by
+  // name and in any order. Without it a fragment is fixed text.
+  fragmentPairs?: boolean | undefined
   // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
   pipeEscape?: boolean | undefined
   // A host the row writes or `hosts` lists read with or without `www` in front, as

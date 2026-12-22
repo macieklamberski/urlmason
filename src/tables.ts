@@ -52,6 +52,7 @@ import {
   type ReadRegex,
   sharedPartMaxLength,
   type TemplateJobs,
+  type TemplateParseOptions,
   type TemplatePart,
   type TemplateRead,
   type TextPart,
@@ -1205,8 +1206,10 @@ const compileRowTemplate = ({
 }
 
 // A row's templates, parsed: its main URL, then its aliases.
-const parseRow = (row: UrlRow): Array<ParsedTemplate> => {
-  return [row.main, ...(row.aliases ?? [])].map(parseTemplate)
+const parseRow = (row: UrlRow, lenient: UrlLenient | undefined): Array<ParsedTemplate> => {
+  const options: TemplateParseOptions = { isFragmentPairs: lenient?.fragmentPairs === true }
+
+  return [row.main, ...(row.aliases ?? [])].map((template) => parseTemplate(template, options))
 }
 
 // The table's marks as a read takes them. A value case mark in another form than a list, as
@@ -1313,7 +1316,7 @@ const createTable = <const Row extends UrlRow>({
   }
 
   const lenient = toTableLenient(options)
-  const parsedRows = givenParsedRows ?? rows.map(parseRow)
+  const parsedRows = givenParsedRows ?? rows.map((row) => parseRow(row, options.lenient))
   const { checks, rowChecks } = toTableChecks(rows, options, parsedRows, originNames)
   const compiledRows = rows.map((row, rowIndex) => {
     return parsedRows[rowIndex].map((parsed, index) => {
@@ -1682,7 +1685,7 @@ export const defineTable = <const Row extends UrlRow>(
   }
   validateHostEntries(tableOptions.hosts)
 
-  const parsedRows = rows.map(parseRow)
+  const parsedRows = rows.map((row) => parseRow(row, tableOptions.lenient))
 
   validateTableRows(rows, tableOptions, parsedRows)
   validateDefaults(options.defaults, parsedRows.flat())

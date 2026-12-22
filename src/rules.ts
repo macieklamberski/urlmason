@@ -155,16 +155,17 @@ export const isPairFragment = (fragment: string): boolean => {
   return pairFragmentRegex.test(fragment)
 }
 
-// A fragment holds no list or query names but behind its pairs, and a `#` inside an expression
-// cuts it in two, as `{#section}` in front of more of the template.
+// A fragment holds no list or query names but behind its pairs under the fragment pairs mark, and
+// a `#` inside an expression cuts it in two, as `{#section}` in front of more of the template.
 export const validateFragment = (
   template: string,
   body: string,
   fragment: string | undefined,
+  isFragmentPairs = false,
 ): void => {
+  const isPairs = fragment !== undefined && isFragmentPairs && isPairFragment(fragment)
   const isFragmentRefused =
-    fragment !== undefined &&
-    (!fragment || (fragmentRefusedRegex.test(fragment) && !isPairFragment(fragment)))
+    fragment !== undefined && (!fragment || (fragmentRefusedRegex.test(fragment) && !isPairs))
   const isCutExpression = braceRegex.test(body.replace(expressionRegex, ''))
 
   if (isFragmentRefused || isCutExpression || body.includes('#')) {

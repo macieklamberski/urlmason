@@ -8198,12 +8198,65 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with a fragment of pairs', () => {
+  describe('with a fragment of pairs without the fragment pairs mark', () => {
     const clips = defineTable([
-      { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
-      { key: 'watch', main: 'https://video.example.com/watch#!v={id}' },
-      { key: 'search', main: 'https://search.example.com/#q={q}' },
+      { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' },
+      { key: 'range', main: 'https://video.example.com/r/{id}#t={t}&end={end}' },
     ])
+
+    it('should read a fragment as fixed text, a pair behind it in the value', () => {
+      const value = 'https://video.example.com/v/abc#t=30&end=60'
+      const expected: ReadValues<typeof clips> = {
+        id: 'abc',
+        t: '30&end=60',
+      }
+      const match = clips.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read the pairs of a fragment only in the order the template writes them', () => {
+      const value = 'https://video.example.com/r/abc#end=60&t=30'
+
+      expect(clips.readUrl(value)).toBeUndefined()
+    })
+
+    it('should not read a fragment that opens with a question mark', () => {
+      const value = 'https://video.example.com/r/abc#?t=30&end=60'
+
+      expect(clips.readUrl(value)).toBeUndefined()
+    })
+
+    it('should throw for optional names behind the pairs of a fragment', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#t={t}{&end}')
+    })
+
+    it('should take a name the query and the fragment both write', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'sheet', main: 'https://docs.example.com/d/{id}/preview{?gid}#gid={tab}' },
+      ]
+      const throwing = () => defineTable(rows)
+
+      expect(throwing).not.toThrow()
+    })
+  })
+
+  describe('with a fragment of pairs', () => {
+    const fragmentPairsOptions: UrlTableOptions = { lenient: { fragmentPairs: true } }
+
+    const clips = defineTable(
+      [
+        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
+        { key: 'watch', main: 'https://video.example.com/watch#!v={id}' },
+        { key: 'search', main: 'https://search.example.com/#q={q}' },
+      ],
+      fragmentPairsOptions,
+    )
 
     type ClipValues = NonNullable<ReturnType<typeof clips.readUrl>>['values']
 
@@ -8327,10 +8380,13 @@ describe('defineTable', () => {
     })
 
     describe('with a fixed pair that tells two rows apart', () => {
-      const modes = defineTable([
-        { key: 'video', main: 'https://video.example.com/v/{id}#t={t}' },
-        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&mode=clip' },
-      ])
+      const modes = defineTable(
+        [
+          { key: 'video', main: 'https://video.example.com/v/{id}#t={t}' },
+          { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&mode=clip' },
+        ],
+        fragmentPairsOptions,
+      )
 
       it('should read the row whose fixed pair the fragment gives', () => {
         const match = modes.readUrl('https://video.example.com/v/abc#t=30&mode=clip')
@@ -8427,7 +8483,7 @@ describe('defineTable', () => {
         { key: 'clip', main: 'https://x.example.com/v/{id}#lang=c+&t={t}' },
         { key: 'name', main: 'https://y.example.com/v/{id}#a+b=1&t={t}' },
       ]
-      const fixedPlus = defineTable(rows)
+      const fixedPlus = defineTable(rows, fragmentPairsOptions)
 
       it('should read the URL it builds', () => {
         const value: ClipValues = {
@@ -8534,13 +8590,16 @@ describe('defineTable', () => {
     })
 
     describe('with an alias that reads an optional name from its fragment', () => {
-      const moved = defineTable([
-        {
-          key: 'clip',
-          main: 'https://video.example.com/v/{id}{?end}#t={t}',
-          aliases: ['https://old.example.com/v/{id}#t={t}{&end}'],
-        },
-      ])
+      const moved = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://video.example.com/v/{id}{?end}#t={t}',
+            aliases: ['https://old.example.com/v/{id}#t={t}{&end}'],
+          },
+        ],
+        fragmentPairsOptions,
+      )
 
       it('should write the name the fragment gives in the main query', () => {
         const value = 'https://old.example.com/v/abc#t=30&end=60'
@@ -8571,13 +8630,16 @@ describe('defineTable', () => {
     })
 
     describe('with a main URL that keeps an optional name in its fragment', () => {
-      const kept = defineTable([
-        {
-          key: 'clip',
-          main: 'https://video.example.com/v/{id}#t={t}{&end}',
-          aliases: ['https://o.example.com/v/{id}#t={t}{&end}'],
-        },
-      ])
+      const kept = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://video.example.com/v/{id}#t={t}{&end}',
+            aliases: ['https://o.example.com/v/{id}#t={t}{&end}'],
+          },
+        ],
+        fragmentPairsOptions,
+      )
 
       it('should keep a query pair under the name with another value', () => {
         const value = 'https://video.example.com/v/abc?end=99#t=30&end=60'
@@ -8608,7 +8670,7 @@ describe('defineTable', () => {
     describe('with the ampersand entity mark', () => {
       const entityClips = defineTable(
         [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
-        { lenient: { ampersandEntity: true } },
+        { lenient: { ampersandEntity: true, fragmentPairs: true } },
       )
 
       it('should read the pairs of a fragment behind &amp; as lenient', () => {
@@ -8634,7 +8696,7 @@ describe('defineTable', () => {
     describe('with the semicolon separator mark', () => {
       const semicolonClips = defineTable(
         [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
-        { lenient: { semicolonSeparator: true } },
+        { lenient: { semicolonSeparator: true, fragmentPairs: true } },
       )
 
       it('should read the pairs of a fragment split at ; as lenient', () => {
@@ -8663,7 +8725,9 @@ describe('defineTable', () => {
         const rows: Array<UrlRow> = [
           { key: 'clip', main: 'https://video.example.com/v/{id}#t={t};s&end={end}' },
         ]
-        const options: UrlTableOptions = { lenient: { semicolonSeparator: true } }
+        const options: UrlTableOptions = {
+          lenient: { semicolonSeparator: true, fragmentPairs: true },
+        }
         const throwing = () => defineTable(rows, options)
 
         expect(throwing).toThrow(
@@ -8674,7 +8738,7 @@ describe('defineTable', () => {
 
     it('should throw for optional names of a fragment with no pair in front of them', () => {
       const rows: Array<UrlRow> = [{ key: 'clip', main: 'https://video.example.com/v/{id}#{&end}' }]
-      const throwing = () => defineTable(rows)
+      const throwing = () => defineTable(rows, fragmentPairsOptions)
 
       expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#{&end}')
     })
@@ -8683,7 +8747,7 @@ describe('defineTable', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://video.example.com/#!/v/{id}{&end}' },
       ]
-      const throwing = () => defineTable(rows)
+      const throwing = () => defineTable(rows, fragmentPairsOptions)
 
       expect(throwing).toThrow('Not a URL template: https://video.example.com/#!/v/{id}{&end}')
     })
@@ -8692,7 +8756,7 @@ describe('defineTable', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://video.example.com/v/{id}{?end}#t={t}{&end}' },
       ]
-      const throwing = () => defineTable(rows)
+      const throwing = () => defineTable(rows, fragmentPairsOptions)
 
       expect(throwing).toThrow(
         'Not a URL template: https://video.example.com/v/{id}{?end}#t={t}{&end}',
@@ -8703,7 +8767,7 @@ describe('defineTable', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://x.example.com/v?end=1#t={t}{&end}' },
       ]
-      const throwing = () => defineTable(rows)
+      const throwing = () => defineTable(rows, fragmentPairsOptions)
 
       expect(throwing).toThrow('Not a URL template: https://x.example.com/v?end=1#t={t}{&end}')
     })
@@ -8712,7 +8776,7 @@ describe('defineTable', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://x.example.com/v{?end}#end=1&t={t}' },
       ]
-      const throwing = () => defineTable(rows)
+      const throwing = () => defineTable(rows, fragmentPairsOptions)
 
       expect(throwing).toThrow('Not a URL template: https://x.example.com/v{?end}#end=1&t={t}')
     })
@@ -8721,7 +8785,7 @@ describe('defineTable', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://x.example.com/v?END=1#t={t}{&end}' },
       ]
-      const throwing = () => defineTable(rows)
+      const throwing = () => defineTable(rows, fragmentPairsOptions)
 
       expect(throwing).toThrow('Not a URL template: https://x.example.com/v?END=1#t={t}{&end}')
     })
@@ -8730,7 +8794,7 @@ describe('defineTable', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}&t={t}' },
       ]
-      const throwing = () => defineTable(rows)
+      const throwing = () => defineTable(rows, fragmentPairsOptions)
 
       expect(throwing).toThrow('Not a URL template: https://video.example.com/v/{id}#t={t}&t={t}')
     })

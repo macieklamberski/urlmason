@@ -406,7 +406,9 @@ export const createReads = <Row extends UrlRow>(
         const standInRest = hasBase ? rest.slice(basePlaceholder.length) : rest
 
         standIns.push({
-          parsed: parseTemplate(`${standInOrigin}${standInRest}`),
+          parsed: parseTemplate(`${standInOrigin}${standInRest}`, {
+            isFragmentPairs: parsed.fragmentPairs !== undefined,
+          }),
           names: { schemeName, hostName },
           hasBase,
           isMain: index === 0,

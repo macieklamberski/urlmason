@@ -544,7 +544,7 @@ describe('validateFragment', () => {
   ]
 
   it.each(refusedFragments)('should throw for %o', ({ body, fragment }) => {
-    const throwing = () => validateFragment(template, body, fragment)
+    const throwing = () => validateFragment(template, body, fragment, true)
 
     expect(throwing).toThrow('Not a URL template: https://example.com/watch#{/path*}')
   })
@@ -556,11 +556,20 @@ describe('validateFragment', () => {
     expect(throwing).not.toThrow()
   })
 
-  it('should take optional names behind the pairs of a fragment', () => {
+  it('should take optional names behind the pairs of a fragment under the fragment pairs mark', () => {
+    const value = 'https://example.com/watch#t={t}{&end}'
+    const throwing = () => {
+      validateFragment(value, 'https://example.com/watch', 't={t}{&end}', true)
+    }
+
+    expect(throwing).not.toThrow()
+  })
+
+  it('should throw for optional names behind the pairs of a fragment without the mark', () => {
     const value = 'https://example.com/watch#t={t}{&end}'
     const throwing = () => validateFragment(value, 'https://example.com/watch', 't={t}{&end}')
 
-    expect(throwing).not.toThrow()
+    expect(throwing).toThrow('Not a URL template: https://example.com/watch#t={t}{&end}')
   })
 })
 
