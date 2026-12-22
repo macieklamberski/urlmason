@@ -734,7 +734,7 @@ const compileRowTemplate = ({
     const params = read.values
     let { isCaseBlind } = read
     let fragmentMatches: ReadMatches = {}
-    let isMarkRead = false
+    let isLenientRead = false
 
     // A template that writes a fragment takes only a URL with one it reads.
     if (parsed.fragment !== undefined) {
@@ -746,7 +746,7 @@ const compileRowTemplate = ({
 
       Object.assign(params, { ...fragmentRead.values, ...params })
       fragmentMatches = fragmentRead.matches
-      isMarkRead = fragmentRead.isMarkRead === true
+      isLenientRead = fragmentRead.isLenientRead === true
 
       if (fragmentRead.isCaseBlind) {
         isCaseBlind = true
@@ -781,7 +781,7 @@ const compileRowTemplate = ({
       values: listSplit ? readListSplit(listSplit, match, tableUrl, params) : params,
       matches: { ...read.matches, ...fragmentMatches, hostPath: match },
       isCaseBlind,
-      isMarkRead,
+      isLenientRead,
     }
   }
 

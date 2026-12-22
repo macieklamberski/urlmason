@@ -244,8 +244,9 @@ export type TemplateRead = {
   values: Record<string, UrlValue>
   matches: ReadMatches
   isCaseBlind: boolean
-  // Whether the ampersand or semicolon mark split the pairs of a fragment the read took.
-  isMarkRead?: boolean
+  // Whether the ampersand or semicolon mark split the pairs of a fragment the read took, or the
+  // fragment opened with a `?` the read dropped.
+  isLenientRead?: boolean
 }
 
 type CopyRead = Pick<TemplateRead, 'isCaseBlind'>
@@ -1388,7 +1389,8 @@ export const compileTemplate = ({
       values: read.values,
       matches: { fragmentPairs: read.matches },
       isCaseBlind: copyRead.isCaseBlind,
-      isMarkRead: writeQuery(fragmentPairs) !== writeQuery(parseQuery(hash)),
+      isLenientRead:
+        hash.startsWith('?') || writeQuery(fragmentPairs) !== writeQuery(parseQuery(hash)),
     }
   }
 

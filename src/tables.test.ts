@@ -8326,6 +8326,65 @@ describe('defineTable', () => {
       expect(clips.getMainUrl(value)).toBe(value)
     })
 
+    describe('with a fragment that opens with a question mark', () => {
+      const leadingMark: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
+        isExactMatch: false,
+        isLenientMatch: true,
+      }
+
+      it('should read its pairs', () => {
+        const value = 'https://search.example.com/#?q=cats'
+        const expected: ClipValues = {
+          q: 'cats',
+        }
+        const match = clips.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should read it as lenient, not exact', () => {
+        const value = 'https://search.example.com/#?q=cats'
+
+        expect(clips.readUrl(value)).toMatchObject(leadingMark)
+      })
+
+      it('should read it beside a pair the template does not name as lenient', () => {
+        const value = 'https://video.example.com/v/abc#?secret=abc&t=30'
+        const expected: ClipValues = {
+          id: 'abc',
+          t: '30',
+        }
+        const match = clips.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+        expect(match).toMatchObject(leadingMark)
+      })
+
+      it('should read a fragment with no question mark as exact', () => {
+        const value = 'https://search.example.com/#q=cats'
+        const expected: Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'> = {
+          isExactMatch: true,
+          isLenientMatch: false,
+        }
+
+        expect(clips.readUrl(value)).toMatchObject(expected)
+      })
+
+      it('should write the main URL without the question mark', () => {
+        const value = 'https://search.example.com/#?q=cats'
+        const expected = 'https://search.example.com/#q=cats'
+
+        expect(clips.getMainUrl(value)).toBe(expected)
+      })
+
+      it('should write the main URL of the pairs beside it without the question mark', () => {
+        const value = 'https://video.example.com/v/abc#?secret=abc&t=30'
+        const expected = 'https://video.example.com/v/abc#t=30'
+
+        expect(clips.getMainUrl(value)).toBe(expected)
+      })
+    })
+
     describe('with a fixed + in its fragment pairs', () => {
       const rows: Array<UrlRow> = [
         { key: 'clip', main: 'https://x.example.com/v/{id}#lang=c+&t={t}' },
