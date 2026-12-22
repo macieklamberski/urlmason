@@ -16,11 +16,16 @@ import {
 import {
   type CompiledPairs,
   fragmentPairs,
+  mapPartPairs,
   optionalRegex,
   type ParsedPairs,
+  type PartPairs,
+  pairsParts,
   queryPairs,
+  readMarkedQuery,
   toPairFragment,
-  validateParamNames,
+  toPartMatches,
+  validatePartNames,
 } from './pairs.js'
 import {
   type TemplateNameLists,
@@ -64,7 +69,7 @@ import {
   toPlaceholderNames,
   unmarkBraces,
 } from './utils/placeholders.js'
-import { writeBase, writeFragmentPairs, writeQuery } from './utils/queries.js'
+import { writeBase } from './utils/queries.js'
 import {
   isCasedSource,
   slashesRegex,
@@ -135,7 +140,7 @@ export type ParsedTemplate = {
   fragmentReservedNames: Array<string>
   // The pairs of each part made of them: the query, and a fragment the fragment pairs mark reads
   // as pairs.
-  pairs: { query: ParsedPairs; fragment?: ParsedPairs }
+  pairs: PartPairs<ParsedPairs>
 }
 
 // The fragment pattern of a URL read decoded or as written.
@@ -192,7 +197,7 @@ export type ReadRegex = Pick<RegExp, 'exec'>
 
 export type CompiledTemplate = {
   // The pairs of each part made of them, read, built and written as a pairs part is.
-  pairs: { query: CompiledPairs; fragment?: CompiledPairs }
+  pairs: PartPairs<CompiledPairs>
   // The path matched on the decoded path without its trailing slash, with the open tail behind it
   // read as `tail`.
   readPathSource: string
@@ -215,6 +220,8 @@ export type CompiledTemplate = {
   // The values of a fragment the template takes, given without its `#`, beside the values read
   // elsewhere in the URL.
   readFragment: (hash: string, known: Record<string, UrlValue>) => TemplateRead | undefined
+  // The fragment of a URL with its `#`, as the marks read it.
+  readMarkedHash: (tableUrl: TableUrl) => string
   // A value as a pretty build writes it in a part of the URL other than the host.
   encodeValue: (value: string, part: TextPart) => string
   // A value as a URL spells it, in the spelling a build writes.
@@ -739,15 +746,7 @@ export const parseTemplate = (template: string, isFragmentPairs = false): Parsed
     : { query }
   const names: TemplateNameLists = { ...otherNames, pairValueNames: toCarriedNames({ pairs }) }
 
-  // A name the query takes and the fragment may carry would read one value from either part, and
-  // so would passed pairs of one part beside any name of the other.
-  const toPassed = (parsed?: ParsedPairs): Array<string> => {
-    return parsed?.passedName === undefined ? [] : [parsed.passedName]
-  }
-  const fragmentNames = [...(pairs.fragment?.optionalNames ?? []), ...toPassed(pairs.fragment)]
-
-  validateParamNames(template, [...query.takenNames, ...toPassed(query), ...fragmentNames])
-  validateParamNames(template, [...toPassed(query), ...(pairs.fragment?.takenNames ?? [])])
+  validatePartNames(template, pairs)
 
   validatePrototypeNames(names)
 
@@ -924,13 +923,9 @@ export const compileTemplate = ({
     isSameCopy,
     isFlagValueChecked,
   }
-  const query = queryPairs.compile({ parsed: parsed.pairs.query, ...pairsOptions })
-  const pairFragment =
-    parsed.pairs.fragment &&
-    fragmentPairs.compile({ parsed: parsed.pairs.fragment, ...pairsOptions })
-  const pairs: CompiledTemplate['pairs'] = pairFragment
-    ? { query, fragment: pairFragment }
-    : { query }
+  const pairs = mapPartPairs(parsed.pairs, (parsedPairs, part) => {
+    return pairsParts[part].compile({ parsed: parsedPairs, ...pairsOptions })
+  })
   const partPairs: Partial<Record<TextPart, CompiledPairs>> = pairs
   // A list under the slash run mark takes a run of slashes between its segments.
   const toPathCaptures = (isRun: boolean): Record<string, string> => {
@@ -1104,11 +1099,11 @@ export const compileTemplate = ({
 
   const read: CompiledTemplate['read'] = (groups, tableUrl) => {
     const values: Record<string, UrlValue> = {}
-    const matches: Required<Pick<ReadMatches, 'params' | 'flags'>> = { params: {}, flags: [] }
-    const fragmentMatches: Required<Pick<ReadMatches, 'params' | 'flags'>> = {
-      params: {},
-      flags: [],
-    }
+    const partReads = mapPartPairs(pairs, (partPairs) => {
+      const matches: Required<Pick<ReadMatches, 'params' | 'flags'>> = { params: {}, flags: [] }
+
+      return { partPairs, matches }
+    })
     const copyRead: CopyRead = { isCaseBlind: false }
 
     if (!readGroups(values, copyRead, groups)) {
@@ -1121,22 +1116,22 @@ export const compileTemplate = ({
       delete values[openTailName]
     }
 
-    if (!query.read({ tableUrl, values, matches, copyRead })) {
-      return
-    }
+    const isRead = Object.values(partReads).every(({ partPairs, matches }) => {
+      return partPairs.read({ tableUrl, values, matches, copyRead })
+    })
 
-    if (
-      pairFragment &&
-      !pairFragment.read({ tableUrl, values, matches: fragmentMatches, copyRead })
-    ) {
+    if (!isRead) {
       return
     }
 
     return {
       values,
-      matches: pairFragment ? { ...matches, fragmentPairs: fragmentMatches } : matches,
+      matches: toPartMatches(mapPartPairs(partReads, (partRead) => partRead.matches)),
       isCaseBlind: copyRead.isCaseBlind,
-      isMarked: pairFragment?.readUrl(tableUrl).isMarked,
+      // A rest value reads the query as the URL spells it, so a mark's read of it read nothing.
+      isMarked:
+        parsed.restName === undefined &&
+        Object.values(pairs).some((partPairs) => partPairs.readUrl(tableUrl).isMarked),
     }
   }
 
@@ -1226,12 +1221,13 @@ export const compileTemplate = ({
         return value.length > 0 ? `/${items.join('/')}` : ''
       })
     }
-    const filledPairs = query.fill(values, encoding, rawValues)
+    const filledPairs = mapPartPairs(pairs, (partPairs) => {
+      return partPairs.fill(values, encoding, rawValues)
+    })
+    // A fragment the template writes as text is filled as text.
     const fillFragment = (): string => {
-      if (pairFragment) {
-        const filled = pairFragment.fill(values, encoding, rawValues)
-
-        return writeFragmentPairs(filled, pairFragment.params.length === 0)
+      if (pairs.fragment && filledPairs.fragment) {
+        return pairs.fragment.write(filledPairs.fragment)
       }
 
       return givenFragment === undefined ? '' : `#${fillPlaceholders(givenFragment, 'fragment')}`
@@ -1258,8 +1254,8 @@ export const compileTemplate = ({
     const filledScheme = fillOrigin(scheme).toLowerCase()
     const filledPath = fillPlaceholders(isStrict ? strictPath : writtenPath, 'path')
     const givenFragment = isStrict ? strictFragment : writtenFragment
-    const base = writeBase(`${filledScheme}://${filledHost}${filledPath}`, filledPairs)
-    const url = `${base}${writeQuery(filledPairs)}${fillFragment()}`
+    const base = writeBase(`${filledScheme}://${filledHost}${filledPath}`, filledPairs.query)
+    const url = `${base}${pairs.query.write(filledPairs.query)}${fillFragment()}`
     const parsedUrl = parseUrl(url)
 
     // A scheme or host value can move the URL to another scheme or host that still parses, as the
@@ -1286,6 +1282,7 @@ export const compileTemplate = ({
     getValues,
     fill,
     readFragment,
+    readMarkedHash: (tableUrl) => readMarkedQuery(tableUrl, lenient).hash,
     encodeValue,
     spellUrlText,
   }

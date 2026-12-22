@@ -93,11 +93,6 @@ export const readFragmentEntities = (text: string): string => {
   return text.replace(fragmentEntityRegex, '&')
 }
 
-// `;` between two pairs read as `&`, as some servers split a query.
-export const readSemicolons = (pairs: Array<Pair>): Array<Pair> => {
-  return pairs.flatMap((pair) => pair.text.split(';').map((text) => toPair(text)))
-}
-
 // A pair that ends in `=` with a value written behind it, as `id=` and `5` give `id=5`.
 export const appendValue = (pair: Pair, valueText: string): Pair => {
   return {
@@ -125,23 +120,15 @@ export const writePairs = (pairs: Array<Pair>): string => {
   return pairs.map((pair) => pair.text).join('&')
 }
 
-// The only writer of a query: the pairs as they are behind one `?`, and nothing for no pair.
-export const writeQuery = (pairs: Array<Pair>): string => {
+// The only writer of pairs behind their part's opener, `?` for a query and `#` for a fragment of
+// pairs: the pairs as they are behind it, and nothing for no pair, so `{&a,b}` writes no `#` as
+// `{?a,b}` writes no `?`.
+export const writeQuery = (pairs: Array<Pair>, opener: '?' | '#' = '?'): string => {
   if (pairs.length === 0) {
     return ''
   }
 
-  return `?${writePairs(pairs)}`
-}
-
-// The only writer of a fragment of pairs behind its `#`. One of optional names alone, as `{&a,b}`,
-// is left out for no pair, as `{?a,b}` writes no `?`.
-export const writeFragmentPairs = (pairs: Array<Pair>, isOptionalOnly: boolean): string => {
-  if (isOptionalOnly && pairs.length === 0) {
-    return ''
-  }
-
-  return `#${writePairs(pairs)}`
+  return `${opener}${writePairs(pairs)}`
 }
 
 // The names and values of the pairs, decoded. An empty pair holds neither.

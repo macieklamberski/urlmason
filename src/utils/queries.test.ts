@@ -9,7 +9,6 @@ import {
   parseQuery,
   readAmpersandEntities,
   readFragmentEntities,
-  readSemicolons,
   toPair,
   toSearchParams,
   writeBase,
@@ -569,15 +568,5 @@ describe('cutHref', () => {
     }
 
     expect(cutHref(value)).toEqual(expected)
-  })
-})
-
-describe('readSemicolons', () => {
-  it('should split a pair at its semicolons as written, an escaped one kept', () => {
-    const value = [toPair('url=a%3Bb;title=c')]
-    const expected: Array<string> = ['url=a%3Bb', 'title=c']
-    const texts = readSemicolons(value).map((pair) => pair.text)
-
-    expect(texts).toEqual(expected)
   })
 })

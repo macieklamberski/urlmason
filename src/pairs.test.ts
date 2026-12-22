@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test'
-import { createPairs, optionalRegex, type ParsedPairs, queryPairs } from './pairs.js'
+import {
+  createPairs,
+  optionalRegex,
+  type ParsedPairs,
+  queryPairs,
+  readMarkedQuery,
+} from './pairs.js'
 import { compileTemplate, parseTemplate } from './templates.js'
 import type { UrlLenient, UrlValue } from './types.js'
 import { parseQuery, writeQuery } from './utils/queries.js'
@@ -106,10 +112,12 @@ describe('parse', () => {
   it('should decode a value by its escapes only under percent decoding', () => {
     const percentPairs = createPairs({
       part: 'query',
+      opener: '?',
       decoding: 'percent',
       valuePart: 'query',
       namePart: 'queryName',
       marks: ['ampersandEntity', 'semicolonSeparator'],
+      keepOption: 'isQueryKept',
     })
     const value = '?lang=c+'
     const expected = 'c+'
@@ -322,5 +330,93 @@ describe('valueNames', () => {
     const expected = ['id', 'q']
 
     expect(value.pairs.query.valueNames).toEqual(expected)
+  })
+})
+
+describe('readMarkedQuery', () => {
+  const readTexts = (url: string, lenient: UrlLenient): Array<string> => {
+    return readMarkedQuery(toTableUrl(new URL(url)), lenient).pairs.map((pair) => pair.text)
+  }
+
+  it('should read `&amp;` between pairs as `&`', () => {
+    const value = 'https://example.com/feed?id=1&amp;page=2'
+    const expected = ['id=1', 'page=2']
+
+    expect(readTexts(value, { ampersandEntity: true })).toEqual(expected)
+  })
+
+  it('should read a run of `amp;` after `&` as one `&`', () => {
+    const value = 'https://example.com/feed?id=1&amp;amp;page=2'
+    const expected = ['id=1', 'page=2']
+
+    expect(readTexts(value, { ampersandEntity: true })).toEqual(expected)
+  })
+
+  it('should read `&#038;` between pairs as `&`', () => {
+    const value = 'https://example.com/feed?theme=dark&#038;v=2'
+    const expected = ['theme=dark', 'v=2']
+
+    expect(readTexts(value, { ampersandEntity: true })).toEqual(expected)
+  })
+
+  it('should read the fragment behind the last `&#038;`', () => {
+    const value = toTableUrl(new URL('https://example.com/feed?a=1&#038;b=2#t=1'))
+    const expected = '#t=1'
+
+    expect(readMarkedQuery(value, { ampersandEntity: true }).hash).toBe(expected)
+  })
+
+  it('should read `&%23038;` between pairs as `&`', () => {
+    const value = 'https://example.com/feed?s=usareninf&%23038;h=300'
+    const expected = ['s=usareninf', 'h=300']
+
+    expect(readTexts(value, { ampersandEntity: true })).toEqual(expected)
+  })
+
+  it('should split a pair at its semicolons as written, an escaped one kept', () => {
+    const value = 'https://example.com/feed?url=a%3Bb;title=c'
+    const expected = ['url=a%3Bb', 'title=c']
+
+    expect(readTexts(value, { semicolonSeparator: true })).toEqual(expected)
+  })
+
+  it('should read `;` between pairs as `&`', () => {
+    const value = 'https://example.com/feed?id=1;page=2'
+    const expected = ['id=1', 'page=2']
+
+    expect(readTexts(value, { semicolonSeparator: true })).toEqual(expected)
+  })
+
+  it('should mark a query a mark read otherwise than as written', () => {
+    const value = toTableUrl(new URL('https://example.com/feed?id=1&amp;page=2'))
+
+    expect(readMarkedQuery(value, { ampersandEntity: true }).isMarked).toBe(true)
+  })
+
+  it('should not mark a query for `&#123;`', () => {
+    const value = toTableUrl(new URL('https://example.com/feed?a=1&#123;'))
+
+    expect(readMarkedQuery(value, { ampersandEntity: true }).isMarked).toBe(false)
+  })
+
+  it('should not mark a query without `&amp;` or `;`', () => {
+    const value = toTableUrl(new URL('https://example.com/feed?id=1&page=2'))
+    const lenient: UrlLenient = { ampersandEntity: true, semicolonSeparator: true }
+
+    expect(readMarkedQuery(value, lenient).isMarked).toBe(false)
+  })
+
+  it('should read `&amp;` as written without the ampersand mark', () => {
+    const value = 'https://example.com/feed?id=1&amp;page=2'
+    const expected = ['id=1', 'amp;page=2']
+
+    expect(readTexts(value, {})).toEqual(expected)
+  })
+
+  it('should read `;` as written where only another mark is on', () => {
+    const value = 'https://example.com/feed?id=1;page=2'
+    const expected = ['id=1;page=2']
+
+    expect(readTexts(value, { ampersandEntity: true })).toEqual(expected)
   })
 })

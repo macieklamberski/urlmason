@@ -181,7 +181,7 @@ describe('readRawParams', () => {
       params: { tag: { value: 'caf%C3%A9', part: 'path' } },
       values: { tag: 'café' },
       pathname: '/tags/caf%C3%A9',
-      pairs: [],
+      pairs: { query: [] },
       isRespelled: false,
       isLoose: false,
     }
@@ -277,6 +277,6 @@ describe('readRawParams', () => {
 
     const rawRead = readRaw('https://example.com/search?feed', value, options)
 
-    expect(rawRead?.pairs).toEqual(expected)
+    expect(rawRead?.pairs.query).toEqual(expected)
   })
 })

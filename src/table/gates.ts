@@ -1,5 +1,13 @@
 import { isAnyOf } from 'trousse'
-import { type CompiledPairs, type PairsPart, pairsPartNames, pairsParts } from '../pairs.js'
+import {
+  type CompiledPairs,
+  mapPairsParts,
+  type PairsPart,
+  type PartPairs,
+  pairsPartNames,
+  pairsParts,
+  readPartTexts,
+} from '../pairs.js'
 import type { ReadMatches } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { isNameOf } from '../utils/queries.js'
@@ -8,7 +16,7 @@ import type { RowTemplate, TableContext } from './context.js'
 import type { Gate } from './steps.js'
 
 type FixedPairsTemplate = {
-  pairs: { query: Pick<CompiledPairs, 'fixedPairs'>; fragment?: Pick<CompiledPairs, 'fixedPairs'> }
+  pairs: PartPairs<Pick<CompiledPairs, 'fixedPairs'>>
 }
 
 type SelectorPairs = Pick<
@@ -31,7 +39,7 @@ export type GateContext = Pick<TableContext<UrlRow>, 'lenient'> & {
 // A template's read of a URL, with its values after the value steps.
 export type GateRead = {
   template: Pick<RowTemplate, 'rowIndex' | 'hasFragment' | 'readRawParams' | 'toRefusal'> & {
-    pairs: { query: SelectorPairs; fragment?: SelectorPairs }
+    pairs: PartPairs<SelectorPairs>
   }
   tableUrl: TableUrl
   isWwwOptional: boolean
@@ -96,14 +104,8 @@ export const createGateContext = (
 
   return {
     ...context,
-    keySelectorNames: {
-      query: toKeySelectorNames('query'),
-      fragment: toKeySelectorNames('fragment'),
-    },
-    fixedPairTemplates: {
-      query: toFixedPairTemplates('query'),
-      fragment: toFixedPairTemplates('fragment'),
-    },
+    keySelectorNames: mapPairsParts(toKeySelectorNames),
+    fixedPairTemplates: mapPairsParts(toFixedPairTemplates),
   }
 }
 
@@ -148,11 +150,8 @@ const hasUnlistedSelector = (
   const pairs = template.pairs[part]
 
   // A URL with nothing in the part has no parameter to refuse, and a fragment a template writes as
-  // text takes any pairs, as a passed query does.
-  if (
-    !tableUrl.url[part === 'query' ? 'search' : 'hash'] ||
-    (part === 'fragment' && template.hasFragment && !pairs)
-  ) {
+  // text, the only part it can, takes any pairs, as a passed query does.
+  if (!readPartTexts(tableUrl.url)[part] || (!pairs && template.hasFragment)) {
     return false
   }
 

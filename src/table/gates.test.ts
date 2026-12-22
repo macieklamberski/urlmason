@@ -10,7 +10,7 @@ const rawRead: RawRead = {
   params: {},
   values: {},
   pathname: '/feed',
-  pairs: [],
+  pairs: { query: [] },
   isRespelled: false,
   isLoose: true,
 }

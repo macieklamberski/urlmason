@@ -1,4 +1,4 @@
-import type { CompiledPairs, PairsPart } from '../pairs.js'
+import type { CompiledPairs, PairsPart, PartPairs } from '../pairs.js'
 import type { CheckNames } from '../rules.js'
 import type {
   ParsedTemplate,
@@ -37,7 +37,7 @@ export type RowTemplate = {
   restName?: string
   // The pairs of each part made of them: the names it sets, takes and may leave out, and the reads
   // of a pair.
-  pairs: { query: CompiledPairs; fragment?: CompiledPairs }
+  pairs: PartPairs<CompiledPairs>
   // The placeholders of the host, which a URL reads in any case.
   hostNames: Array<string>
   // The names the template reads as written, `{+name}` and `{#name}`.
@@ -150,10 +150,10 @@ export type RawRead = {
   // The values read, in lowercase where a value case mark covers them.
   values: Record<string, UrlValue>
   pathname: string
-  pairs: Array<Pair>
-  // The fragment of a template that writes one, with its `#`, and the pairs of one read as pairs.
+  // The pairs of each part the template reads as pairs.
+  pairs: PartPairs<Array<Pair>>
+  // The fragment of a template that writes one as text, with its `#`.
   hash?: string
-  fragmentPairs?: Array<Pair>
   // The query and the fragment as written behind the value that ends the template, which holds
   // them.
   rest?: string

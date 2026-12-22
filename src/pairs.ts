@@ -47,16 +47,20 @@ import {
 } from './utils/placeholders.js'
 import {
   appendValue,
+  cutHref,
   isEntityText,
   isNamed,
   isNameOf,
   type Pair,
   parseQuery,
+  readAmpersandEntities,
   readFragmentEntities,
   toFlagNames,
   toPair,
   toSearchParams,
+  toUrlQuery,
   type UrlQuery,
+  writeQuery,
 } from './utils/queries.js'
 import type { MapText } from './utils/texts.js'
 import { readQuery, type TableUrl } from './utils/urls.js'
@@ -68,14 +72,17 @@ export type PairsMark = 'ampersandEntity' | 'semicolonSeparator'
 // The parts of a URL that can be made of pairs.
 export type PairsPart = Extract<TemplatePart, 'query' | 'fragment'>
 
-// A part of a URL made of `name=value` pairs: the part it is, how a value decodes, the parts a
-// value and a name are spelled as, and the marks that split its pairs.
+// A part of a URL made of `name=value` pairs: the part it is, the character it opens on, how a
+// value decodes, the parts a value and a name are spelled as, the marks that split its pairs, and
+// the option that keeps the pairs no template names.
 export type PairsSettings = {
   part: PairsPart
+  opener: '?' | '#'
   decoding: 'form' | 'percent'
   valuePart: SpelledPart
   namePart: SpelledPart
   marks: Array<PairsMark>
+  keepOption: 'isQueryKept' | 'isFragmentKept'
 }
 
 // A parameter a template sets itself, as `alt=rss`, `id={id}` or the flag `rss`.
@@ -181,46 +188,57 @@ type RawWriteOptions = {
 }
 
 // A template's pairs of one part as a row reads, builds and writes them.
-export type CompiledPairs = ParsedPairs & {
-  ownNames: Array<string>
-  // The parameters it sets to a fixed value, as `alt=rss`, and the ones it reads a value from, as
-  // `id={id}`.
-  fixedPairs: Array<[name: string, value: string]>
-  valueNames: Array<string>
-  // The values of the pairs of a URL, set beside the ones read elsewhere, or false where the URL
-  // lacks a parameter the template sets.
-  read: (options: ReadOptions) => boolean
-  // The pairs of the part of a URL under the marks of the row.
-  readUrl: (tableUrl: TableUrl) => UrlPairs
-  // The pairs the values write, in the order the template writes them.
-  fill: (
-    values: Record<string, UrlValue>,
-    encoding: UrlEncoding,
-    rawValues: UrlRawValues,
-  ) => Array<Pair>
-  // The pairs in the order the template writes them, and every other pair behind them as given.
-  orderPairs: (pairs: Array<Pair>, values: Record<string, UrlValue>) => Array<Pair>
-  // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-  // the pair holds another value than the template takes, or spells or escapes the name otherwise.
-  readOwnPair: (
-    pair: Pair,
-    values: Record<string, UrlValue>,
-  ) => Array<[name: string, value: string]> | undefined
-  // Whether a pair is one of the flags whose name holds a value.
-  isFlagPair: (pair: Pair, values: Record<string, UrlValue>) => boolean
-  // The pairs of a URL as the template writes them, their values set in the raw values, or
-  // undefined where a pair is given twice or spelled otherwise.
-  readRaw: (options: RawReadOptions) => Array<Pair> | undefined
-  // The pairs a template writes from raw values, each value filled by the template.
-  writeRaw: (options: RawWriteOptions) => Array<Pair>
-  // A value as a pretty build writes it, and text and a pair as a URL spells them, in the spelling
-  // a build writes.
-  encodeValue: MapText
-  spellText: (text: string, isName: boolean, encoding?: UrlEncoding) => string
-  spellPair: (pair: Pair, encoding?: UrlEncoding) => Pair
+export type CompiledPairs = ParsedPairs &
+  PartTexts & {
+    ownNames: Array<string>
+    // The parameters it sets to a fixed value, as `alt=rss`, and the ones it reads a value from, as
+    // `id={id}`.
+    fixedPairs: Array<[name: string, value: string]>
+    valueNames: Array<string>
+    // The values of the pairs of a URL, set beside the ones read elsewhere, or false where the URL
+    // lacks a parameter the template sets.
+    read: (options: ReadOptions) => boolean
+    // The pairs of the part of a URL under the marks of the row.
+    readUrl: (tableUrl: TableUrl) => UrlPairs
+    // The pairs the values write, in the order the template writes them.
+    fill: (
+      values: Record<string, UrlValue>,
+      encoding: UrlEncoding,
+      rawValues: UrlRawValues,
+    ) => Array<Pair>
+    // The pairs in the order the template writes them, and every other pair behind them as given.
+    orderPairs: (pairs: Array<Pair>, values: Record<string, UrlValue>) => Array<Pair>
+    // The values the template reads from a pair it sets itself or a flag of it, or undefined where
+    // the pair holds another value than the template takes, or spells or escapes the name otherwise.
+    readOwnPair: (
+      pair: Pair,
+      values: Record<string, UrlValue>,
+    ) => Array<[name: string, value: string]> | undefined
+    // Whether a pair is one of the flags whose name holds a value.
+    isFlagPair: (pair: Pair, values: Record<string, UrlValue>) => boolean
+    // The pairs of a URL as the template writes them, their values set in the raw values, or
+    // undefined where a pair is given twice or spelled otherwise.
+    readRaw: (options: RawReadOptions) => Array<Pair> | undefined
+    // The pairs a template writes from raw values, each value filled by the template.
+    writeRaw: (options: RawWriteOptions) => Array<Pair>
+    // A value as a pretty build writes it, and text and a pair as a URL spells them, in the spelling
+    // a build writes.
+    encodeValue: MapText
+    spellText: (text: string, isName: boolean, encoding?: UrlEncoding) => string
+    spellPair: (pair: Pair, encoding?: UrlEncoding) => Pair
+  }
+
+// How the pairs of a part are read from its text and written behind its opener.
+export type PartTexts = {
+  settings: PairsSettings
+  // The pairs of the part's text, its opener dropped, with the names decoded as the part decodes
+  // them.
+  readText: (text: string) => Array<Pair>
+  // The pairs behind the part's opener, and nothing for no pair.
+  write: (pairs: Array<Pair>) => string
 }
 
-export type Pairs = {
+export type Pairs = PartTexts & {
   parse: (options: ParseOptions) => ParsedPairs
   compile: (options: CompileOptions) => CompiledPairs
   // The pairs of the part of a URL under the marks, and their names and values decoded.
@@ -303,6 +321,23 @@ export const validateParamNames = (template: string, paramNames: Array<string>):
 
 // Behind another pair a name that starts with `amp;` is written `&amp;`, which a table under the
 // mark reads as `&`.
+// A name the query takes and the fragment may carry would read one value from either part, and so
+// would passed pairs of one part beside any name of the other. A fragment may fix a pair the query
+// may carry, as `{?end}#end=1`.
+export const validatePartNames = (
+  template: string,
+  { query, fragment }: PartPairs<ParsedPairs>,
+): void => {
+  const queryPassed = query.passedName === undefined ? [] : [query.passedName]
+
+  validateParamNames(template, [
+    ...query.takenNames,
+    ...queryPassed,
+    ...(fragment?.carriedNames ?? []),
+  ])
+  validateParamNames(template, [...queryPassed, ...(fragment?.takenNames ?? [])])
+}
+
 export const validateEntityNames = (
   key: string,
   parsed: Pick<ParsedPairs, 'params' | 'nameFlags'>,
@@ -419,15 +454,52 @@ const toDecode = (settings: PairsSettings): MapText => {
   return settings.decoding === 'form' ? decodeFormPart : decodePercent
 }
 
-// The rewrites split a query under the marks. A fragment is split here, only for a template that
-// reads it as pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` dropped.
-// A lone name, as `#page`, is a pair with no value, as `?page` is.
+const toPartTexts = (settings: PairsSettings): PartTexts => {
+  return {
+    settings,
+    readText: (text) => {
+      const ownText = text.startsWith(settings.opener) ? text.slice(1) : text
+
+      return parseQuery(ownText, toDecode(settings))
+    },
+    write: (pairs) => writeQuery(pairs, settings.opener),
+  }
+}
+
+// A part's text with `;` read as `&` under the semicolon mark, as some servers split pairs.
+const readSemicolonText = (text: string, isMarkOn: boolean): string => {
+  return isMarkOn ? text.replaceAll(';', '&') : text
+}
+
+// The query and the fragment as the server sees them under the marks: `&amp;` and its kin read as
+// `&` across both, a `#` an entity holds included, and `;` as `&` between the query's pairs.
+export const readMarkedQuery = (
+  tableUrl: TableUrl,
+  lenient: Pick<UrlLenient, PairsMark>,
+): UrlQuery & { isMarked: boolean } => {
+  const { search, hash } = cutHref(tableUrl.url)
+  const written = `${search}${hash}`
+  // The `#` of `&#038;` would start a fragment, so the entities are read before it is cut.
+  const read = lenient.ampersandEntity === true ? readAmpersandEntities(written) : written
+  const [entityQuery] = read.split('#', 1)
+  const text = readSemicolonText(entityQuery, lenient.semicolonSeparator === true)
+
+  if (read === written && text === entityQuery) {
+    return { ...readQuery(tableUrl), isMarked: false }
+  }
+
+  return { ...toUrlQuery(parseQuery(text), read.slice(entityQuery.length)), isMarked: true }
+}
+
+// The pairs of a part under the marks. A fragment is split only for a template that reads it as
+// pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` dropped. A lone name,
+// as `#page`, is a pair with no value, as `?page` is.
 const readUrlPairs = (
   settings: PairsSettings,
   tableUrl: TableUrl,
   lenient: Pick<UrlLenient, PairsMark>,
 ): UrlPairs => {
-  const query = readQuery(tableUrl)
+  const query = readMarkedQuery(tableUrl, lenient)
 
   if (settings.part === 'query') {
     return query
@@ -438,13 +510,13 @@ const readUrlPairs = (
   }
   const written = query.hash.slice(1)
   const entityRead = isMarkOn('ampersandEntity') ? readFragmentEntities(written) : written
-  const text = isMarkOn('semicolonSeparator') ? entityRead.replaceAll(';', '&') : entityRead
+  const text = readSemicolonText(entityRead, isMarkOn('semicolonSeparator'))
   const pairs = parseQuery(text, toDecode(settings))
 
   return {
     pairs,
     searchParams: toSearchParams(pairs, toDecode(settings)),
-    isMarked: text !== written || text.startsWith('?'),
+    isMarked: query.isMarked || text !== written || text.startsWith('?'),
   }
 }
 
@@ -1239,6 +1311,7 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
 
   return {
     ...parsed,
+    ...toPartTexts(settings),
     ownNames: parsed.params.map((param) => param.name),
     fixedPairs: parsed.params
       .filter((param) => !param.value.includes('{'))
@@ -1262,6 +1335,7 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
 
 export const createPairs = (settings: PairsSettings): Pairs => {
   return {
+    ...toPartTexts(settings),
     parse: (options) => parsePairs(settings, options),
     compile: (options) => compilePairs(settings, options),
     readUrl: (tableUrl, lenient) => readUrlPairs(settings, tableUrl, lenient),
@@ -1271,22 +1345,77 @@ export const createPairs = (settings: PairsSettings): Pairs => {
 // The query: pairs whose values decode as form data, under both marks that split them.
 export const queryPairs: Pairs = createPairs({
   part: 'query',
+  opener: '?',
   decoding: 'form',
   valuePart: 'query',
   namePart: 'queryName',
   marks: ['ampersandEntity', 'semicolonSeparator'],
+  keepOption: 'isQueryKept',
 })
 
 // A fragment under the fragment pairs mark: pairs whose values decode as fragment values, so a
 // `+` is a plus, under the marks that split a query, which split it too.
 export const fragmentPairs: Pairs = createPairs({
   part: 'fragment',
+  opener: '#',
   decoding: 'percent',
   valuePart: 'fragmentPair',
   namePart: 'fragmentPairName',
   marks: ['ampersandEntity', 'semicolonSeparator'],
+  keepOption: 'isFragmentKept',
 })
 
 export const pairsParts: Record<PairsPart, Pairs> = { query: queryPairs, fragment: fragmentPairs }
 
 export const pairsPartNames: Array<PairsPart> = ['query', 'fragment']
+
+// A value for each part.
+export const mapPairsParts = <Value>(
+  toValue: (part: PairsPart) => Value,
+): Record<PairsPart, Value> => {
+  return { query: toValue('query'), fragment: toValue('fragment') }
+}
+
+// The pairs of a template by part: a query always, and a fragment where it reads one as pairs.
+export type PartPairs<Value> = { query: Value; fragment?: Value }
+
+export const mapPartPairs = <From, To>(
+  pairs: PartPairs<From>,
+  toValue: (from: From, part: PairsPart) => To,
+): PartPairs<To> => {
+  const query = toValue(pairs.query, 'query')
+
+  return pairs.fragment === undefined
+    ? { query }
+    : { query, fragment: toValue(pairs.fragment, 'fragment') }
+}
+
+// The pairs of every part, or undefined where a part has none.
+export const toDefinedPairs = <Value>(
+  pairs: PartPairs<Value | undefined>,
+): PartPairs<Value> | undefined => {
+  const { query, fragment } = pairs
+
+  if (query === undefined || ('fragment' in pairs && fragment === undefined)) {
+    return
+  }
+
+  return fragment === undefined ? { query } : { query, fragment }
+}
+
+// The query and the fragment of a URL, each with its opener.
+type UrlTexts = { search: string; hash: string }
+
+// The text of each part of a URL, with its opener.
+export const readPartTexts = (texts: UrlTexts): Record<PairsPart, string> => {
+  return { query: texts.search, fragment: texts.hash }
+}
+
+// The matches of a part's pairs in a template's matches, where the query's sit at the top.
+export const readPartMatches = (matches: ReadMatches, part: PairsPart): ReadMatches => {
+  return part === 'query' ? matches : (matches.fragmentPairs ?? {})
+}
+
+export const toPartMatches = (matches: PartPairs<ReadMatches>): ReadMatches => {
+  return matches.fragment ? { ...matches.query, fragmentPairs: matches.fragment } : matches.query
+}

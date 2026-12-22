@@ -1,16 +1,9 @@
 import { parseUrl } from 'trousse'
 import type { UrlRow } from '../types.js'
 import { dropTenantWww, isTenantLabelHost } from '../utils/hosts.js'
-import {
-  cutHref,
-  parseQuery,
-  readAmpersandEntities,
-  readSemicolons,
-  toUrlQuery,
-} from '../utils/queries.js'
-import { readQuery, type TableUrl, toTableUrl } from '../utils/urls.js'
+import { type TableUrl, toTableUrl } from '../utils/urls.js'
 import type { RowTemplate, TableContext } from './context.js'
-import type { Step, StepMark } from './steps.js'
+import type { Step } from './steps.js'
 
 export type RewriteContext = Pick<
   TableContext<UrlRow>,
@@ -18,21 +11,6 @@ export type RewriteContext = Pick<
 > & {
   claimed: Array<Pick<RowTemplate, 'takesHost' | 'isNamedHost'>>
   canTakeHost: (hostname: string) => boolean
-}
-
-// The marks whose rewrite changes the query, which a rest value reads as the URL spells it.
-export const queryRewriteMarks: Array<StepMark> = ['ampersandEntity', 'semicolonSeparator']
-
-// A host no row takes is none of the rows, so the query is never read for the marks.
-const takesHostPath = (tableUrl: TableUrl, context: RewriteContext): boolean => {
-  if (!context.canTakeHost(tableUrl.hostname)) {
-    return false
-  }
-
-  return (
-    context.getAsGivenRegex().test(tableUrl.hostPath) ||
-    context.getOptionalWwwRegex().test(tableUrl.hostPath)
-  )
 }
 
 export const tenantWww: Step<TableUrl, RewriteContext> = {
@@ -81,52 +59,5 @@ export const hostWww: Step<TableUrl, RewriteContext> = {
   },
 }
 
-// Under the ampersand mark the server sees the query with `&`, so the pairs and the fragment are
-// the ones of the query with `&amp;`, `&#038;` and their kin read as `&`.
-export const ampersandEntity: Step<TableUrl, RewriteContext> = {
-  mark: 'ampersandEntity',
-  run: (tableUrl, context) => {
-    if (!takesHostPath(tableUrl, context)) {
-      return tableUrl
-    }
-
-    const { search, hash } = cutHref(tableUrl.url)
-    const written = `${search}${hash}`
-    const read = readAmpersandEntities(written)
-
-    if (read === written) {
-      return tableUrl
-    }
-
-    const [query] = read.split('#', 1)
-
-    return { ...tableUrl, query: toUrlQuery(parseQuery(query), read.slice(query.length)) }
-  },
-}
-
-export const semicolonSeparator: Step<TableUrl, RewriteContext> = {
-  mark: 'semicolonSeparator',
-  run: (tableUrl, context) => {
-    if (!takesHostPath(tableUrl, context)) {
-      return tableUrl
-    }
-
-    const { pairs, hash } = readQuery(tableUrl)
-
-    if (!pairs.some((pair) => pair.text.includes(';'))) {
-      return tableUrl
-    }
-
-    return { ...tableUrl, query: toUrlQuery(readSemicolons(pairs), hash) }
-  },
-}
-
 // The rewrites of the host, as one `www` in front dropped.
 export const hostRewrites: Array<Step<TableUrl, RewriteContext>> = [tenantWww, hostWww]
-
-// The `www` rewrites go first, so the query rewrites test the host the rows name.
-export const urlRewrites: Array<Step<TableUrl, RewriteContext>> = [
-  ...hostRewrites,
-  ampersandEntity,
-  semicolonSeparator,
-]

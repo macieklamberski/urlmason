@@ -17,7 +17,6 @@ import { isEntityText } from '../utils/queries.js'
 import { copyRow } from '../utils/rows.js'
 import {
   type RootedUrl,
-  readQuery,
   readRootedUrl,
   readTableUrl,
   standInOrigin,
@@ -37,7 +36,7 @@ import type {
   TakenTemplate,
 } from './context.js'
 import { createGateContext, type GateRead, readGates } from './gates.js'
-import { hostRewrites, queryRewriteMarks, type RewriteContext, urlRewrites } from './rewrites.js'
+import { hostRewrites, type RewriteContext } from './rewrites.js'
 import { type GateVerdict, runGates, runSteps } from './steps.js'
 import { type ValueContext, valueSteps } from './values.js'
 
@@ -259,10 +258,11 @@ export const createReads = <Row extends UrlRow>(
     // A first pair that starts with `amp;` or `%23038;` keeps it, since no pair sits in front of
     // it, and is written back behind `&` as `&amp;`, which the mark reads as another pair. The
     // same holds for the first pair of a fragment the template reads as pairs.
-    const fragmentPairs = template.pairs.fragment?.readUrl(tableUrl).pairs ?? []
     const hasEntityLeft =
       hasAmpersandMark &&
-      [...readQuery(tableUrl).pairs, ...fragmentPairs].some((pair) => isEntityText(pair.text))
+      Object.values(template.pairs).some((pairs) => {
+        return pairs.readUrl(tableUrl).pairs.some((pair) => isEntityText(pair.text))
+      })
 
     if (hasEntityLeft) {
       return
@@ -336,7 +336,8 @@ export const createReads = <Row extends UrlRow>(
     return hostname
   }
 
-  // The URL a read takes after the rewrites of its host and query, where some row can take its host.
+  // The URL a read takes after the rewrites of its host, where some row can take its host. The
+  // marks read its query and fragment where its pairs are read.
   const rewriteUrl = (url: string, origin?: ReadOrigin) => {
     const givenUrl = readTableUrl(url)
 
@@ -346,7 +347,7 @@ export const createReads = <Row extends UrlRow>(
       return
     }
 
-    const rewrite = runSteps(urlRewrites, givenUrl, rewriteContext)
+    const rewrite = runSteps(hostRewrites, givenUrl, rewriteContext)
 
     if (!canTakeHost(rewrite.value.hostname)) {
       return
@@ -355,7 +356,7 @@ export const createReads = <Row extends UrlRow>(
     return rewrite
   }
 
-  // The template a URL is read by, after the rewrites of its host and query.
+  // The template a URL is read by, after the rewrites of its host.
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const rewrite = rewriteUrl(url, origin)
 
@@ -369,12 +370,8 @@ export const createReads = <Row extends UrlRow>(
       return
     }
 
-    const isWwwDropped = rewrite.marks.some((mark) => !queryRewriteMarks.includes(mark))
-    // A rest value reads the query as the URL spells it, so a mark's rewrite of it read nothing.
-    const isRewriteRead =
-      rewrite.marks.some((mark) => queryRewriteMarks.includes(mark)) &&
-      found.template.restName === undefined
-    const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isWwwDropped
+    const isWwwDropped = rewrite.marks.length > 0
+    const isMarkNeeded = found.isMarkNeeded || isWwwDropped
 
     return { ...found, params: found.params, matches: found.matches, isMarkNeeded }
   }
