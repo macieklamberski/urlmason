@@ -8326,6 +8326,63 @@ describe('defineTable', () => {
       expect(clips.getMainUrl(value)).toBe(value)
     })
 
+    describe('with a fixed + in its fragment pairs', () => {
+      const rows: Array<UrlRow> = [
+        { key: 'clip', main: 'https://x.example.com/v/{id}#lang=c+&t={t}' },
+        { key: 'name', main: 'https://y.example.com/v/{id}#a+b=1&t={t}' },
+      ]
+      const fixedPlus = defineTable(rows)
+
+      it('should read the URL it builds', () => {
+        const value: ClipValues = {
+          id: 'abc',
+          t: '30',
+        }
+        const built = fixedPlus.buildUrl('clip', value)
+
+        const match = fixedPlus.readUrl(built ?? '')
+
+        expect(built).toBe('https://x.example.com/v/abc#lang=c+&t=30')
+        expect(match?.values).toEqual(value)
+      })
+
+      it('should read %2B for the fixed + as the same text', () => {
+        const value = 'https://x.example.com/v/abc#lang=c%2B&t=30'
+        const expected: ClipValues = {
+          id: 'abc',
+          t: '30',
+        }
+
+        const match = fixedPlus.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      })
+
+      it('should not read a space for the fixed +', () => {
+        const value = 'https://x.example.com/v/abc#lang=c%20&t=30'
+
+        expect(fixedPlus.readUrl(value)).toBeUndefined()
+      })
+
+      it('should keep the fixed + in the main URL', () => {
+        const value = 'https://x.example.com/v/abc#lang=c+&t=30'
+
+        expect(fixedPlus.getMainUrl(value)).toBe(value)
+      })
+
+      it('should read a fixed + in a fragment pair name', () => {
+        const value = 'https://y.example.com/v/abc#a+b=1&t=30'
+        const expected: ClipValues = {
+          id: 'abc',
+          t: '30',
+        }
+
+        const match = fixedPlus.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      })
+    })
+
     it('should build a raw + of a fragment pair value from its raw value', () => {
       const match = clips.readUrl('https://search.example.com/#q=Hyde+Park')
       const options: UrlBuildOptions<UrlRow> = { rawValues: match?.rawValues }

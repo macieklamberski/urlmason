@@ -764,7 +764,7 @@ const parsePairFragment = (template: string, fragment: string): ParsedTemplate =
   const pairsTemplate = `${pairsQueryStart}${fragment}`
 
   try {
-    return parseTemplate(pairsTemplate)
+    return parseTemplateText(pairsTemplate, decodePercent)
   } catch (error) {
     throw error instanceof Error
       ? new Error(error.message.replaceAll(pairsTemplate, template))
@@ -804,8 +804,9 @@ export const toAsciiHost = (host: string): string => {
   return host.split('.').map(toAsciiLabel).join('.')
 }
 
-// A template as its scheme, host, path, query parameters and fragment.
-export const parseTemplate = (template: string): ParsedTemplate => {
+// A template as its scheme, host, path, query parameters and fragment. The pairs of a fragment
+// decode as its values do, a `+` kept.
+const parseTemplateText = (template: string, decodePart: MapText): ParsedTemplate => {
   validateOldSpellings(template)
   validateBraces(template)
   validateExpressions(template)
@@ -862,8 +863,8 @@ export const parseTemplate = (template: string): ParsedTemplate => {
   // An escaped brace is fixed text in a name as in a value, so no placeholder is read in it.
   const entries = pairs.map((pair): [string, string] => {
     return [
-      decodeFormPart(markEscapedBraces(pair.rawName)),
-      decodeFormPart(markEscapedBraces(pair.rawValue ?? '')),
+      decodePart(markEscapedBraces(pair.rawName)),
+      decodePart(markEscapedBraces(pair.rawValue ?? '')),
     ]
   })
 
@@ -969,6 +970,10 @@ export const parseTemplate = (template: string): ParsedTemplate => {
     queryOrder: entries.map(([name]) => (nameFlags.includes(name) ? name : unmarkBraces(name))),
     passedName,
   }
+}
+
+export const parseTemplate = (template: string): ParsedTemplate => {
+  return parseTemplateText(template, decodeFormPart)
 }
 
 // A parsed template as the patterns that read a URL and the function that writes one. A value of
@@ -1293,12 +1298,14 @@ export const compileTemplate = ({
       isFlagValueChecked,
       isFragmentPairs: true,
     })
-  // The pairs of a fragment split as the query's are, under the ampersand and semicolon marks.
+  // The pairs of a fragment split as the query's are, under the ampersand and semicolon marks. A
+  // name decodes as a fragment value does, a `+` kept.
   const toFragmentPairs: CompiledTemplate['toFragmentPairs'] = (hash) => {
     const text = lenient.ampersandEntity === true ? readAmpersandEntities(hash) : hash
-    const pairs = parseQuery(text)
+    const parsedPairs = parseQuery(text)
+    const pairs = lenient.semicolonSeparator === true ? readSemicolons(parsedPairs) : parsedPairs
 
-    return lenient.semicolonSeparator === true ? readSemicolons(pairs) : pairs
+    return pairs.map((pair) => ({ ...pair, name: decodePercent(pair.rawName) }))
   }
   const fragmentCaptures = Object.fromEntries(
     fragmentReservedNames.map((name) => [name, reservedCapture]),
