@@ -1,4 +1,5 @@
 import { isAnyOf, omit, parseUrl } from 'trousse'
+import type { PairsPart } from '../pairs.js'
 import { toCarriedNames } from '../templates.js'
 import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
@@ -113,34 +114,49 @@ export const createMains = <Row extends UrlRow>(
       return
     }
 
-    const hasOtherValue = pairs.some((pair) => {
-      const isMainPair = isNamed(pair, mainQuery.ownNames) && !isNamed(pair, query.ownNames)
-      const isMainFlag =
-        mainQuery.isFlagPair(pair, rawRead.values) && !query.isFlagPair(pair, rawRead.values)
+    // A parameter or a flag the main URL sets, given under another value or twice, is read
+    // differently from server to server, in the query and in fragment pairs alike.
+    const isMainPairOther = (part: PairsPart, givenPairs: Array<Pair>): boolean => {
+      const mainPairs = main.pairs[part]
 
-      if (!isMainPair && !isMainFlag) {
+      if (!mainPairs) {
         return false
       }
 
-      const values = mainQuery.readOwnPair(pair, rawRead.values)
+      const ownPairs = template.pairs[part]
+      const ownNames = ownPairs?.ownNames ?? []
+      const isOwnFlagPair = (pair: Pair): boolean => {
+        return ownPairs?.isFlagPair(pair, rawRead.values) === true
+      }
+      const hasOtherValue = givenPairs.some((pair) => {
+        const isMainPair = isNamed(pair, mainPairs.ownNames) && !isNamed(pair, ownNames)
+        const isMainFlag = mainPairs.isFlagPair(pair, rawRead.values) && !isOwnFlagPair(pair)
 
-      return !values?.every(([name, value]) => isSameRead(main, name, value, rawRead.values[name]))
-    })
+        if (!isMainPair && !isMainFlag) {
+          return false
+        }
 
-    // A parameter or a flag the main URL sets, given under another value, is read differently
-    // from server to server.
-    if (hasOtherValue) {
-      return
-    }
+        const values = mainPairs.readOwnPair(pair, rawRead.values)
 
-    // A parameter the main URL sets, given twice, is read differently from server to server.
-    const isMainPairTwice = mainQuery.ownNames.some((name) => {
+        return !values?.every(([name, value]) => {
+          return isSameRead(main, name, value, rawRead.values[name])
+        })
+      })
+
       return (
-        !isNameOf(name, query.ownNames) && pairs.filter((pair) => isNamed(pair, name)).length > 1
+        hasOtherValue ||
+        mainPairs.ownNames.some((name) => {
+          return (
+            !isNameOf(name, ownNames) && givenPairs.filter((pair) => isNamed(pair, name)).length > 1
+          )
+        })
       )
-    })
+    }
+    const fragmentPairs = hasReserved
+      ? []
+      : (main.pairs.fragment?.readUrl(tableUrl).pairs.filter((pair) => pair.text) ?? [])
 
-    if (isMainPairTwice) {
+    if (isMainPairOther('query', pairs) || isMainPairOther('fragment', fragmentPairs)) {
       return
     }
 

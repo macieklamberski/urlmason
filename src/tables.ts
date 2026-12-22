@@ -1140,6 +1140,11 @@ const toCheckNames = (
   }
 }
 
+// The names a template may carry behind its pairs, in the query and the fragment.
+const toOptionalNames = (pairs: ParsedTemplate['pairs']): Array<string> => {
+  return [...pairs.query.optionalNames, ...(pairs.fragment?.optionalNames ?? [])]
+}
+
 // Every rule the rows break under the options throws, without compiling a template, so a table
 // that defines reads and builds without throwing.
 const validateTableRows = (
@@ -1165,7 +1170,7 @@ const validateTableRows = (
     templates.map(({ rowIndex, built }) => ({
       key: rows[rowIndex].key,
       names: built.names,
-      optionalNames: built.pairs.query.optionalNames,
+      optionalNames: toOptionalNames(built.pairs),
       passedName: built.pairs.query.passedName,
     })),
   )
@@ -1225,7 +1230,7 @@ const createTable = <const Row extends UrlRow>({
     return {
       key: rows[template.rowIndex].key,
       names: template.names,
-      optionalNames: template.pairs.query.optionalNames,
+      optionalNames: toOptionalNames(template.pairs),
       passedName: template.pairs.query.passedName,
     }
   })

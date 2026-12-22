@@ -8497,15 +8497,51 @@ describe('defineTable', () => {
         'https://video.example.com/v/{id}{?end}#t={t}',
         'https://old.example.com/v/{id}#t={t}{&end}',
       ],
+      ['https://video.example.com/v?v={id}', 'https://old.example.com/v#v={id}'],
+    ]
+    const passedCases: Array<[main: string, alias: string, value: string, expected: string]> = [
       [
         'https://video.example.com/v/{id}{?rest*}#t={t}',
         'https://old.example.com/v/{id}#t={t}{&end}',
+        'https://old.example.com/v/abc#t=5&end=6',
+        'https://video.example.com/v/abc#t=5',
       ],
       [
         'https://video.example.com/v/{id}#t={t}{&end}',
         'https://old.example.com/v/{id}{?rest*}#t={t}',
+        'https://old.example.com/v/abc?x=1#t=5',
+        'https://video.example.com/v/abc?x=1#t=5',
       ],
-      ['https://video.example.com/v?v={id}', 'https://old.example.com/v#v={id}'],
+      [
+        'https://video.example.com/v/{id}{?rest*}',
+        'https://old.example.com/v/{id}#t={t}',
+        'https://old.example.com/v/abc#t=5',
+        'https://video.example.com/v/abc',
+      ],
+      [
+        'https://video.example.com/v/{id}{?rest*}',
+        'https://old.example.com/v/{id}?t={t}',
+        'https://old.example.com/v/abc?t=5',
+        'https://video.example.com/v/abc',
+      ],
+    ]
+    const mainPairCases: Array<[main: string, value: string]> = [
+      [
+        'https://video.example.com/feeds#alt=rss',
+        'https://old.example.com/rss.xml#alt=rss&alt=rss',
+      ],
+      [
+        'https://video.example.com/feeds?alt=rss',
+        'https://old.example.com/rss.xml?alt=rss&alt=rss',
+      ],
+      ['https://video.example.com/feeds#alt=rss', 'https://old.example.com/rss.xml#ALT=rss'],
+      ['https://video.example.com/feeds?alt=rss', 'https://old.example.com/rss.xml?ALT=rss'],
+      ['https://video.example.com/feeds#alt=rss', 'https://old.example.com/rss.xml#%61lt=rss'],
+      ['https://video.example.com/feeds?alt=rss', 'https://old.example.com/rss.xml?%61lt=rss'],
+    ]
+    const listCases: Array<[main: string, alias: string]> = [
+      ['https://video.example.com/v/{id}#t={t}{&end}', 'https://old.example.com/v/{id}/{t}{/end*}'],
+      ['https://video.example.com/v/{id}?t={t}{&end}', 'https://old.example.com/v/{id}/{t}{/end*}'],
     ]
     const takenCases: Array<[main: string, lenient: UrlLenient]> = [
       ['https://video.example.com/v{?end}#end=1&t={t}', fragmentPairs],
@@ -8582,6 +8618,38 @@ describe('defineTable', () => {
       }
 
       expect(throwing).toThrow('The clip row reads')
+    })
+
+    it.each(passedCases)(
+      'should define %s beside %s, whose passed pairs move no value',
+      (main, alias, value, expected) => {
+        const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: fragmentPairs,
+        })
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
+
+    it.each(mainPairCases)(
+      'should return undefined for the main URL %s of %s, which gives a pair it sets twice or spelled otherwise',
+      (main, value) => {
+        const table = defineTable(
+          [{ key: 'feed', main, aliases: ['https://old.example.com/rss.xml'] }],
+          { lenient: fragmentPairs },
+        )
+
+        expect(table.readUrl(value)).toMatchObject({ key: 'feed' })
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
+
+    it.each(listCases)('should throw for %s beside %s, which write a list', (main, alias) => {
+      const throwing = () => {
+        return defineTable([{ key: 'clip', main, aliases: [alias] }], { lenient: fragmentPairs })
+      }
+
+      expect(throwing).toThrow('The clip row writes end as a list')
     })
 
     it.each(takenCases)('should take %s under %o', (main, mark) => {

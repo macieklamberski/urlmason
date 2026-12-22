@@ -380,11 +380,11 @@ const toValueNames = (parsed: ParsedPairs | undefined): Array<string> => {
   return [...texts.flatMap(toPlaceholderNames), ...parsed.carriedNames].map(toBareName)
 }
 
-// A value one template of a row reads from its fragment pairs and another from its query, by name
-// or among its passed pairs, would move between the two parts in a main URL.
+// A value one template of a row reads from its fragment pairs and another from its query by name
+// would move between the two parts in a main URL.
 export const validatePairMoves = (
   key: string,
-  templates: Array<Pick<ParsedTemplate, 'names' | 'pairs'>>,
+  templates: Array<Pick<ParsedTemplate, 'pairs'>>,
 ): void => {
   for (const fragmentTemplate of templates) {
     for (const queryTemplate of templates) {
@@ -392,17 +392,9 @@ export const validatePairMoves = (
         continue
       }
 
-      const { query, fragment } = queryTemplate.pairs
-      const queryNames = toValueNames(query)
-      const ownNames = [
-        ...queryTemplate.names.map(toBareName),
-        ...queryNames,
-        ...toValueNames(fragment),
-      ]
+      const queryNames = toValueNames(queryTemplate.pairs.query)
       const name = toValueNames(fragmentTemplate.pairs.fragment).find((fragmentName) => {
-        const isPassed = query.passedName !== undefined && !ownNames.includes(fragmentName)
-
-        return queryNames.includes(fragmentName) || isPassed
+        return queryNames.includes(fragmentName)
       })
 
       if (name !== undefined) {
