@@ -159,14 +159,6 @@ const toTwinTable = <Table extends object>(
   })
 }
 
-const readThrown = (define: () => unknown): unknown => {
-  try {
-    define()
-  } catch (error) {
-    return new Error(String(toQueryTwin((error as Error).message)))
-  }
-}
-
 // The table of the rows, which in the fragment part answers as its twin: each template with its
 // query moved behind `#` under the fragment pairs mark, its results written back as the query.
 export const defineTable: typeof defineQueryTable = (rows, options) => {
@@ -184,14 +176,6 @@ export const defineTable: typeof defineQueryTable = (rows, options) => {
   }
   let fragment: object | undefined
   const toFragment = (): object => {
-    const thrown = fragment
-      ? undefined
-      : readThrown(() => defineQueryTable(fragmentRows, fragmentOptions))
-
-    if (thrown) {
-      throw thrown
-    }
-
     if (!fragment) {
       fragment = defineQueryTable(fragmentRows, fragmentOptions)
     }
