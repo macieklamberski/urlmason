@@ -16,7 +16,6 @@ import {
   mapPartPairs,
   pairsPartNames,
   validateEntityNames,
-  validatePairMoves,
   validateSemicolons,
 } from './pairs.js'
 import {
@@ -1195,10 +1194,6 @@ const validateTableRows = (
       return { rowIndex, built, ...toTemplateNames(built) }
     })
   })
-
-  for (const [rowIndex, row] of rows.entries()) {
-    validatePairMoves(row.key, parsedRows[rowIndex])
-  }
 
   validateListNames(
     templates.map(({ rowIndex, built }) => ({

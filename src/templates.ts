@@ -726,7 +726,7 @@ export const parseTemplate = (template: string, isFragmentPairs = false): Parsed
   validateReservedPlacement({
     template,
     base,
-    ownText: `${scheme}${host}${search ?? ''}`,
+    ownText: `${scheme}${host}${search ?? ''}${pairFragment?.text ?? ''}`,
     reservedNames,
     besideNames: [...baseNames, ...splitNames],
   })

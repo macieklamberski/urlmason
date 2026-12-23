@@ -13,7 +13,6 @@
     "misplacedReserved": "The template {{template}} writes {{expression}} outside its path, or beside a list or an open tail",
     "uncheckedListSplit": "The {{key}} row writes {{list}} in front of {{reserved}} with a check on neither, so the two are split by a guess",
     "semicolonInPairs": "The {{key}} row writes ; in its {{part}}, which semicolonSeparator reads as a separator",
-    "pairsMove": "The {{key}} row reads {{name}} from the query of one template and from the fragment pairs of another",
     "mixedListName": "The {{key}} row writes {{name}} as {{shape}}, which another template writes as {{otherShape}}",
     "unbalancedBrace": "The template {{template}} writes a brace outside a complete expression",
     "adjacentValues": "The template {{template}} writes {{expression}}, two values with no fixed text between them, so the two are split by a guess",

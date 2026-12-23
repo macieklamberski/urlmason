@@ -8801,12 +8801,29 @@ describe('defineTable', () => {
         'Not a URL template: https://video.example.com/v/{id}?rest={rest}#{&rest*}',
       ],
     ]
-    const moveCases: Array<[main: string, alias: string]> = [
+    const moveCases: Array<[main: string, alias: string, value: string, expected: string]> = [
       [
         'https://video.example.com/v/{id}{?end}#t={t}',
         'https://old.example.com/v/{id}#t={t}{&end}',
+        'https://old.example.com/v/abc#end=6&t=5',
+        'https://video.example.com/v/abc?end=6#t=5',
       ],
-      ['https://video.example.com/v?v={id}', 'https://old.example.com/v#v={id}'],
+      [
+        'https://video.example.com/v?v={id}',
+        'https://old.example.com/v#v={id}',
+        'https://old.example.com/v#v=abc',
+        'https://video.example.com/v?v=abc',
+      ],
+      [
+        'https://video.example.com/v/{id}#{&t,end}',
+        'https://old.example.com/v/{id}?t={t}#{&end}',
+        'https://old.example.com/v/abc?t=5#end=6',
+        'https://video.example.com/v/abc#t=5&end=6',
+      ],
+    ]
+    const reservedCases: Array<string> = [
+      'https://video.example.com/v/{id}#t={+t}',
+      'https://video.example.com/v/{id}#t={+t}&end={end}',
     ]
     const passedCases: Array<[main: string, alias: string, value: string, expected: string]> = [
       [
@@ -8993,12 +9010,30 @@ describe('defineTable', () => {
       expect(throwing).toThrow(message)
     })
 
-    it.each(moveCases)('should throw for %s beside %s, which move a value', (main, alias) => {
-      const throwing = () => {
-        return defineTable([{ key: 'clip', main, aliases: [alias] }], { lenient: fragmentPairs })
-      }
+    it.each(moveCases)(
+      'should move a value between the parts for %s beside %s, as the query does between names',
+      (main, alias, value, expected) => {
+        const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: fragmentPairs,
+        })
 
-      expect(throwing).toThrow('The clip row reads')
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
+
+    it.each(reservedCases)(
+      'should throw for a reserved value in fragment pairs, as in a query, in %s',
+      (main) => {
+        const throwing = () => defineTable([{ key: 'clip', main }], { lenient: fragmentPairs })
+
+        expect(throwing).toThrow('outside its path')
+      },
+    )
+
+    it.each(reservedCases)('should define %s as a text fragment without the mark', (main) => {
+      const defining = () => defineTable([{ key: 'clip', main }])
+
+      expect(defining).not.toThrow()
     })
 
     it('should keep a value in its own part when only two aliases read it from different parts', () => {
@@ -18791,10 +18826,7 @@ describe('defineTable', () => {
           },
         ],
         call: ['define'],
-        expected: {
-          thrown:
-            'The watch row reads id from the query of one template and from the fragment pairs of another',
-        },
+        expected: { defined: true },
         comparison: 'the table without the mark',
         comparedOptions: {},
         comparedRows: [
@@ -19514,10 +19546,7 @@ describe('defineTable', () => {
           },
         ],
         call: ['define'],
-        expected: {
-          thrown:
-            'The clip row reads t from the query of one template and from the fragment pairs of another',
-        },
+        expected: { defined: true },
         comparison: 'the table without the mark',
         comparedOptions: {},
         comparedRows: [
@@ -20351,10 +20380,7 @@ describe('defineTable', () => {
           },
         ],
         call: ['define'],
-        expected: {
-          thrown:
-            'The clip row reads t from the query of one template and from the fragment pairs of another',
-        },
+        expected: { defined: true },
         comparison: 'the table without the mark',
         comparedOptions: {},
         comparedRows: [
