@@ -175,7 +175,8 @@ type RawWriteOptions = {
   fill: (text: string, part: TemplatePart, mapLiteral?: MapText) => string
   fillValue: (name: string, part: TemplatePart) => string
   rawParams: RawParams
-  pairs: Array<Pair>
+  // The pairs of each part as the template that read the URL split them.
+  pairs: Partial<Record<TemplatePart, Array<Pair>>>
 }
 
 // A template's pairs of one part as a row reads, builds and writes them.
@@ -1256,9 +1257,10 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
       }
 
       const value = fillValue(name, part)
-      // A name the URL gives with no `=` is written with none.
+      const givenPairs = rawPairs[rawParams[name].part] ?? []
+      // A name the URL gives with no `=` is written with none, in the part it moves to as well.
       const isBare =
-        !value && rawPairs.some((pair) => pair.name === name && pair.rawValue === undefined)
+        !value && givenPairs.some((pair) => pair.name === name && pair.rawValue === undefined)
 
       pairs.push(toPartPair(isBare ? name : `${name}=${value}`))
     }

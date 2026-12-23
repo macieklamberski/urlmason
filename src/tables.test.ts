@@ -8851,6 +8851,36 @@ describe('defineTable', () => {
         'https://video.example.com/s#view=full',
       ],
       [
+        'https://video.example.com/s?alt=rss#{&rest*}',
+        'https://old.example.com/s{?rest*}',
+        'https://old.example.com/s?alt=rss',
+        'https://video.example.com/s?alt=rss',
+      ],
+      [
+        'https://video.example.com/s{?rest*}#view=full',
+        'https://old.example.com/s#{&rest*}',
+        'https://old.example.com/s#view=full',
+        'https://video.example.com/s#view=full',
+      ],
+      [
+        'https://video.example.com/s{?second*}#{&first*}',
+        'https://old.example.com/s{?first*}#{&second*}',
+        'https://old.example.com/s?p=1#q=2',
+        'https://video.example.com/s?q=2#p=1',
+      ],
+      [
+        'https://video.example.com/s#{&a,rest*}',
+        'https://old.example.com/s{?a,rest*}',
+        'https://old.example.com/s?a&r',
+        'https://video.example.com/s#a&r',
+      ],
+      [
+        'https://video.example.com/s{?a,rest*}',
+        'https://old.example.com/s#{&a,rest*}',
+        'https://old.example.com/s#a&r',
+        'https://video.example.com/s?a&r',
+      ],
+      [
         'https://video.example.com/s#{+q}',
         'https://old.example.com/s#q={q}',
         'https://old.example.com/s#q=a/b',
@@ -9304,6 +9334,28 @@ describe('defineTable', () => {
         expect(table.readUrl(`https://ex.com/v#${hash}`)).toMatchObject(expected)
       },
     )
+
+    it('should drop an unread fragment beside pairs that move in under isFragmentKept: false', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w#{&rest*}', aliases: ['https://ex.com/s{?rest*}'] }],
+        { lenient: queryLikeFragment, isFragmentKept: false },
+      )
+      const value = 'https://ex.com/s?r=1#section'
+      const expected = 'https://ex.com/w#r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should drop an unread query beside pairs that move in under isQueryKept: false', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w{?rest*}', aliases: ['https://ex.com/s#{&rest*}'] }],
+        { lenient: queryLikeFragment, isQueryKept: false },
+      )
+      const value = 'https://ex.com/s?x=1#r=1'
+      const expected = 'https://ex.com/w?r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
 
     const unmovedValues: Array<string> = ['https://ex.com/s?a=1&r=2', 'https://ex.com/s?view=other']
 

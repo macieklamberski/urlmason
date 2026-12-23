@@ -959,8 +959,7 @@ const compileRowTemplate = ({
     const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
     // Each part writes its pairs in the template order, the pairs it keeps behind them.
     const writtenPairs = mapPartPairs(compiled.pairs, (pairs, part) => {
-      const rawPairs = rawRead.pairs[part] ?? []
-      const ownPairs = pairs.writeRaw({ fill, fillValue, rawParams, pairs: rawPairs })
+      const ownPairs = pairs.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
 
       return pairs.orderPairs([...ownPairs, ...keptPairs[part]], rawRead.values)
     })
