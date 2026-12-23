@@ -1,5 +1,5 @@
 import { make } from 'covertable'
-import type fc from 'fast-check'
+import type * as fc from 'fast-check'
 import type { UrlEncoding } from '../types.js'
 import type { Configuration } from './types.js'
 

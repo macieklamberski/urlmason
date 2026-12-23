@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { encodings, runOptions } from './constants.js'
 import { namedConfigurations, urlCase } from './generators.js'
 
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   const configurations = fc.constant(configuration)
 
-  it('should return a main URL as itself', () => {
+  it('should return a main URL as itself', async () => {
     const property = fc.property(urlCase(configurations), (urlCase) => {
       for (const encoding of encodings) {
         const mainUrl = urlCase.table.getMainUrl(urlCase.url, { encoding })
@@ -19,10 +19,10 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
       }
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 
-  it('should read a main URL as exact, with the key and values of the URL it came from', () => {
+  it('should read a main URL as exact, with the key and values of the URL it came from', async () => {
     const property = fc.property(urlCase(configurations), (urlCase) => {
       const match = urlCase.table.readUrl(urlCase.url)
 
@@ -53,6 +53,6 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
       }
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 })

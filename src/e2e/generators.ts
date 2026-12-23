@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { decodePercent, isPresent, isString, setKey } from 'trousse'
 import { defineTable } from '../tables.js'
 import type {

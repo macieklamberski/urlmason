@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import type { UrlMatch } from '../types.js'
 import { encodings, runOptions } from './constants.js'
 import {
@@ -14,7 +14,7 @@ import type { PropertyRow, RowSpec } from './types.js'
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
   const configurations = fc.constant(configuration)
 
-  it('should build a read URL again from its key and values, and read that build the same', () => {
+  it('should build a read URL again from its key and values, and read that build the same', async () => {
     const property = fc.property(urlCase(configurations), (urlCase) => {
       const match = urlCase.table.readUrl(urlCase.url)
 
@@ -62,6 +62,6 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
       }
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 })

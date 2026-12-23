@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { encodings, runOptions, unrelatedHost } from './constants.js'
 import { tableCase, tryDefineTable, urlCase } from './generators.js'
 import type { PropertyRow } from './types.js'
@@ -11,7 +11,7 @@ const unrelatedRow: PropertyRow = {
 }
 
 describe('with any table', () => {
-  it('should keep the reads of other rows when a row on an unrelated fixed host is added', () => {
+  it('should keep the reads of other rows when a row on an unrelated fixed host is added', async () => {
     const property = fc.property(urlCase(), fc.nat(), (urlCase, position) => {
       const rows = [...urlCase.rows]
 
@@ -34,10 +34,10 @@ describe('with any table', () => {
       }
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 
-  it('should never throw on any string', () => {
+  it('should never throw on any string', async () => {
     const anyString = fc.oneof(
       fc.string(),
       fc.string({ unit: 'binary' }),
@@ -61,6 +61,6 @@ describe('with any table', () => {
       expect(reading).not.toThrow()
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { readAmpersandEntities } from '../utils/queries.js'
 import {
   fixedHosts,
@@ -34,7 +34,7 @@ const isQueryMark = (mark: string): boolean => {
 }
 
 describe.each(namedConfigurations)('with $name', ({ configuration }) => {
-  it('should keep a read when an extra lenient mark is turned on', () => {
+  it('should keep a read when an extra lenient mark is turned on', async () => {
     const property = fc.property(
       urlCase(fc.constant(configuration)),
       fc.constantFrom(...addedMarks),
@@ -94,7 +94,7 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
       },
     )
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 })
 
@@ -127,7 +127,7 @@ describe('with the host www mark', () => {
 
   const configurations = withFlags(configuration, { hostWww: true })
 
-  it('should give the www twin of a fixed or listed host the same main URL', () => {
+  it('should give the www twin of a fixed or listed host the same main URL', async () => {
     const property = fc.property(urlCase(configurations, fixedSpecs), (urlCase) => {
       const row = getRow(urlCase)
       const value = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
@@ -140,10 +140,10 @@ describe('with the host www mark', () => {
       expect(urlCase.table.getMainUrl(twin)).toBe(mainUrl)
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 
-  it('should not read www in front of a tenant without the tenant www mark', () => {
+  it('should not read www in front of a tenant without the tenant www mark', async () => {
     const tenantConfigurations = withFlags(configurations, { tenantWww: false })
     const property = fc.property(urlCase(tenantConfigurations, specs), (urlCase) => {
       const row = getRow(urlCase)
@@ -161,14 +161,14 @@ describe('with the host www mark', () => {
       expect(urlCase.table.isOwnHost(twin)).toBe(false)
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 })
 
 describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
   const configurations = withFlags(configuration, { [mark]: true })
 
-  it('should give a respelling the mark covers the same main URL', () => {
+  it('should give a respelling the mark covers the same main URL', async () => {
     const property = fc.property(urlCase(configurations), entityRun, (urlCase, run) => {
       const row = getRow(urlCase)
       const value = urlCase.table.buildUrl(row.key, urlCase.values, selectRow(row.id))
@@ -208,6 +208,6 @@ describe.each(Object.keys(respellings))('with the %s mark', (mark) => {
       expect(urlCase.table.getMainUrl(respelled)).toBe(mainUrl)
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import type { UrlValues } from '../types.js'
 import {
   fragmentSplitRegex,
@@ -74,7 +74,7 @@ const reorderPairs = (pairs: Array<string>, order: Array<number>): Array<string>
 }
 
 describe('with respelled URLs', () => {
-  it('should keep the values when an unreserved character in a value is percent-encoded', () => {
+  it('should keep the values when an unreserved character in a value is percent-encoded', async () => {
     const property = fc.property(
       buildCase(),
       fc.nat(),
@@ -117,10 +117,10 @@ describe('with respelled URLs', () => {
       },
     )
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 
-  it('should keep the values when the scheme and the host are in uppercase', () => {
+  it('should keep the values when the scheme and the host are in uppercase', async () => {
     const property = fc.property(urlCase(), (urlCase) => {
       const match = urlCase.table.readUrl(urlCase.url)
 
@@ -133,10 +133,10 @@ describe('with respelled URLs', () => {
       expect(uppercasedMatch?.values).toEqual(match.values)
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 
-  it('should keep the key and values when query pairs are reordered', () => {
+  it('should keep the key and values when query pairs are reordered', async () => {
     const reorderedCase = urlCase()
       .map((urlCase) => {
         const [base = '', fragment] = urlCase.url.split(fragmentSplitRegex)
@@ -173,6 +173,6 @@ describe('with respelled URLs', () => {
       expect(reorderedMatch?.values).toEqual(match.values)
     })
 
-    fc.assert(property, runOptions)
+    await fc.assert(property, runOptions)
   })
 })
