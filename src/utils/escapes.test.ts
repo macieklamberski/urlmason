@@ -5,7 +5,7 @@ import {
   encodeStrictValue,
   escapeValue,
   type FixedSpelling,
-  isQueryPart,
+  isSpacedPart,
   isSpelledAs,
   isUtf8Text,
   spellReserved,
@@ -416,6 +416,20 @@ describe('escapeValue', () => {
 
     expect(escapeValue(value, 'query')).toBe(expected)
   })
+
+  it('should escape an equals sign in a name of fragment pairs', () => {
+    const value = 'a=b&c'
+    const expected = 'a%3Db%26c'
+
+    expect(escapeValue(value, 'fragmentPairName')).toBe(expected)
+  })
+
+  it('should keep an equals sign in a value of fragment pairs', () => {
+    const value = 'a=b&c'
+    const expected = 'a=b%26c'
+
+    expect(escapeValue(value, 'fragmentPair')).toBe(expected)
+  })
 })
 
 describe('encodeParserText', () => {
@@ -469,11 +483,23 @@ describe('encodeParserText', () => {
   })
 })
 
-describe('isQueryPart', () => {
-  it('should take a query name as a query part', () => {
+describe('isSpacedPart', () => {
+  it('should take a query name as a spaced part', () => {
     const value = 'queryName'
 
-    expect(isQueryPart(value)).toBe(true)
+    expect(isSpacedPart(value)).toBe(true)
+  })
+
+  it('should take a fragment pair as a spaced part', () => {
+    const value = 'fragmentPair'
+
+    expect(isSpacedPart(value)).toBe(true)
+  })
+
+  it('should not take a fragment as a spaced part', () => {
+    const value = 'fragment'
+
+    expect(isSpacedPart(value)).toBe(false)
   })
 })
 

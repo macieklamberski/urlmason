@@ -426,6 +426,7 @@ export const respellings: Record<string, Respelling> = {
     return mapPath(url, (path) => (path.endsWith('/') ? path.slice(0, -1) : `${path}/`))
   },
   semicolonSeparator: (url) => url.replace(queryRegex, (query) => query.replaceAll('&', ';')),
+  questionMarkSeparator: (url) => url.replace(queryRegex, (query) => query.replaceAll('&', '?')),
   ampersandEntity: (url, run) => {
     return url.replace(queryRegex, (query) => query.replaceAll('&', `&${run}`))
   },

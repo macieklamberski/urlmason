@@ -1,4 +1,5 @@
 import { isPresent, setKey } from 'trousse'
+import { mapPartPairs, readPartMatches, toDefinedPairs } from '../pairs.js'
 import {
   type CompiledTemplate,
   encodeLiteral,
@@ -9,7 +10,7 @@ import { toPipedText } from '../utils/checks.js'
 import { type FixedSpelling, isSpelledAs, toLowerCaseValue } from '../utils/escapes.js'
 import { toWrittenOffset } from '../utils/paths.js'
 import { isMultiSegment, openTailName, toPieces } from '../utils/placeholders.js'
-import { readQuery, readWrittenRest, toUrlJobValues, toWrittenPathOffset } from '../utils/urls.js'
+import { readWrittenRest, toUrlJobValues, toWrittenPathOffset } from '../utils/urls.js'
 import type { RawParams, RowTemplate } from './context.js'
 
 // A part of a URL as written: its text, and the text and range of each value in it by group.
@@ -301,9 +302,7 @@ export const createRawReads = (context: RawContext): RawReads => {
       return
     }
 
-    const respelledPairs = compiled.pairs.query.readRaw({
-      pairs: readQuery(tableUrl).pairs,
-      matches,
+    const pairsOptions = {
       values: params,
       lowercaseNames,
       rawParams,
@@ -311,7 +310,15 @@ export const createRawReads = (context: RawContext): RawReads => {
       readWrittenPart,
       respellValues,
       readRawGroups,
+    }
+    const partPairs = mapPartPairs(compiled.pairs, (pairs, part) => {
+      return pairs.readRaw({
+        ...pairsOptions,
+        pairs: pairs.readUrl(tableUrl).pairs,
+        matches: readPartMatches(matches, part),
+      })
     })
+    const respelledPairs = toDefinedPairs(partPairs)
 
     if (!respelledPairs) {
       return
@@ -320,7 +327,7 @@ export const createRawReads = (context: RawContext): RawReads => {
     let hash: string | undefined
 
     if (parsed.fragment !== undefined) {
-      const written = readQuery(tableUrl).hash.slice(1)
+      const written = compiled.readMarkedHash(tableUrl).slice(1)
       const fragmentMatch =
         matches.fragment &&
         readWrittenPart({

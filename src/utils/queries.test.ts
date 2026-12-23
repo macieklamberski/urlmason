@@ -8,7 +8,7 @@ import {
   type Pair,
   parseQuery,
   readAmpersandEntities,
-  readSemicolons,
+  readFragmentEntities,
   toPair,
   toSearchParams,
   writeBase,
@@ -446,6 +446,22 @@ describe('readAmpersandEntities', () => {
   })
 })
 
+describe('readFragmentEntities', () => {
+  it('should read &amp; behind a # of the fragment as &', () => {
+    const value = 't=1#x&amp;end=2'
+    const expected = 't=1#x&end=2'
+
+    expect(readFragmentEntities(value)).toBe(expected)
+  })
+
+  it('should read &#038; as &', () => {
+    const value = 't=1&#038;end=2'
+    const expected = 't=1&end=2'
+
+    expect(readFragmentEntities(value)).toBe(expected)
+  })
+})
+
 describe('toSearchParams', () => {
   it('should give the names and values the pairs decode to', () => {
     const value = parseQuery('?sort+by=a%20b&id=5')
@@ -552,15 +568,5 @@ describe('cutHref', () => {
     }
 
     expect(cutHref(value)).toEqual(expected)
-  })
-})
-
-describe('readSemicolons', () => {
-  it('should split a pair at its semicolons as written, an escaped one kept', () => {
-    const value = [toPair('url=a%3Bb;title=c')]
-    const expected: Array<string> = ['url=a%3Bb', 'title=c']
-    const texts = readSemicolons(value).map((pair) => pair.text)
-
-    expect(texts).toEqual(expected)
   })
 })

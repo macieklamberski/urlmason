@@ -1,10 +1,12 @@
+// biome-ignore-all lint/suspicious/noMisplacedAssertion: itBoth runs each test it takes in it().
 import { describe, expect, it } from 'bun:test'
 import { endsWithAnyOf, isAnyOf, isLocale, parseUrl } from 'trousse'
-import { defineTable, findHiddenRows } from './tables.js'
+import { findHiddenRows } from './tables.js'
 import type {
   UrlBuildOptions,
   UrlHiddenRow,
   UrlHosts,
+  UrlLenient,
   UrlMainOptions,
   UrlMatch,
   UrlRawValues,
@@ -16,6 +18,7 @@ import type {
   UrlValues,
   UrlWriteOptions,
 } from './types.js'
+import { defineTable, isFragmentPart, itBoth } from './utils/tests.js'
 
 type PlayerRow = UrlRow & { ratio?: string }
 
@@ -248,7 +251,7 @@ describe('defineTable', () => {
       { key: 'query', main: 'https://example.com/v/?id={value}{&page}' },
     ])
 
-    it('should build a value holding a percent sign as its raw value writes it', () => {
+    itBoth('should build a value holding a percent sign as its raw value writes it', () => {
       const value = { value: '58/07%95' }
       const rawValues = { value: '58%2F07%2595' }
       const expected = 'https://example.com/v/?id=58/07%2595'
@@ -256,21 +259,24 @@ describe('defineTable', () => {
       expect(queries.buildUrl('query', value, { rawValues })).toBe(expected)
     })
 
-    it('should build an optional value holding a percent sign as its raw value writes it', () => {
-      const value = {
-        value: 'a',
-        page: 'b%95',
-      }
-      const rawValues = {
-        value: 'a',
-        page: 'b%2595',
-      }
-      const expected = 'https://example.com/v/?id=a&page=b%2595'
+    itBoth(
+      'should build an optional value holding a percent sign as its raw value writes it',
+      () => {
+        const value = {
+          value: 'a',
+          page: 'b%95',
+        }
+        const rawValues = {
+          value: 'a',
+          page: 'b%2595',
+        }
+        const expected = 'https://example.com/v/?id=a&page=b%2595'
 
-      expect(queries.buildUrl('query', value, { rawValues })).toBe(expected)
-    })
+        expect(queries.buildUrl('query', value, { rawValues })).toBe(expected)
+      },
+    )
 
-    it('should build from a read the URL its main URL writes', () => {
+    itBoth('should build from a read the URL its main URL writes', () => {
       const value = 'https://example.com/v/?id=58%2F07%2595&page=b%2595'
       const read = queries.readUrl(value)
       const built = queries.buildUrl('query', read?.values ?? {}, { rawValues: read?.rawValues })
@@ -280,7 +286,7 @@ describe('defineTable', () => {
       expect(queries.getMainUrl(value)).toBe(expected)
     })
 
-    it('should build the value itself where its raw value decodes to another', () => {
+    itBoth('should build the value itself where its raw value decodes to another', () => {
       const value = { value: 'a%95' }
       const rawValues = { value: 'b%2595' }
       const expected = 'https://example.com/v/?id=a%95'
@@ -1597,7 +1603,7 @@ describe('defineTable', () => {
       expect(nodes.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a value whose name holds a hyphen inside a URL in a query value', () => {
+    itBoth('should read a value whose name holds a hyphen inside a URL in a query value', () => {
       const value = 'https://example.com/embed?url=https://example.com/file/abc?node-id=1:217'
       const expected = {
         key: 'abc',
@@ -1608,7 +1614,7 @@ describe('defineTable', () => {
       expect(read?.values).toEqual(expected)
     })
 
-    it('should type the values of a key as its templates name them', () => {
+    itBoth('should type the values of a key as its templates name them', () => {
       const table = defineTable([
         { key: 'user', main: 'https://example.com/u/{user}{?page}' },
         { key: 'tag', main: 'https://example.com/t/{tag}' },
@@ -1628,13 +1634,13 @@ describe('defineTable', () => {
       expect(players.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a www host no row takes with or without www', () => {
+    itBoth('should return undefined for a www host no row takes with or without www', () => {
       const value = 'https://www.example.org/team?id=1'
 
       expect(teams.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a query value with the spaces around it', () => {
+    itBoth('should read a query value with the spaces around it', () => {
       const value = 'https://feeds.example.com/tags.rss?tag=%20news%20'
       const expected: UrlValues = {
         tag: ' news ',
@@ -1644,7 +1650,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a query value of one space as the space', () => {
+    itBoth('should read a query value of one space as the space', () => {
       const value = 'https://feeds.example.com/tags.rss?tag=%20'
       const expected: UrlValues = {
         tag: ' ',
@@ -1654,7 +1660,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query value with the spaces around it', () => {
+    itBoth('should read an optional query value with the spaces around it', () => {
       const value = 'https://example.com/@alice/feed.xml?page=%202%20'
       const expected: UrlValues = {
         user: 'alice',
@@ -1665,7 +1671,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query name with an empty value as an empty value', () => {
+    itBoth('should read an optional query name with an empty value as an empty value', () => {
       const value = 'https://example.com/@alice/feed.xml?page='
       const expected: UrlValues = {
         user: 'alice',
@@ -1682,15 +1688,44 @@ describe('defineTable', () => {
       expect(flaggedMain.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a URL as not exact when a value the row holds twice is spelled two ways', () => {
-      const table = defineTable([{ key: 'item', main: 'https://example.com/{id}/feed?id={id}' }])
-      const value = 'https://example.com/a%62c/feed?id=abc'
-      const match = table.readUrl(value)
+    itBoth(
+      'should read a URL as not exact when a value the row holds twice is spelled two ways',
+      () => {
+        const table = defineTable([{ key: 'item', main: 'https://example.com/{id}/feed?id={id}' }])
+        const value = 'https://example.com/a%62c/feed?id=abc'
+        const match = table.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
+        expect(match?.isExactMatch).toBe(false)
+      },
+    )
+
+    itBoth.each([['{?t}'], ['{?rest*}']])(
+      'should read the main URL first beside an alias that adds only %s',
+      (optional) => {
+        const table = defineTable([
+          {
+            key: 'video',
+            main: 'https://example.com/v/{id}.html',
+            aliases: [`https://example.com/v/{id}${optional}`],
+          },
+        ])
+        const value = 'https://example.com/v/abc.html'
+        const match = table.readUrl(value)
+
+        expect(match?.values).toEqual({ id: 'abc' })
+        expect(table.getMainUrl(value)).toBe(value)
+      },
+    )
+
+    itBoth('should read a URL with an empty first parameter as exact', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }])
+      const match = table.readUrl('https://ex.com/v/a?&t=1')
+
+      expect(match?.values).toEqual({ id: 'a', t: '1' })
+      expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should return undefined for two values of a name the row holds twice', () => {
+    itBoth('should return undefined for two values of a name the row holds twice', () => {
       const table = defineTable([{ key: 'item', main: 'https://example.com/{id}/feed?id={id}' }])
       const value = 'https://example.com/Abc/feed?id=abc'
 
@@ -1722,7 +1757,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a name the URL gives twice with one value', () => {
+    itBoth('should read a name the URL gives twice with one value', () => {
       const value = 'https://example.com/team?id=51333&id=51333'
       const expected: ReadValues<typeof teams> = {
         id: '51333',
@@ -1732,33 +1767,36 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should not mark a name the URL gives twice with one value as exact', () => {
+    itBoth('should not mark a name the URL gives twice with one value as exact', () => {
       const value = 'https://example.com/team?id=51333&id=51333'
       const match = teams.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should write a name the URL gives twice with one value once in the main URL', () => {
+    itBoth('should write a name the URL gives twice with one value once in the main URL', () => {
       const value = 'https://example.com/team?id=51333&id=51333'
       const expected = 'https://example.com/team?id=51333'
 
       expect(teams.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for a name the URL gives two values', () => {
+    itBoth('should return undefined for a name the URL gives two values', () => {
       const value = 'https://example.com/team?id=51333&id=51334'
 
       expect(teams.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a name the URL gives twice, once with a trailing space', () => {
-      const value = 'https://example.com/team?id=51333&id=51333%20'
+    itBoth(
+      'should return undefined for a name the URL gives twice, once with a trailing space',
+      () => {
+        const value = 'https://example.com/team?id=51333&id=51333%20'
 
-      expect(teams.readUrl(value)).toBeUndefined()
-    })
+        expect(teams.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for a name the URL gives twice, once empty', () => {
+    itBoth('should return undefined for a name the URL gives twice, once empty', () => {
       const value = 'https://example.com/team?id=&id=51333'
 
       expect(teams.readUrl(value)).toBeUndefined()
@@ -1786,7 +1824,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should read a query value on a host whose pattern sets a group of its own', () => {
+    itBoth('should read a query value on a host whose pattern sets a group of its own', () => {
       const value = 'https://www2.example.com/feed?id=5'
       const expected: ReadValues<typeof mirroredQuery> = {
         host: 'www2.example.com',
@@ -1868,7 +1906,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should read a value from the query', () => {
+    itBoth('should read a value from the query', () => {
       const value = 'https://www.example.com/player?video=x8abc&autoplay=1'
       const expected: UrlValues = { videoId: 'x8abc' }
       const match = players.readUrl(value)
@@ -1941,7 +1979,7 @@ describe('defineTable', () => {
       expect(match?.isAliasMatch).toBe(true)
     })
 
-    it('should read a name holding + beside an own parameter as a parameter of its own', () => {
+    itBoth('should read a name holding + beside an own parameter as a parameter of its own', () => {
       const value = 'https://example.com/items?id=7&id+=8'
       const expected = { id: '7' }
       const match = moved.readUrl(value)
@@ -1950,7 +1988,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should read a selector name holding + as a parameter no row names', () => {
+    itBoth('should read a selector name holding + as a parameter no row names', () => {
       const table = defineTable([
         {
           key: 'posts',
@@ -1966,7 +2004,7 @@ describe('defineTable', () => {
       expect(match?.isAliasMatch).toBe(false)
     })
 
-    it('should return undefined for a selector value holding + that no row sets', () => {
+    itBoth('should return undefined for a selector value holding + that no row sets', () => {
       const table = defineTable([
         {
           key: 'posts',
@@ -2003,17 +2041,20 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a URL by the first row that takes it, before a stricter row written behind it', () => {
-      const table = defineTable([
-        { key: 'feed', main: 'https://example.com/feed?format={format}' },
-        { key: 'rss', main: 'https://example.com/feed?format=rss' },
-      ])
-      const value = 'https://example.com/feed?format=rss'
-      const expected = 'feed'
-      const match = table.readUrl(value)
+    itBoth(
+      'should read a URL by the first row that takes it, before a stricter row written behind it',
+      () => {
+        const table = defineTable([
+          { key: 'feed', main: 'https://example.com/feed?format={format}' },
+          { key: 'rss', main: 'https://example.com/feed?format=rss' },
+        ])
+        const value = 'https://example.com/feed?format=rss'
+        const expected = 'feed'
+        const match = table.readUrl(value)
 
-      expect(match?.key).toBe(expected)
-    })
+        expect(match?.key).toBe(expected)
+      },
+    )
 
     it('should return undefined where a check refuses a URL a template with an open tail reads', () => {
       const table = defineTable(
@@ -2044,19 +2085,22 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should return undefined where a check refuses a URL whose names join into the names of another template', () => {
-      const table = defineTable([
-        {
-          key: 'post',
-          main: 'https://example.com/feed?feedid={id}&type={type}',
-          checks: { id: digitsRegex },
-        },
-        { key: 'topic', main: 'https://example.com/feed?feed={name}&idtype={kind}' },
-      ])
-      const value = 'https://example.com/feed?feedid=news&type=rss&feed=news&idtype=rss'
+    itBoth(
+      'should return undefined where a check refuses a URL whose names join into the names of another template',
+      () => {
+        const table = defineTable([
+          {
+            key: 'post',
+            main: 'https://example.com/feed?feedid={id}&type={type}',
+            checks: { id: digitsRegex },
+          },
+          { key: 'topic', main: 'https://example.com/feed?feed={name}&idtype={kind}' },
+        ])
+        const value = 'https://example.com/feed?feedid=news&type=rss&feed=news&idtype=rss'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should read nothing on a base where a host value with a port fails its check', () => {
       const table = defineTable(
@@ -2098,7 +2142,7 @@ describe('defineTable', () => {
       expect(pages.buildUrl('page', value)).toBe(expected)
     })
 
-    it('should build a row whose URL a row of its key reads in another spelling', () => {
+    itBoth('should build a row whose URL a row of its key reads in another spelling', () => {
       const table = defineTable([
         { key: 'channel', main: 'https://example.com/feed?id=UC{channel}' },
         { key: 'channel', main: 'https://example.com/feed?id={channelId}' },
@@ -2169,7 +2213,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('page', value)).toBe(expected)
     })
 
-    it('should build a build-only row whose URL a row of another key reads', () => {
+    itBoth('should build a build-only row whose URL a row of another key reads', () => {
       const table = defineTable([
         { key: 'playlist', main: 'https://example.com/feed?list={listId}' },
         { key: 'videos', main: 'https://example.com/feed?list=UULF{channel}', isBuildOnly: true },
@@ -2180,7 +2224,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('videos', value)).toBe(expected)
     })
 
-    it('should build a key whose template another key shares', () => {
+    itBoth('should build a key whose template another key shares', () => {
       const table = defineTable([
         { key: 'library', main: 'https://example.com/rss?c={id}' },
         { key: 'posts', main: 'https://example.com/rss?c={id}' },
@@ -2202,19 +2246,22 @@ describe('defineTable', () => {
       expect(table.buildUrl('channel', value)).toBe(expected)
     })
 
-    it('should build a key whose template another key writes with the query in another order', () => {
-      const table = defineTable([
-        { key: 'a', main: 'https://example.com/s?a={a}&b={b}' },
-        { key: 'b', main: 'https://example.com/s?b={b}&a={a}' },
-      ])
-      const value = {
-        a: '1',
-        b: '2',
-      }
-      const expected = 'https://example.com/s?b=2&a=1'
+    itBoth(
+      'should build a key whose template another key writes with the query in another order',
+      () => {
+        const table = defineTable([
+          { key: 'a', main: 'https://example.com/s?a={a}&b={b}' },
+          { key: 'b', main: 'https://example.com/s?b={b}&a={a}' },
+        ])
+        const value = {
+          a: '1',
+          b: '2',
+        }
+        const expected = 'https://example.com/s?b=2&a=1'
 
-      expect(table.buildUrl('b', value)).toBe(expected)
-    })
+        expect(table.buildUrl('b', value)).toBe(expected)
+      },
+    )
 
     it('should build a key whose template another key writes under another scheme', () => {
       const table = defineTable([
@@ -2365,14 +2412,36 @@ describe('defineTable', () => {
       expect(players.buildUrl('video', match?.values)).toBe(value)
     })
 
-    it('should write the query in the order the template writes it', () => {
+    itBoth('should write the query in the order the template writes it', () => {
       const value = { query: 'feeds' }
       const expected = 'https://example.com/feed?type=RSS&q=feeds'
 
       expect(unsorted.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should write a value that is no text as its text', () => {
+    itBoth('should read back a passed name that opens on ? as it was built', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://example.com/v/{id}{?rest*}' }])
+      const values = {
+        id: 'a',
+        rest: { '?x': '1' },
+      }
+      const url = table.buildUrl('clip', values)
+      const expected = {
+        values,
+        isExactMatch: true,
+      }
+
+      expect(url && table.readUrl(url)).toMatchObject(expected)
+    })
+
+    itBoth('should build optional names alone without an empty first parameter', () => {
+      const table = defineTable([{ key: 'list', main: 'https://ex.com/v/{id}{?a,b}' }])
+
+      expect(table.buildUrl('list', { id: 'x', a: '1', b: '2' })).toBe('https://ex.com/v/x?a=1&b=2')
+      expect(table.buildUrl('list', { id: 'x' })).toBe('https://ex.com/v/x')
+    })
+
+    itBoth('should write a value that is no text as its text', () => {
       const value = { id: true }
       const expected = 'https://example.com/items?id=true'
 
@@ -2411,7 +2480,7 @@ describe('defineTable', () => {
       expect(labeledHosts.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build nothing from text cut inside an emoji', () => {
+    itBoth('should build nothing from text cut inside an emoji', () => {
       const value = { query: `news${'😀'.slice(0, 1)}` }
 
       expect(players.buildUrl('search', value, strict)).toBeUndefined()
@@ -2427,7 +2496,7 @@ describe('defineTable', () => {
       },
     ])
 
-    it('should list the main URL and every alias the values fill', () => {
+    itBoth('should list the main URL and every alias the values fill', () => {
       const value = { videoId: 'x8abc' }
       const expected: Array<string> = [
         'https://www.example.com/embed/x8abc',
@@ -2438,7 +2507,7 @@ describe('defineTable', () => {
       expect(players.buildUrls('video', value)).toEqual(expected)
     })
 
-    it('should write the query of every URL in the order the template writes it', () => {
+    itBoth('should write the query of every URL in the order the template writes it', () => {
       const value = { query: 'feeds' }
       const expected: Array<string> = [
         'https://example.com/feed?type=RSS&q=feeds',
@@ -2472,7 +2541,7 @@ describe('defineTable', () => {
       expect(checkedPages.buildUrls('page', value)).toEqual(expected)
     })
 
-    it('should build the first row of the key for a value that is a dot segment', () => {
+    itBoth('should build the first row of the key for a value that is a dot segment', () => {
       const table = defineTable([
         { key: 'post', main: 'https://example.com/posts/{id}' },
         { key: 'post', main: 'https://example.com/post?id={id}' },
@@ -2483,7 +2552,7 @@ describe('defineTable', () => {
       expect(table.buildUrls('post', value)).toEqual(expected)
     })
 
-    it('should build the first row of the key for a reserved value with a space', () => {
+    itBoth('should build the first row of the key for a reserved value with a space', () => {
       const table = defineTable([
         { key: 'go', main: 'https://example.com/go/{+target}' },
         { key: 'go', main: 'https://example.com/out?target={target}' },
@@ -2571,7 +2640,7 @@ describe('defineTable', () => {
       expect(unsorted.forSite(value)).toBeUndefined()
     })
 
-    it('should write the query of a URL built for a page in the template order', () => {
+    itBoth('should write the query of a URL built for a page in the template order', () => {
       const value = 'https://example.com/about'
       const expected = 'https://example.com/index.php?type=rss&format=feed'
       const page = unsorted.forSite(value)
@@ -2579,7 +2648,7 @@ describe('defineTable', () => {
       expect(page?.buildUrl('site')).toBe(expected)
     })
 
-    it('should write the query of every URL built for a page in the template order', () => {
+    itBoth('should write the query of every URL built for a page in the template order', () => {
       const value = 'https://example.com/about'
       const expected: Array<string> = ['https://example.com/index.php?type=rss&format=feed']
       const page = unsorted.forSite(value)
@@ -2929,7 +2998,7 @@ describe('defineTable', () => {
   })
 
   describe('getMainUrl', () => {
-    it('should write a value whose name holds a hyphen from a URL in a query value', () => {
+    itBoth('should write a value whose name holds a hyphen from a URL in a query value', () => {
       const value = 'https://example.com/embed?url=https://example.com/file/abc?node-id=1:217'
       const expected = 'https://example.com/file/abc?node-id=1:217'
 
@@ -2998,7 +3067,7 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the query the main URL sets itself', () => {
+    itBoth('should write the query the main URL sets itself', () => {
       const value = 'https://alice.example.org/rss.xml'
       const expected = 'https://alice.example.org/feeds/posts/default?alt=rss'
 
@@ -3012,12 +3081,139 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep a parameter after the query the main URL sets itself', () => {
+    itBoth('should keep a parameter after the query the main URL sets itself', () => {
       const value = 'https://alice.example.org/rss.xml?max-results=5'
       const expected = 'https://alice.example.org/feeds/posts/default?alt=rss&max-results=5'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
+
+    itBoth('should keep a parameter the main URL does not name under strict encoding', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }])
+      const value = 'https://ex.com/v/a?t=1&x=2'
+      const expected = 'https://ex.com/v/a?t=1&x=2'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    itBoth('should drop the parameters of an alias when the table keeps none', () => {
+      const option = isFragmentPart() ? { isFragmentKept: false } : { isQueryKept: false }
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/v/{id}', aliases: ['https://ex.com/w/{id}?t={t}'] }],
+        option,
+      )
+      const value = 'https://ex.com/w/a?t=30&x=1'
+      const expected = 'https://ex.com/v/a'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth('should drop an empty first parameter from the main URL', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}?t={t}' }])
+      const value = 'https://ex.com/v/a?&t=1'
+      const expected = 'https://ex.com/v/a?t=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth('should keep an optional name given alone from an alias without parameters', () => {
+      const table = defineTable([
+        { key: 'post', main: 'https://ex.com/p{?a,comments}', aliases: ['https://old.ex.com/p'] },
+      ])
+      const value = 'https://old.ex.com/p?comments'
+      const expected = 'https://ex.com/p?comments'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth('should write the strict main URL of optional names given no value', () => {
+      const table = defineTable([{ key: 'watch', main: 'https://example.com/watch/{id}{?t}' }])
+      const value = 'https://example.com/watch/abc'
+      const expected = 'https://example.com/watch/abc'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    it('should keep a pair behind a doubled ? as a pair named with ?', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed?t={t}' }])
+      const value = 'https://example.com/feed??x=1&t=1'
+
+      expect(table.getMainUrl(value)).toBe('https://example.com/feed?t=1&?x=1')
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(
+        'https://example.com/feed?t=1&%3Fx=1',
+      )
+    })
+
+    it('should escape the ? of a pair behind a doubled ? in the strict main URL', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }])
+      const value = 'https://example.com/feed??x=1'
+      const expected = 'https://example.com/feed?%3Fx=1'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    itBoth('should write a pair whose name holds a plus once in the strict main URL', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://example.com/v/{id}?a+b={x}' }])
+      const value = 'https://example.com/v/1?a+b=2'
+      const expected = 'https://example.com/v/1?a+b=2'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    itBoth('should return undefined for an entity left in pairs only the main URL reads', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'w',
+            main: 'https://example.com/w/{id}?c={c}',
+            aliases: ['https://example.com/v/{id}/{c}'],
+          },
+        ],
+        { lenient: { ampersandEntity: true } },
+      )
+      const value = 'https://example.com/v/1/2?amp;x=1'
+
+      expect(table.getMainUrl(value)).toBeUndefined()
+    })
+
+    itBoth('should keep the pairs of an alias where only the other part is not kept', () => {
+      const option = isFragmentPart() ? { isQueryKept: false } : { isFragmentKept: false }
+      const table = defineTable(
+        [
+          {
+            key: 'watch',
+            main: 'https://example.com/watch/{t}',
+            aliases: ['https://example.com/v?t={t}'],
+          },
+        ],
+        option,
+      )
+      const value = 'https://example.com/v?t=30&note=x'
+      const expected = 'https://example.com/watch/30?note=x'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth(
+      'should keep the part of an alias that reads none of it where only the other is not kept',
+      () => {
+        const option = isFragmentPart() ? { isQueryKept: false } : { isFragmentKept: false }
+        const table = defineTable(
+          [
+            {
+              key: 'watch',
+              main: 'https://example.com/watch/{t}',
+              aliases: ['https://example.com/v/{t}'],
+            },
+          ],
+          option,
+        )
+        const value = 'https://example.com/v/30?t=30&note=x'
+        const expected = 'https://example.com/watch/30?t=30&note=x'
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should keep the encoding of a value', () => {
       const value = 'https://example.com/caf%C3%A9/rss20.xml'
@@ -3052,42 +3248,42 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep an escape that is no UTF-8 in a query value', () => {
+    itBoth('should keep an escape that is no UTF-8 in a query value', () => {
       const value = 'https://example.com/tags.rss?tag=%EA%EE%F2'
       const expected = 'https://feeds.example.com/tags.rss?tag=%EA%EE%F2'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should decode escaped brackets in a query value', () => {
+    itBoth('should decode escaped brackets in a query value', () => {
       const value = 'https://example.com/tags.rss?tag=%5Bnews%5D'
       const expected = 'https://feeds.example.com/tags.rss?tag=[news]'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep the spaces around a query value', () => {
+    itBoth('should keep the spaces around a query value', () => {
       const value = 'https://example.com/tags.rss?tag=%20news%20'
       const expected = 'https://feeds.example.com/tags.rss?tag=%20news%20'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should move a plain value from the path to the query', () => {
+    itBoth('should move a plain value from the path to the query', () => {
       const value = 'https://example.com/tag/news/rss.xml'
       const expected = 'https://feeds.example.com/tags.rss?tag=news'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should move an escaped value from the path to the query', () => {
+    itBoth('should move an escaped value from the path to the query', () => {
       const value = 'https://example.com/tag/a%2Fb/rss.xml'
       const expected = 'https://feeds.example.com/tags.rss?tag=a/b'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should escape a plus of a path value moved to the query', () => {
+    itBoth('should escape a plus of a path value moved to the query', () => {
       const value = 'https://example.com/tag/c++/rss.xml'
       const expected = 'https://feeds.example.com/tags.rss?tag=c%2B%2B'
 
@@ -3145,13 +3341,16 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the optional pairs of a main URL in the order the template names them', () => {
-      const table = defineTable([{ key: 'list', main: 'https://example.com/list{?page,limit}' }])
-      const value = 'https://example.com/list?limit=5&page=2'
-      const expected = 'https://example.com/list?page=2&limit=5'
+    itBoth(
+      'should write the optional pairs of a main URL in the order the template names them',
+      () => {
+        const table = defineTable([{ key: 'list', main: 'https://example.com/list{?page,limit}' }])
+        const value = 'https://example.com/list?limit=5&page=2'
+        const expected = 'https://example.com/list?page=2&limit=5'
 
-      expect(table.getMainUrl(value)).toBe(expected)
-    })
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should keep the order of the pairs a main URL keeps', () => {
       const value = 'http://feeds.example.com/alice/rss20.xml?b=%5B2%5D&a=1#top'
@@ -3178,7 +3377,7 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBe(value)
     })
 
-    it('should write an alias as the URL its row builds', () => {
+    itBoth('should write an alias as the URL its row builds', () => {
       const value = 'https://old.example.com/feed?q=feeds&type=RSS'
       const params = { query: 'feeds' }
       const expected = 'https://example.com/feed?type=RSS&q=feeds'
@@ -3187,14 +3386,14 @@ describe('defineTable', () => {
       expect(unsorted.buildUrl('search', params)).toBe(expected)
     })
 
-    it('should keep a name holding + beside an own parameter of an alias', () => {
+    itBoth('should keep a name holding + beside an own parameter of an alias', () => {
       const value = 'https://example.com/tags.rss?tag=news&tag+=art'
       const expected = 'https://feeds.example.com/tags.rss?tag=news&tag+=art'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep a name holding %20 beside an own parameter of an alias', () => {
+    itBoth('should keep a name holding %20 beside an own parameter of an alias', () => {
       const value = 'https://example.com/tags.rss?tag=news&tag%20=art'
       const expected = 'https://feeds.example.com/tags.rss?tag=news&tag%20=art'
 
@@ -3239,45 +3438,51 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined when the URL escapes the name of a parameter of the main URL', () => {
-      const value = 'https://alice.example.org/rss.xml?%61lt=rss'
+    itBoth(
+      'should return undefined when the URL escapes the name of a parameter of the main URL',
+      () => {
+        const value = 'https://alice.example.org/rss.xml?%61lt=rss'
 
-      expect(spellings.getMainUrl(value)).toBeUndefined()
-    })
+        expect(spellings.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined when the URL writes the name of a parameter of the main URL in another case', () => {
-      const value = 'https://alice.example.org/rss.xml?ALT=rss'
+    itBoth(
+      'should return undefined when the URL writes the name of a parameter of the main URL in another case',
+      () => {
+        const value = 'https://alice.example.org/rss.xml?ALT=rss'
 
-      expect(spellings.getMainUrl(value)).toBeUndefined()
-    })
+        expect(spellings.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined when the URL gives a parameter of the main URL twice', () => {
+    itBoth('should return undefined when the URL gives a parameter of the main URL twice', () => {
       const value = 'https://alice.example.org/rss.xml?alt=rss&alt=rss'
 
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a value a parser would read as a dot segment', () => {
+    itBoth('should return undefined for a value a parser would read as a dot segment', () => {
       const value = 'https://example.com/topics.rss?topic=..'
 
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should move a value that holds a dot from the query to the path', () => {
+    itBoth('should move a value that holds a dot from the query to the path', () => {
       const value = 'https://example.com/topics.rss?topic=a.b'
       const expected = 'https://feeds.example.com/topic/a.b'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should encode the fixed text of a query value the main URL writes', () => {
+    itBoth('should encode the fixed text of a query value the main URL writes', () => {
       const value = 'https://example.com/user.xml?q=by:alice'
       const expected = 'https://feeds.example.com/user.xml?q=by:alice%20sort:time'
 
       expect(spellings.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a main URL with fixed query text under http as https', () => {
+    itBoth('should write a main URL with fixed query text under http as https', () => {
       const value = 'http://feeds.example.com/user.xml?q=by:alice%20sort:time'
       const expected = 'https://feeds.example.com/user.xml?q=by:alice%20sort:time'
 
@@ -3384,7 +3589,7 @@ describe('defineTable', () => {
       expect(wwwTenants.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the main URL when the URL gives its parameter the same value', () => {
+    itBoth('should write the main URL when the URL gives its parameter the same value', () => {
       const value = 'https://alice.example.org/rss.xml?alt=rss'
       const expected = 'https://alice.example.org/feeds/posts/default?alt=rss'
 
@@ -3424,7 +3629,7 @@ describe('defineTable', () => {
       expect(rooted.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a slash before the query of a main URL with no path', () => {
+    itBoth('should write a slash before the query of a main URL with no path', () => {
       const table = defineTable(
         [
           {
@@ -3522,13 +3727,13 @@ describe('defineTable', () => {
       expect(spellings.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should write a URL the main URL of its row leaves alone', () => {
+    itBoth('should write a URL the main URL of its row leaves alone', () => {
       const value = 'https://example.com/feed?type=RSS&q=feeds'
 
       expect(unsorted.getMainUrl(value)).toBe(value)
     })
 
-    it('should keep the port of a URL its main template reads as given', () => {
+    itBoth('should keep the port of a URL its main template reads as given', () => {
       const table = defineTable([{ key: 'post', main: 'https://example.com/post?id={id}' }])
       const value = 'https://example.com:8080/post?id=1'
       const expected = 'https://example.com:8080/post?id=1'
@@ -3543,7 +3748,7 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should keep a parameter of an alias the main URL does not name', () => {
+    itBoth('should keep a parameter of an alias the main URL does not name', () => {
       const table = defineTable([
         {
           key: 'feed',
@@ -3626,7 +3831,7 @@ describe('defineTable', () => {
   })
 
   describe('with a parameter that tells rows apart', () => {
-    it('should read the row that sets the value', () => {
+    itBoth('should read the row that sets the value', () => {
       const value = 'https://example.com/feed?alt=rss'
       const expected = 'https://example.com/feed?alt=rss{&max-results}'
       const main = formats.readUrl(value)?.row.main
@@ -3634,58 +3839,61 @@ describe('defineTable', () => {
       expect(main).toBe(expected)
     })
 
-    it('should return undefined for a value no row lists', () => {
+    itBoth('should return undefined for a value no row lists', () => {
       const value = 'https://example.com/feed?alt=rss2'
 
       expect(formats.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a row with an open tail that sets the value behind a row without it', () => {
-      const value = 'https://example.com/ann/hello?alt=rss'
-      const expected = 'feed'
-      const match = tailFeeds.readUrl(value)
+    itBoth(
+      'should read a row with an open tail that sets the value behind a row without it',
+      () => {
+        const value = 'https://example.com/ann/hello?alt=rss'
+        const expected = 'feed'
+        const match = tailFeeds.readUrl(value)
 
-      expect(match?.key).toBe(expected)
-    })
+        expect(match?.key).toBe(expected)
+      },
+    )
 
-    it('should return undefined for a value no row with an open tail lists', () => {
+    itBoth('should return undefined for a value no row with an open tail lists', () => {
       const value = 'https://example.com/ann/hello?alt=json'
 
       expect(tailFeeds.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a listed value in another case', () => {
+    itBoth('should return undefined for a listed value in another case', () => {
       const value = 'https://example.com/feed?alt=RSS'
 
       expect(formats.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a value no row lists under a name in another case', () => {
+    itBoth('should return undefined for a value no row lists under a name in another case', () => {
       const value = 'https://example.com/feed?ALT=rss2'
 
       expect(formats.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a listed value beside one no row lists', () => {
+    itBoth('should return undefined for a listed value beside one no row lists', () => {
       const value = 'https://example.com/feed?alt=rss&alt=rss2'
 
       expect(formats.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a value no row lists on an alias', () => {
+    itBoth('should return undefined for a value no row lists on an alias', () => {
       const value = 'https://example.com/rss.xml?alt=rss2'
 
       expect(formats.readUrl(value)).toBeUndefined()
     })
 
-    it('should read an alias with the value its row sets', () => {
+    itBoth('should read an alias with the value its row sets', () => {
       const value = 'https://example.com/rss.xml?alt=rss'
       const expected = 'https://example.com/feed?alt=rss'
 
       expect(formats.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read a URL with a parameter no row sets', () => {
+    itBoth('should read a URL with a parameter no row sets', () => {
       const value = 'https://example.com/feed?page=2'
       const expected = 'https://example.com/feed{?max-results}'
       const main = formats.readUrl(value)?.row.main
@@ -3693,19 +3901,22 @@ describe('defineTable', () => {
       expect(main).toBe(expected)
     })
 
-    it('should return undefined for a value only a row of another key on the path sets', () => {
+    itBoth('should return undefined for a value only a row of another key on the path sets', () => {
       const value = 'https://example.com/feed?type=other'
 
       expect(routes.readUrl(value)).toBeUndefined()
     })
 
-    it('should return no main URL for a value only a row of another key on the path sets', () => {
-      const value = 'http://example.com/feed?type=other'
+    itBoth(
+      'should return no main URL for a value only a row of another key on the path sets',
+      () => {
+        const value = 'http://example.com/feed?type=other'
 
-      expect(routes.getMainUrl(value)).toBeUndefined()
-    })
+        expect(routes.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should read any value on a row that takes the parameter as a value', () => {
+    itBoth('should read any value on a row that takes the parameter as a value', () => {
       const value = 'https://example.com/list?sort=old'
       const expected = 'https://example.com/list?sort={sort}'
       const main = routes.readUrl(value)?.row.main
@@ -3713,7 +3924,7 @@ describe('defineTable', () => {
       expect(main).toBe(expected)
     })
 
-    it('should read any value of a parameter the table keeps', () => {
+    itBoth('should read any value of a parameter the table keeps', () => {
       const value = 'https://example.com/feed?alt=rss2'
       const expected = 'https://example.com/feed{?alt}'
       const main = keptFormats.readUrl(value)?.row.main
@@ -3721,13 +3932,16 @@ describe('defineTable', () => {
       expect(main).toBe(expected)
     })
 
-    it('should return no main URL for an alias whose parameter picks another row on the main path', () => {
-      const value = 'https://example.com/rss?type=comments'
+    itBoth(
+      'should return no main URL for an alias whose parameter picks another row on the main path',
+      () => {
+        const value = 'https://example.com/rss?type=comments'
 
-      expect(routes.getMainUrl(value)).toBeUndefined()
-    })
+        expect(routes.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should read a parameter another path sets as a parameter of no row', () => {
+    itBoth('should read a parameter another path sets as a parameter of no row', () => {
       const value = 'https://example.com/list?sort=new&type=other'
       const expected = 'list'
       const key = routes.readUrl(value)?.key
@@ -3735,57 +3949,66 @@ describe('defineTable', () => {
       expect(key).toBe(expected)
     })
 
-    it('should return undefined for a value a template with a placeholder path sets', () => {
+    itBoth('should return undefined for a value a template with a placeholder path sets', () => {
       const value = 'https://example.com/news/feed?type=other'
 
       expect(sections.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a value a template on the host without www sets, given with www under the www mark', () => {
-      const table = defineTable(wwwRoutes.rows, { lenient: { hostWww: true } })
-      const value = 'https://www.example.com/feed?type=other'
+    itBoth(
+      'should return undefined for a value a template on the host without www sets, given with www under the www mark',
+      () => {
+        const table = defineTable(wwwRoutes.rows, { lenient: { hostWww: true } })
+        const value = 'https://www.example.com/feed?type=other'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for a value a template on the host without www sets', () => {
+    itBoth('should return undefined for a value a template on the host without www sets', () => {
       const value = 'https://example.com/feed?type=other'
 
       expect(wwwRoutes.readUrl(value)).toBeUndefined()
     })
 
-    it('should read 200 kB of a listed value', () => {
+    itBoth('should read 200 kB of a listed value', () => {
       const value = `https://example.com/feed?alt=rss${'&alt=rss'.repeat(25000)}`
       const match = formats.readUrl(value)
 
       expect(match?.key).toBe('posts')
     })
 
-    it('should return no main URL for a value no row lists', () => {
+    itBoth('should return no main URL for a value no row lists', () => {
       const value = 'http://example.com/feed?alt=rss2'
 
       expect(formats.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a parameter a template on the path sets beside a shared one', () => {
-      const table = defineTable([
-        { key: 'rss', main: 'https://example.com/feed?format=rss' },
-        { key: 'comments', main: 'https://example.com/feed?format=rss&type=comments' },
-      ])
-      const value = 'https://example.com/feed?format=rss&type=posts'
+    itBoth(
+      'should return undefined for a parameter a template on the path sets beside a shared one',
+      () => {
+        const table = defineTable([
+          { key: 'rss', main: 'https://example.com/feed?format=rss' },
+          { key: 'comments', main: 'https://example.com/feed?format=rss&type=comments' },
+        ])
+        const value = 'https://example.com/feed?format=rss&type=posts'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for a parameter a template on the path sets to the value of another', () => {
-      const table = defineTable([
-        { key: 'typed', main: 'https://example.com/feed?type=rss' },
-        { key: 'formatted', main: 'https://example.com/feed?format=rss' },
-      ])
-      const value = 'https://example.com/feed?type=rss&format=atom'
+    itBoth(
+      'should return undefined for a parameter a template on the path sets to the value of another',
+      () => {
+        const table = defineTable([
+          { key: 'typed', main: 'https://example.com/feed?type=rss' },
+          { key: 'formatted', main: 'https://example.com/feed?format=rss' },
+        ])
+        const value = 'https://example.com/feed?type=rss&format=atom'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
   })
 
   describe('with a flag parameter written with an equals sign', () => {
@@ -3834,17 +4057,23 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for an alias that gives a value of the main URL with an equals sign after it', () => {
-      const value = 'https://example.com/item/5?id=5='
+    itBoth(
+      'should return undefined for an alias that gives a value of the main URL with an equals sign after it',
+      () => {
+        const value = 'https://example.com/item/5?id=5='
 
-      expect(moved.getMainUrl(value)).toBeUndefined()
-    })
+        expect(moved.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for an alias that gives a parameter of the main URL an empty value', () => {
-      const value = 'https://example.com/item/5?id='
+    itBoth(
+      'should return undefined for an alias that gives a parameter of the main URL an empty value',
+      () => {
+        const value = 'https://example.com/item/5?id='
 
-      expect(moved.getMainUrl(value)).toBeUndefined()
-    })
+        expect(moved.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should write 200 kB of an alias that repeats a value of the main URL', () => {
       const value = `https://example.com/item/5?${'a&'.repeat(50000)}${'id=5&'.repeat(20000)}`
@@ -3881,7 +4110,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('tag', value)).toBe(expected)
     })
 
-    it('should escape a plus of a value the path and the query both write', () => {
+    itBoth('should escape a plus of a value the path and the query both write', () => {
       const table = defineTable([
         { key: 'thread', main: 'https://example.com/threads/{thread}.atom?thread_id={thread}' },
       ])
@@ -3891,7 +4120,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('thread', value)).toBe(expected)
     })
 
-    it('should escape letters past ASCII in an optional query value and keep its colon', () => {
+    itBoth('should escape letters past ASCII in an optional query value and keep its colon', () => {
       const table = defineTable([{ key: 'view', main: 'https://example.com/?format=feed{&id}' }])
       const value = { id: '5:новости' }
       const expected =
@@ -3907,14 +4136,17 @@ describe('defineTable', () => {
       expect(notes.buildUrl('note', value)).toBe(expected)
     })
 
-    it('should decode an escaped reserved character a query reads the same raw in a value', () => {
-      const value = { query: 'a%2Cb' }
-      const expected = 'https://example.com/search?q=a,b'
+    itBoth(
+      'should decode an escaped reserved character a query reads the same raw in a value',
+      () => {
+        const value = { query: 'a%2Cb' }
+        const expected = 'https://example.com/search?q=a,b'
 
-      expect(notes.buildUrl('search', value)).toBe(expected)
-    })
+        expect(notes.buildUrl('search', value)).toBe(expected)
+      },
+    )
 
-    it('should keep an escaped ampersand in a query value', () => {
+    itBoth('should keep an escaped ampersand in a query value', () => {
       const value = { query: 'a%26b' }
       const expected = 'https://example.com/search?q=a%26b'
 
@@ -3997,19 +4229,25 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a letter past ASCII in another case in a query value', () => {
-      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?f=café' }])
-      const value = 'https://example.com/lunch?f=caf%C3%89'
+    itBoth(
+      'should return undefined for a letter past ASCII in another case in a query value',
+      () => {
+        const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?f=café' }])
+        const value = 'https://example.com/lunch?f=caf%C3%89'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for a letter past ASCII in another case in a query name', () => {
-      const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?café=1' }])
-      const value = 'https://example.com/lunch?caf%C3%89=1'
+    itBoth(
+      'should return undefined for a letter past ASCII in another case in a query name',
+      () => {
+        const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?café=1' }])
+        const value = 'https://example.com/lunch?caf%C3%89=1'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should return undefined for a letter past ASCII in another case in a flag', () => {
       const table = defineTable([{ key: 'menu', main: 'https://example.com/{id}?café' }])
@@ -4046,19 +4284,22 @@ describe('defineTable', () => {
       expect(items.buildUrl('item', value)).toBe(expected)
     })
 
-    it('should write a list in a query value as its items joined by commas', () => {
+    itBoth('should write a list in a query value as its items joined by commas', () => {
       const value = { ids: ['a,b', 'c'] }
       const expected = 'https://example.com/search?ids=a%2Cb,c'
 
       expect(items.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should write an escaped item comma in a query value as the item comma it decodes to', () => {
-      const value = { ids: ['a%2Cb', 'c'] }
-      const expected = 'https://example.com/search?ids=a%2Cb,c'
+    itBoth(
+      'should write an escaped item comma in a query value as the item comma it decodes to',
+      () => {
+        const value = { ids: ['a%2Cb', 'c'] }
+        const expected = 'https://example.com/search?ids=a%2Cb,c'
 
-      expect(items.buildUrl('search', value)).toBe(expected)
-    })
+        expect(items.buildUrl('search', value)).toBe(expected)
+      },
+    )
 
     it('should write a list strictly as its encoded items joined by commas', () => {
       const value = { ids: ['a,b', 'c!'] }
@@ -4089,7 +4330,7 @@ describe('defineTable', () => {
       expect(listFilters.buildUrl('list', value)).toBe(expected)
     })
 
-    it('should write a map in a query value as its names and values joined by commas', () => {
+    itBoth('should write a map in a query value as its names and values joined by commas', () => {
       const value = { facets: { lang: 'en', tag: 'news' } }
       const expected = 'https://example.com/filter?f=lang,en,tag,news'
 
@@ -4152,7 +4393,7 @@ describe('defineTable', () => {
       expect(notes.buildUrl('note', value, strict)).toBe(expected)
     })
 
-    it('should encode a query value and keep the fixed text around it', () => {
+    itBoth('should encode a query value and keep the fixed text around it', () => {
       const value = { query: 'a,b!' }
       const expected = 'https://example.com/search?q=tag-a%2Cb%21'
 
@@ -4207,28 +4448,28 @@ describe('defineTable', () => {
       expect(notes.getMainUrl(value, strict)).toBe(expected)
     })
 
-    it('should write each optional pair of a main URL once', () => {
+    itBoth('should write each optional pair of a main URL once', () => {
       const value = 'http://example.com/lists/news?limit=5&page=2'
       const expected = 'https://example.com/lists/news?page=2&limit=5'
 
       expect(notes.getMainUrl(value, strict)).toBe(expected)
     })
 
-    it('should write a pair behind a fixed query once', () => {
+    itBoth('should write a pair behind a fixed query once', () => {
       const value = 'http://example.com/events?page=2&type=rss'
       const expected = 'https://example.com/events?type=rss&page=2'
 
       expect(notes.getMainUrl(value, strict)).toBe(expected)
     })
 
-    it('should write an optional pair once beside empty pairs', () => {
+    itBoth('should write an optional pair once beside empty pairs', () => {
       const value = 'http://example.com/lists/news?page=2&&'
       const expected = 'https://example.com/lists/news?page=2'
 
       expect(notes.getMainUrl(value, strict)).toBe(expected)
     })
 
-    it('should return a main URL with optional pairs already spelled strictly as it is', () => {
+    itBoth('should return a main URL with optional pairs already spelled strictly as it is', () => {
       const value = 'https://example.com/lists/news?page=2&limit=5'
 
       expect(notes.getMainUrl(value, strict)).toBe(value)
@@ -4268,7 +4509,7 @@ describe('defineTable', () => {
       expect(notes.getMainUrl(value, strict)).toBeUndefined()
     })
 
-    it('should return undefined for a passed pair holding an escape no UTF-8 decodes', () => {
+    itBoth('should return undefined for a passed pair holding an escape no UTF-8 decodes', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
       const value = 'https://example.com/search?q=caf%E9'
 
@@ -4762,7 +5003,7 @@ describe('defineTable', () => {
       ],
     ]
 
-    it('should write an escaped uppercase letter of a value in lowercase', () => {
+    itBoth('should write an escaped uppercase letter of a value in lowercase', () => {
       const value = 'https://example.com/search?q=AB%44C'
       const expected = 'https://example.com/search?q=abdc'
 
@@ -4873,7 +5114,7 @@ describe('defineTable', () => {
       expect(marked.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a query value in lowercase', () => {
+    itBoth('should write a query value in lowercase', () => {
       const value = 'https://feeds.example.com/search.rss?q=News'
       const expected = 'https://feeds.example.com/search.rss?q=news'
 
@@ -4907,7 +5148,7 @@ describe('defineTable', () => {
       expect(listed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a query value of an alias in lowercase', () => {
+    itBoth('should write a query value of an alias in lowercase', () => {
       const value = 'https://example.com/feed.php?name=Alice'
       const expected = 'https://feeds.example.com/alice'
 
@@ -4921,12 +5162,15 @@ describe('defineTable', () => {
       expect(localized.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a value of an alias as written when its check refuses the lowercase', () => {
-      const value = 'https://example.com/feed.php?l=en-US'
-      const expected = 'https://example.com/en-US/feed'
+    itBoth(
+      'should write a value of an alias as written when its check refuses the lowercase',
+      () => {
+        const value = 'https://example.com/feed.php?l=en-US'
+        const expected = 'https://example.com/en-US/feed'
 
-      expect(localized.getMainUrl(value)).toBe(expected)
-    })
+        expect(localized.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should run the check of a value on its decoded lowercase', () => {
       const value = 'https://example.com/tags/Caf%C3%A9/feed'
@@ -4957,7 +5201,7 @@ describe('defineTable', () => {
       )
     })
 
-    it('should read a value in capitals whose table check takes only its lowercase', () => {
+    itBoth('should read a value in capitals whose table check takes only its lowercase', () => {
       const value = 'https://example.com/feed?format=RSS'
       const expected: ReadValues<typeof checkedFormats> = { format: 'rss' }
       const match = checkedFormats.readUrl(value)
@@ -4965,7 +5209,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a value in capitals whose row check takes only its lowercase', () => {
+    itBoth('should read a value in capitals whose row check takes only its lowercase', () => {
       const value = 'https://example.com/feed?format=RSS'
       const expected: ReadValues<typeof rowCheckedFormats> = { format: 'rss' }
       const match = rowCheckedFormats.readUrl(value)
@@ -4973,7 +5217,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a value its check takes only in lowercase as lenient', () => {
+    itBoth('should read a value its check takes only in lowercase as lenient', () => {
       const value = 'https://example.com/feed?format=RSS'
       const match = checkedFormats.readUrl(value)
 
@@ -4995,7 +5239,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should build a value in capitals whose table check takes only its lowercase', () => {
+    itBoth('should build a value in capitals whose table check takes only its lowercase', () => {
       const value = { format: 'RSS' }
       const expected = 'https://example.com/feed?format=rss'
 
@@ -5131,14 +5375,14 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should write an optional query value in lowercase', () => {
+    itBoth('should write an optional query value in lowercase', () => {
       const value = 'https://example.com/archive?page=Latest'
       const expected = 'https://example.com/archive?page=latest'
 
       expect(casedPages.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a value of a passed query in lowercase', () => {
+    itBoth('should write a value of a passed query in lowercase', () => {
       const value = 'https://example.com/search?tag=News'
       const expected = 'https://example.com/search?tag=news'
 
@@ -5225,7 +5469,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a marked name the query gives twice in two cases as one value', () => {
+    itBoth('should read a marked name the query gives twice in two cases as one value', () => {
       const value = 'https://example.com/search?q=Cats&q=cats'
       const expected: UrlValues = {
         q: 'cats',
@@ -5245,7 +5489,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a marked name of the path and a flag in two cases as one value', () => {
+    itBoth('should read a marked name of the path and a flag in two cases as one value', () => {
       const value = 'https://example.com/f/Alice?u-alice'
       const expected: UrlValues = {
         user: 'alice',
@@ -5319,7 +5563,7 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should read a query copy that matches only in any case as lenient', () => {
+    itBoth('should read a query copy that matches only in any case as lenient', () => {
       const value = 'https://example.com/search?q=alice&q=Alice'
       const match = markedCopies.readUrl(value)
 
@@ -5357,41 +5601,47 @@ describe('defineTable', () => {
       expect(match?.rawValues).toBeUndefined()
     })
 
-    it('should return undefined for the main URL of an alias whose main pair holds another marked value', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'user',
-            main: 'https://example.com/feed?user={user}',
-            aliases: ['https://example.com/u/{user}'],
-          },
-        ],
-        { lenient: { valueCase: ['user'] } },
-      )
-      const value = 'https://example.com/u/alice?user=bob'
+    itBoth(
+      'should return undefined for the main URL of an alias whose main pair holds another marked value',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'user',
+              main: 'https://example.com/feed?user={user}',
+              aliases: ['https://example.com/u/{user}'],
+            },
+          ],
+          { lenient: { valueCase: ['user'] } },
+        )
+        const value = 'https://example.com/u/alice?user=bob'
 
-      expect(table.getMainUrl(value)).toBeUndefined()
-    })
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for the main URL of an alias whose main pair writes its ß as SS', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'user',
-            main: 'https://example.com/feed?user={user}',
-            aliases: ['https://example.com/u/{user}'],
-          },
-        ],
-        { lenient: { valueCase: ['user'] } },
-      )
-      const value = 'https://example.com/u/stra%C3%9Fe?user=STRASSE'
+    itBoth(
+      'should return undefined for the main URL of an alias whose main pair writes its ß as SS',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'user',
+              main: 'https://example.com/feed?user={user}',
+              aliases: ['https://example.com/u/{user}'],
+            },
+          ],
+          { lenient: { valueCase: ['user'] } },
+        )
+        const value = 'https://example.com/u/stra%C3%9Fe?user=STRASSE'
 
-      expect(table.getMainUrl(value)).toBeUndefined()
-    })
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
   })
 
   describe('with a passed query', () => {
-    it('should read every pair no other part names into a map', () => {
+    itBoth('should read every pair no other part names into a map', () => {
       const value = 'https://example.com/search?q=feeds&page=2&sort=new'
       const expected: UrlValues = {
         q: 'feeds',
@@ -5405,13 +5655,13 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should return undefined for a pair the template names in another case', () => {
+    itBoth('should return undefined for a pair the template names in another case', () => {
       const value = 'https://example.com/search?Q=feeds&page=2'
 
       expect(passedQueries.readUrl(value)).toBeUndefined()
     })
 
-    it('should build a map name the template names in another case', () => {
+    itBoth('should build a map name the template names in another case', () => {
       const value = {
         q: 'feeds',
         query: {
@@ -5423,7 +5673,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should read a name given twice as a list of its values', () => {
+    itBoth('should read a name given twice as a list of its values', () => {
       const value = 'https://example.com/search?tag=a&tag=b'
       const expected: UrlValues = {
         query: {
@@ -5435,21 +5685,21 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build a URL read with a pair named __proto__ back as it was', () => {
+    itBoth('should build a URL read with a pair named __proto__ back as it was', () => {
       const value = 'https://example.com/search?__proto__=x&a=b'
       const values = passedQueries.readUrl(value)?.values ?? {}
 
       expect(passedQueries.buildUrl('search', values)).toBe(value)
     })
 
-    it('should build a map member named __proto__ that holds a list', () => {
+    itBoth('should build a map member named __proto__ that holds a list', () => {
       const value = { query: JSON.parse('{"__proto__":["x"],"a":"b"}') }
       const expected = 'https://example.com/search?__proto__=x&a=b'
 
       expect(passedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should read a flag as a name with an empty value', () => {
+    itBoth('should read a flag as a name with an empty value', () => {
       const value = 'https://example.com/search?rss'
       const expected: UrlValues = {
         query: {
@@ -5461,7 +5711,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read no value where no other pair is given', () => {
+    itBoth('should read no value where no other pair is given', () => {
       const value = 'https://example.com/search?q=feeds'
       const expected: UrlValues = {
         q: 'feeds',
@@ -5471,7 +5721,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read the pairs behind a query the template writes', () => {
+    itBoth('should read the pairs behind a query the template writes', () => {
       const value = 'https://example.com/feed?alt=rss&page=2'
       const expected: UrlValues = {
         query: {
@@ -5483,7 +5733,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional name given twice with one value', () => {
+    itBoth('should read an optional name given twice with one value', () => {
       const value = 'https://example.com/search?q=feeds&q=feeds'
       const expected: UrlValues = {
         q: 'feeds',
@@ -5493,13 +5743,13 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should return undefined for an optional name given two values', () => {
+    itBoth('should return undefined for an optional name given two values', () => {
       const value = 'https://example.com/search?q=feeds&q=news'
 
       expect(passedQueries.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a fixed parameter given twice with one value', () => {
+    itBoth('should read a fixed parameter given twice with one value', () => {
       const value = 'https://example.com/feed?alt=rss&alt=rss'
       const expected = 'feed'
       const match = passedQueries.readUrl(value)
@@ -5507,13 +5757,13 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should return undefined for a fixed parameter given two values', () => {
+    itBoth('should return undefined for a fixed parameter given two values', () => {
       const value = 'https://example.com/feed?alt=rss&alt=atom'
 
       expect(passedQueries.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a name the template does not take given twice', () => {
+    itBoth('should read a name the template does not take given twice', () => {
       const value = 'https://example.com/search?q=feeds&tag=a&tag=b'
       const expected: UrlValues = {
         q: 'feeds',
@@ -5526,7 +5776,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a row with a fixed parameter before one that passes the query', () => {
+    itBoth('should read a row with a fixed parameter before one that passes the query', () => {
       const value = 'https://example.com/feed?type=comments'
       const expected = 'comments'
       const match = passedQueries.readUrl(value)
@@ -5534,7 +5784,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should leave a flag whose name holds a value out of the passed query', () => {
+    itBoth('should leave a flag whose name holds a value out of the passed query', () => {
       const value = 'https://example.com/spip.php?article12&lang=fr'
       const expected: UrlValues = {
         id: '12',
@@ -5547,7 +5797,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a passed query whose pair another row fixes to another value', () => {
+    itBoth('should read a passed query whose pair another row fixes to another value', () => {
       const table = defineTable([
         { key: 'all', main: 'https://example.com/feed{?query*}' },
         { key: 'comments', main: 'https://example.com/feed?type=comments' },
@@ -5559,33 +5809,39 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should return undefined for an alias whose passed query holds a name the main URL takes', () => {
-      const table = defineTable([
-        {
-          key: 'search',
-          main: 'https://example.com/search{?q,query*}',
-          aliases: ['https://old.example.com/find{?query*}'],
-        },
-      ])
-      const value = 'https://old.example.com/find?q=a&tag=b'
+    itBoth(
+      'should return undefined for an alias whose passed query holds a name the main URL takes',
+      () => {
+        const table = defineTable([
+          {
+            key: 'search',
+            main: 'https://example.com/search{?q,query*}',
+            aliases: ['https://old.example.com/find{?query*}'],
+          },
+        ])
+        const value = 'https://old.example.com/find?q=a&tag=b'
 
-      expect(table.getMainUrl(value)).toBeUndefined()
-    })
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for an alias whose passed query holds a pair the main URL fixes', () => {
-      const table = defineTable([
-        {
-          key: 'search',
-          main: 'https://example.com/new?format=rss{&query*}',
-          aliases: ['https://example.com/old{?query*}'],
-        },
-      ])
-      const value = 'https://example.com/old?format=rss&tag=b'
+    itBoth(
+      'should return undefined for an alias whose passed query holds a pair the main URL fixes',
+      () => {
+        const table = defineTable([
+          {
+            key: 'search',
+            main: 'https://example.com/new?format=rss{&query*}',
+            aliases: ['https://example.com/old{?query*}'],
+          },
+        ])
+        const value = 'https://example.com/old?format=rss&tag=b'
 
-      expect(table.getMainUrl(value)).toBeUndefined()
-    })
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should read a pair the check of a flag refuses into the passed query', () => {
+    itBoth('should read a pair the check of a flag refuses into the passed query', () => {
       const table = defineTable(
         [{ key: 'article', main: 'https://example.com/spip.php?article{id}{&query*}' }],
         { checks: { id: digitsRegex } },
@@ -5602,7 +5858,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build a pair with a value whose name the pattern of a flag takes', () => {
+    itBoth('should build a pair with a value whose name the pattern of a flag takes', () => {
       const value = {
         id: '5',
         query: {
@@ -5614,7 +5870,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('article', value)).toBe(expected)
     })
 
-    it('should read a passed query under the value case mark in lowercase', () => {
+    itBoth('should read a passed query under the value case mark in lowercase', () => {
       const value = 'https://example.com/search?sort=New&tag=A&tag=B'
       const expected: UrlValues = {
         query: {
@@ -5627,7 +5883,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build a pair per name and per item of a list, in the order given', () => {
+    itBoth('should build a pair per name and per item of a list, in the order given', () => {
       const value = {
         q: 'feeds',
         query: {
@@ -5640,7 +5896,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build the names and values of a passed query strictly', () => {
+    itBoth('should build the names and values of a passed query strictly', () => {
       const value = {
         query: {
           'a b': "it's",
@@ -5673,26 +5929,29 @@ describe('defineTable', () => {
       },
     ]
 
-    it.each(takenNames)(
+    itBoth.each(takenNames)(
       'should build a URL whose passed query holds a name the template takes, as %o',
       ({ key, values, expected }) => {
         expect(passedQueries.buildUrl(key, values)).toBe(expected)
       },
     )
 
-    it('should build a passed query whose name opens with the text a placeholder follows', () => {
-      const value = {
-        id: '12',
-        query: {
-          article5: '',
-        },
-      }
-      const expected = 'https://example.com/spip.php?article12&article5='
+    itBoth(
+      'should build a passed query whose name opens with the text a placeholder follows',
+      () => {
+        const value = {
+          id: '12',
+          query: {
+            article5: '',
+          },
+        }
+        const expected = 'https://example.com/spip.php?article12&article5='
 
-      expect(passedQueries.buildUrl('article', value)).toBe(expected)
-    })
+        expect(passedQueries.buildUrl('article', value)).toBe(expected)
+      },
+    )
 
-    it('should build an equals sign in the name of a passed query escaped', () => {
+    itBoth('should build an equals sign in the name of a passed query escaped', () => {
       const value = {
         query: {
           'c=d': '1',
@@ -5703,7 +5962,7 @@ describe('defineTable', () => {
       expect(passedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build a semicolon in a name escaped under the semicolon separator mark', () => {
+    itBoth('should build a semicolon in a name escaped under the semicolon separator mark', () => {
       const value = {
         query: {
           'y;z': '2',
@@ -5714,7 +5973,7 @@ describe('defineTable', () => {
       expect(semicolonPassedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build a name that starts with an entity escaped under the entity mark', () => {
+    itBoth('should build a name that starts with an entity escaped under the entity mark', () => {
       const value = {
         query: {
           a: '2',
@@ -5726,7 +5985,7 @@ describe('defineTable', () => {
       expect(entityPassedQueries.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should read back a name that starts with an entity the same as built', () => {
+    itBoth('should read back a name that starts with an entity the same as built', () => {
       const value = {
         query: {
           'amp;x': '1',
@@ -5739,49 +5998,49 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(value)
     })
 
-    it('should read 600 kB of one name given again and again', () => {
+    itBoth('should read 600 kB of one name given again and again', () => {
       const value = `https://example.com/search?${'tag=a&'.repeat(100000)}`
       const match = passedQueries.readUrl(value)
 
       expect(match?.key).toBe('search')
     })
 
-    it('should build a URL read with a passed query back the same', () => {
+    itBoth('should build a URL read with a passed query back the same', () => {
       const value = 'https://example.com/search?q=feeds&tag=a&tag=b'
       const values = passedQueries.readUrl(value)?.values
 
       expect(passedQueries.buildUrl('search', values)).toBe(value)
     })
 
-    it('should keep the order of the values of a name in a rewrite', () => {
+    itBoth('should keep the order of the values of a name in a rewrite', () => {
       const value = 'http://example.com/search?tag=b&q=feeds&tag=a'
       const expected = 'https://example.com/search?q=feeds&tag=b&tag=a'
 
       expect(passedQueries.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite an alias with its passed query', () => {
+    itBoth('should rewrite an alias with its passed query', () => {
       const value = 'https://old.example.com/find?tag=b&q=feeds'
       const expected = 'https://example.com/search?q=feeds&tag=b'
 
       expect(passedQueries.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite an alias with its passed query strictly', () => {
+    itBoth('should rewrite an alias with its passed query strictly', () => {
       const value = "https://old.example.com/find?tag=it's"
       const expected = 'https://example.com/search?tag=it%27s'
 
       expect(passedQueries.getMainUrl(value, strict)).toBe(expected)
     })
 
-    it('should keep the passed query in a rewrite of a table that keeps no parameter', () => {
+    itBoth('should keep the passed query in a rewrite of a table that keeps no parameter', () => {
       const value = 'http://example.com/search?b=1&a=2'
       const expected = 'https://example.com/search?b=1&a=2'
 
       expect(unkeptPassedQueries.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read the raw values of a pair given twice as the URL spells them', () => {
+    itBoth('should read the raw values of a pair given twice as the URL spells them', () => {
       const table = defineTable([
         { key: 'search', main: 'https://example.com/search?type=rss{&query*}' },
       ])
@@ -5792,7 +6051,7 @@ describe('defineTable', () => {
       expect(match?.rawValues).toEqual(expected)
     })
 
-    it('should read the raw values of a name given twice as a list', () => {
+    itBoth('should read the raw values of a name given twice as a list', () => {
       const table = defineTable([
         { key: 'search', main: 'https://example.com/search?type=rss{&query*}' },
       ])
@@ -5803,7 +6062,7 @@ describe('defineTable', () => {
       expect(match?.rawValues).toEqual(expected)
     })
 
-    it('should read an empty raw value for a pair without one', () => {
+    itBoth('should read an empty raw value for a pair without one', () => {
       const table = defineTable([
         { key: 'search', main: 'https://example.com/search?type=rss{&query*}' },
       ])
@@ -5814,7 +6073,7 @@ describe('defineTable', () => {
       expect(match?.rawValues).toEqual(expected)
     })
 
-    it('should rewrite a pair without a value as it is under the value case mark', () => {
+    itBoth('should rewrite a pair without a value as it is under the value case mark', () => {
       const table = defineTable(
         [{ key: 'search', main: 'https://example.com/search?type=rss{&query*}' }],
         { lenient: { valueCase: ['query'] } },
@@ -5825,7 +6084,7 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should lowercase only the passed pairs under the value case mark', () => {
+    itBoth('should lowercase only the passed pairs under the value case mark', () => {
       const table = defineTable(
         [{ key: 'search', main: 'https://example.com/search?id={id}{&query*}' }],
         { lenient: { valueCase: ['query'] } },
@@ -5836,25 +6095,31 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a strict main URL whose own name holds an escape no UTF-8 character holds', () => {
-      const table = defineTable([
-        { key: 'search', main: 'https://example.com/search?caf%E9={id}{&query*}' },
-      ])
-      const value = 'https://example.com/search?caf%E9=1&q=1'
-      const expected = 'https://example.com/search?caf%E9=1&q=1'
+    itBoth(
+      'should write a strict main URL whose own name holds an escape no UTF-8 character holds',
+      () => {
+        const table = defineTable([
+          { key: 'search', main: 'https://example.com/search?caf%E9={id}{&query*}' },
+        ])
+        const value = 'https://example.com/search?caf%E9=1&q=1'
+        const expected = 'https://example.com/search?caf%E9=1&q=1'
 
-      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
-    })
+        expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+      },
+    )
 
-    it('should write a passed name that opens with amp; as given without the entity mark', () => {
-      const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
-      const value = { query: { 'amp;lang': 'en' } }
-      const expected = 'https://example.com/search?amp;lang=en'
+    itBoth(
+      'should write a passed name that opens with amp; as given without the entity mark',
+      () => {
+        const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
+        const value = { query: { 'amp;lang': 'en' } }
+        const expected = 'https://example.com/search?amp;lang=en'
 
-      expect(table.buildUrl('search', value)).toBe(expected)
-    })
+        expect(table.buildUrl('search', value)).toBe(expected)
+      },
+    )
 
-    it('should drop an empty pair from the main URL of a URL with a passed query', () => {
+    itBoth('should drop an empty pair from the main URL of a URL with a passed query', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search{?q,query*}' }])
       const value = 'https://example.com/search?q=feeds&&sort=new'
       const expected = 'https://example.com/search?q=feeds&sort=new'
@@ -5872,7 +6137,7 @@ describe('defineTable', () => {
   })
 
   describe('with a value in the name of a flag', () => {
-    it('should read a row with a flag written before a row of fewer names', () => {
+    itBoth('should read a row with a flag written before a row of fewer names', () => {
       const table = defineTable([
         { key: 'item', main: 'https://example.com/feed{suffix}?{id}' },
         { key: 'search', main: 'https://example.com/feeds{?query*}' },
@@ -6424,7 +6689,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should keep the pair of a second flag out of the passed query', () => {
+    itBoth('should keep the pair of a second flag out of the passed query', () => {
       const table = defineTable([
         { key: 'post', main: 'https://example.com/forum?t{topic}&p{post}{&query*}' },
       ])
@@ -6557,7 +6822,7 @@ describe('defineTable', () => {
       })
     })
 
-    it('should read a slash behind a reserved value that ends the path as part of it', () => {
+    itBoth('should read a slash behind a reserved value that ends the path as part of it', () => {
       const table = defineTable([{ key: 'raw', main: 'https://example.com/{+raw}?p={page}' }], {
         lenient: { trailingSlash: true },
       })
@@ -6571,14 +6836,17 @@ describe('defineTable', () => {
       expect(values).toEqual(expected)
     })
 
-    it('should write a reserved value that ends the path with its slash as its own main URL', () => {
-      const table = defineTable([{ key: 'raw', main: 'https://example.com/{+raw}?p={page}' }], {
-        lenient: { trailingSlash: true },
-      })
-      const value = 'https://example.com/a/?p=1'
+    itBoth(
+      'should write a reserved value that ends the path with its slash as its own main URL',
+      () => {
+        const table = defineTable([{ key: 'raw', main: 'https://example.com/{+raw}?p={page}' }], {
+          lenient: { trailingSlash: true },
+        })
+        const value = 'https://example.com/a/?p=1'
 
-      expect(table.getMainUrl(value)).toBe(value)
-    })
+        expect(table.getMainUrl(value)).toBe(value)
+      },
+    )
 
     it('should build back a reserved value that ends the path with slashes', () => {
       const table = defineTable([{ key: 'raw', main: 'https://example.com/{+raw}#top' }], {
@@ -6642,11 +6910,14 @@ describe('defineTable', () => {
       expect(menus.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a letter past ASCII in another case in a query value', () => {
-      const value = 'https://example.com/menu/lunch?f=CAF%C3%89'
+    itBoth(
+      'should return undefined for a letter past ASCII in another case in a query value',
+      () => {
+        const value = 'https://example.com/menu/lunch?f=CAF%C3%89'
 
-      expect(menus.readUrl(value)).toBeUndefined()
-    })
+        expect(menus.readUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should return undefined for a letter past ASCII in another case in the fragment', () => {
       const value = 'https://example.com/app#!/CAF%C3%89/lunch'
@@ -6668,12 +6939,15 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should write a query value with ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
-      const value = 'https://example.com/menu/lunch?f=CAF%C3%A9'
-      const expected = 'https://example.com/menu/lunch?f=caf%C3%A9'
+    itBoth(
+      'should write a query value with ASCII letters in another case beside a letter past ASCII in the case of its template',
+      () => {
+        const value = 'https://example.com/menu/lunch?f=CAF%C3%A9'
+        const expected = 'https://example.com/menu/lunch?f=caf%C3%A9'
 
-      expect(menus.getMainUrl(value)).toBe(expected)
-    })
+        expect(menus.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should write a fragment with ASCII letters in another case beside a letter past ASCII in the case of its template', () => {
       const value = 'https://example.com/app#!/CAF%C3%A9/lunch'
@@ -6696,12 +6970,15 @@ describe('defineTable', () => {
       expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a fixed query value escaped in another case in the case of its template', () => {
-      const value = 'https://example.com/search?q=Hello%21&format=%52SS'
-      const expected = 'https://example.com/search?q=Hello!&format=rss'
+    itBoth(
+      'should write a fixed query value escaped in another case in the case of its template',
+      () => {
+        const value = 'https://example.com/search?q=Hello%21&format=%52SS'
+        const expected = 'https://example.com/search?q=Hello!&format=rss'
 
-      expect(textCased.getMainUrl(value)).toBe(expected)
-    })
+        expect(textCased.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should write fixed text of a fragment escaped in another case in the case of its template', () => {
       const value = 'https://example.com/app#!/%46eed'
@@ -6717,14 +6994,14 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should write a fixed query value in the case of its template', () => {
+    itBoth('should write a fixed query value in the case of its template', () => {
       const value = 'https://example.com/search?q=cats&format=RSS'
       const expected = 'https://example.com/search?q=cats&format=rss'
 
       expect(textCased.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a query name in the case of its template', () => {
+    itBoth('should write a query name in the case of its template', () => {
       const value = 'https://example.com/search?Q=cats&format=rss'
       const expected = 'https://example.com/search?q=cats&format=rss'
 
@@ -6762,7 +7039,7 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite an alias whose fixed name is in another case to the main URL', () => {
+    itBoth('should rewrite an alias whose fixed name is in another case to the main URL', () => {
       const table = defineTable(
         [
           {
@@ -6779,23 +7056,26 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for a parameter another template of the row sets to another value', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'posts',
-            main: 'https://example.com/feed?type=post',
-            aliases: ['https://example.com/feed?format=rss'],
-          },
-        ],
-        { lenient: { textCase: true } },
-      )
-      const value = 'https://example.com/feed?format=rss&type=Comments'
+    itBoth(
+      'should return undefined for a parameter another template of the row sets to another value',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'posts',
+              main: 'https://example.com/feed?type=post',
+              aliases: ['https://example.com/feed?format=rss'],
+            },
+          ],
+          { lenient: { textCase: true } },
+        )
+        const value = 'https://example.com/feed?format=rss&type=Comments'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for a fixed value whose ß the URL writes as SS', () => {
+    itBoth('should return undefined for a fixed value whose ß the URL writes as SS', () => {
       const table = defineTable(
         [
           {
@@ -6811,7 +7091,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a query name in another case behind an open tail as lenient', () => {
+    itBoth('should read a query name in another case behind an open tail as lenient', () => {
       const table = defineTable(
         [{ key: 'issue', main: 'https://example.com/issues/{id}{/tail*}?view={view}' }],
         { lenient: { textCase: true } },
@@ -6822,20 +7102,23 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should read a query name in another case behind an open tail on any host as lenient', () => {
-      const table = defineTable(
-        [{ key: 'tag', main: '{scheme}://{host}{/base*}/tag/{id}{/tail*}?view={view}' }],
-        { hosts: { exact: ['example.com'] }, lenient: { textCase: true } },
-      )
-      const value = 'https://example.org/forum/tag/5/comments?VIEW=full'
-      const match = table.readUrl(value, anyHostOptions)
+    itBoth(
+      'should read a query name in another case behind an open tail on any host as lenient',
+      () => {
+        const table = defineTable(
+          [{ key: 'tag', main: '{scheme}://{host}{/base*}/tag/{id}{/tail*}?view={view}' }],
+          { hosts: { exact: ['example.com'] }, lenient: { textCase: true } },
+        )
+        const value = 'https://example.org/forum/tag/5/comments?VIEW=full'
+        const match = table.readUrl(value, anyHostOptions)
 
-      expect(match?.isLenientMatch).toBe(true)
-    })
+        expect(match?.isLenientMatch).toBe(true)
+      },
+    )
   })
 
   describe('with the semicolon separator mark', () => {
-    it('should read ; between query pairs as &', () => {
+    itBoth('should read ; between query pairs as &', () => {
       const value = 'https://example.com/story.php?storyId=5;ft=nprml'
       const expected: UrlValues = {
         id: '5',
@@ -6846,14 +7129,14 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a URL whose pairs the mark splits as lenient', () => {
+    itBoth('should read a URL whose pairs the mark splits as lenient', () => {
       const value = 'https://example.com/story.php?storyId=5;ft=nprml'
       const match = semicolons.readUrl(value)
 
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should read ; and & side by side', () => {
+    itBoth('should read ; and & side by side', () => {
       const value = 'https://example.com/share?url=a;title=b&page=2'
       const expected: UrlValues = {
         url: 'a',
@@ -6864,7 +7147,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an escaped ; as part of a value', () => {
+    itBoth('should read an escaped ; as part of a value', () => {
       const value = 'https://example.com/share?url=a%3Bb'
       const expected: UrlValues = {
         url: 'a;b',
@@ -6874,21 +7157,21 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should write ; between query pairs as &', () => {
+    itBoth('should write ; between query pairs as &', () => {
       const value = 'https://example.com/story.php?storyId=5;ft=nprml'
       const expected = 'https://example.com/story.php?storyId=5&ft=nprml'
 
       expect(semicolons.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite an alias with ; between its pairs to the main URL', () => {
+    itBoth('should rewrite an alias with ; between its pairs to the main URL', () => {
       const value = 'https://old.example.com/story?id=5;ft=nprml'
       const expected = 'https://example.com/story.php?storyId=5&ft=nprml'
 
       expect(semicolons.getMainUrl(value)).toBe(expected)
     })
 
-    it('should build a ; in a value escaped, so the mark reads it back as one value', () => {
+    itBoth('should build a ; in a value escaped, so the mark reads it back as one value', () => {
       const value = {
         url: 'a;b',
       }
@@ -6897,14 +7180,44 @@ describe('defineTable', () => {
       expect(semicolons.buildUrl('share', value)).toBe(expected)
     })
 
-    it('should build a ; the row escapes in its own query escaped', () => {
+    itBoth('should build a ; the row escapes in its own query escaped', () => {
       const value = { board: '1' }
       const expected = 'https://example.com/index.php?action=.xml%3Btype=rss2&board=1'
 
       expect(escapedSemicolons.buildUrl('board', value)).toBe(expected)
     })
 
-    it('should return undefined for ; on a row without the mark', () => {
+    const glued = defineTable([{ key: 'video', main: 'https://example.com/video/{id}{?h,t}' }], {
+      lenient: { questionMarkSeparator: true },
+    })
+    const gluedMainUrlCases: Array<[value: string, expected: string]> = [
+      ['https://example.com/video/7?h=ab?autoplay=1', 'https://example.com/video/7?h=ab'],
+      ['https://example.com/video/7?h=ab?t=5&x=1', 'https://example.com/video/7?h=ab&t=5'],
+      ['https://example.com/video/7?h=ab??t=5?', 'https://example.com/video/7?h=ab&t=5'],
+      ['https://example.com/video/7?h=a%3Fb', 'https://example.com/video/7?h=a%3Fb'],
+    ]
+
+    for (const [value, expected] of gluedMainUrlCases) {
+      itBoth(`should split a query at a second ? under the mark in ${value}`, () => {
+        expect(glued.getMainUrl(value)).toBe(expected)
+      })
+    }
+
+    itBoth('should build a ? in a value escaped, so the mark reads it back as one value', () => {
+      const expected = 'https://example.com/video/7?h=a%3Fb'
+
+      expect(glued.buildUrl('video', { id: '7', h: 'a?b' })).toBe(expected)
+    })
+
+    itBoth('should keep a second ? in its value without the mark', () => {
+      const table = defineTable([{ key: 'frame', main: 'https://example.com/plugin?href={href}' }])
+      const value = 'https://example.com/plugin?href=https://example.com/watch?v=1'
+      const expected = { values: { href: 'https://example.com/watch?v=1' } }
+
+      expect(table.readUrl(value)).toMatchObject(expected)
+    })
+
+    itBoth('should return undefined for ; on a row without the mark', () => {
       const value = 'https://example.com/story.php?storyId=5;ft=nprml'
 
       expect(unmarkedSemicolons.readUrl(value)).toBeUndefined()
@@ -6919,7 +7232,7 @@ describe('defineTable', () => {
       )
     })
 
-    it('should escape a semicolon of a path value the main URL writes in its query', () => {
+    itBoth('should escape a semicolon of a path value the main URL writes in its query', () => {
       const table = defineTable(
         [
           {
@@ -6948,7 +7261,7 @@ describe('defineTable', () => {
       expect(ampersandFlags.buildUrl('thread', value)).toBe(expected)
     })
 
-    it('should read &amp; between query pairs as &', () => {
+    itBoth('should read &amp; between query pairs as &', () => {
       const value = 'https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2'
       const expected: ReadValues<typeof ampersands> = {
         id: '7',
@@ -6959,33 +7272,33 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a URL whose &amp; the mark reads as & as lenient', () => {
+    itBoth('should read a URL whose &amp; the mark reads as & as lenient', () => {
       const value = 'https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2'
       const match = ampersands.readUrl(value)
 
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should refuse 8 MB of query on a host no row names', () => {
+    itBoth('should refuse 8 MB of query on a host no row names', () => {
       const value = `https://other.example.org/Feed.ashx?${'ID=7&'.repeat(1600000)}`
 
       expect(ampersands.readUrl(value)).toBeUndefined()
     })
 
-    it('should write &amp; between query pairs as &', () => {
+    itBoth('should write &amp; between query pairs as &', () => {
       const value = 'https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2'
       const expected = 'https://example.com/Feed.ashx?M=LD&ID=7&GUID=a1b2'
 
       expect(ampersands.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for &amp; on a row without the mark', () => {
+    itBoth('should return undefined for &amp; on a row without the mark', () => {
       const value = 'https://example.com/Feed.ashx?M=LD&amp;ID=7&amp;GUID=a1b2'
 
       expect(unmarkedAmpersands.readUrl(value)).toBeUndefined()
     })
 
-    it('should throw for a name that starts with amp; behind another parameter', () => {
+    itBoth('should throw for a name that starts with amp; behind another parameter', () => {
       const throwing = () => {
         return defineTable([{ key: 'list', main: 'https://example.com/list.rss?a=1&amp;x=1' }], {
           lenient: { ampersandEntity: true },
@@ -6997,7 +7310,7 @@ describe('defineTable', () => {
       )
     })
 
-    it('should build a parameter name that holds amp; behind other letters', () => {
+    itBoth('should build a parameter name that holds amp; behind other letters', () => {
       const table = defineTable(
         [{ key: 'list', main: 'https://example.com/list.rss?stamp;x=1&a=1' }],
         {
@@ -7009,32 +7322,35 @@ describe('defineTable', () => {
       expect(table.buildUrl('list')).toBe(expected)
     })
 
-    it('should build a parameter name that starts with amp; on a row without the mark', () => {
+    itBoth('should build a parameter name that starts with amp; on a row without the mark', () => {
       const table = defineTable([{ key: 'list', main: 'https://example.com/list.rss?a=1&amp;x=1' }])
       const expected = 'https://example.com/list.rss?a=1&amp;x=1'
 
       expect(table.buildUrl('list')).toBe(expected)
     })
 
-    it('should return undefined for a selector after &amp; under a value no row lists', () => {
+    itBoth('should return undefined for a selector after &amp; under a value no row lists', () => {
       const value = 'https://example.com/feed?page=2&amp;type=other'
 
       expect(ampersandRoutes.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a URL the row takes only with &amp; left unread', () => {
+    itBoth('should return undefined for a URL the row takes only with &amp; left unread', () => {
       const value = 'https://example.com/Feed.ashx?page=2&amp;M=CL&M=LD&ID=7&GUID=a1b2'
 
       expect(ampersands.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a value after &amp; that the check of a marked row refuses', () => {
-      const value = 'https://example.com/list?page=2&amp;id=news'
+    itBoth(
+      'should return undefined for a value after &amp; that the check of a marked row refuses',
+      () => {
+        const value = 'https://example.com/list?page=2&amp;id=news'
 
-      expect(ampersandItems.readUrl(value)).toBeUndefined()
-    })
+        expect(ampersandItems.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should read a doubly escaped &amp;amp; as &', () => {
+    itBoth('should read a doubly escaped &amp;amp; as &', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;b=2'
       const expected: ReadValues<typeof ampersandPairs> = {
         a: '1',
@@ -7045,7 +7361,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a triply escaped &amp;amp;amp; as &', () => {
+    itBoth('should read a triply escaped &amp;amp;amp; as &', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;amp;b=2'
       const expected: ReadValues<typeof ampersandPairs> = {
         a: '1',
@@ -7056,47 +7372,47 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a doubly escaped &amp;amp; as lenient', () => {
+    itBoth('should read a doubly escaped &amp;amp; as lenient', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;b=2'
       const match = ampersandPairs.readUrl(value)
 
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should write a doubly escaped &amp;amp; as &', () => {
+    itBoth('should write a doubly escaped &amp;amp; as &', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;b=2'
       const expected = 'https://example.com/feed?a=1&b=2'
 
       expect(ampersandPairs.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a triply escaped &amp;amp;amp; as &', () => {
+    itBoth('should write a triply escaped &amp;amp;amp; as &', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;amp;b=2'
       const expected = 'https://example.com/feed?a=1&b=2'
 
       expect(ampersandPairs.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a doubly escaped &amp;amp; before another pair as &', () => {
+    itBoth('should write a doubly escaped &amp;amp; before another pair as &', () => {
       const value = 'https://example.com/feed?zz=1&amp;amp;b=2&a=1'
       const expected = 'https://example.com/feed?a=1&b=2&zz=1'
 
       expect(ampersandPairs.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for &amp;amp; on a row without the mark', () => {
+    itBoth('should return undefined for &amp;amp; on a row without the mark', () => {
       const value = 'https://example.com/Feed.ashx?M=LD&amp;amp;ID=7&amp;amp;GUID=a1b2'
 
       expect(unmarkedAmpersands.readUrl(value)).toBeUndefined()
     })
 
-    it('should return no main URL for a first pair that starts with a run of amp;', () => {
+    itBoth('should return no main URL for a first pair that starts with a run of amp;', () => {
       const value = 'https://example.com/feed?amp;amp;b=2&a=1'
 
       expect(ampersandPairs.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should return no main URL for a first pair that starts with amp;', () => {
+    itBoth('should return no main URL for a first pair that starts with amp;', () => {
       const value = 'https://example.com/feed?amp;b=2&a=1'
 
       expect(ampersandPairs.getMainUrl(value)).toBeUndefined()
@@ -7141,7 +7457,7 @@ describe('defineTable', () => {
       expect(ampersandPairs.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write &%23038; between query pairs as &', () => {
+    itBoth('should write &%23038; between query pairs as &', () => {
       const value = 'https://example.com/feed?a=1&%23038;b=2'
       const expected = 'https://example.com/feed?a=1&b=2'
 
@@ -7183,13 +7499,13 @@ describe('defineTable', () => {
       expect(ampersandPairs.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep &%2339; as written', () => {
+    itBoth('should keep &%2339; as written', () => {
       const value = 'https://example.com/feed?a=year&%2339;s'
 
       expect(ampersandPairs.getMainUrl(value)).toBe(value)
     })
 
-    it('should return no main URL for a first pair that starts with %23038;', () => {
+    itBoth('should return no main URL for a first pair that starts with %23038;', () => {
       const value = 'https://example.com/feed?%23038;b=2&a=1'
 
       expect(ampersandPairs.getMainUrl(value)).toBeUndefined()
@@ -7201,14 +7517,14 @@ describe('defineTable', () => {
       expect(unmarkedAmpersands.readUrl(value)).toBeUndefined()
     })
 
-    it('should not mark a doubled &amp; as exact', () => {
+    itBoth('should not mark a doubled &amp; as exact', () => {
       const value = 'https://example.com/feed?a=1&amp;amp;b=2'
       const match = ampersandPairs.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should mark a URL with &amp; on a row without the mark as exact', () => {
+    itBoth('should mark a URL with &amp; on a row without the mark as exact', () => {
       const value = 'https://example.com/Feed.ashx?M=LD&ID=7&GUID=a1b2&amp;x=3'
       const match = unmarkedAmpersands.readUrl(value)
 
@@ -7225,20 +7541,20 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should return no main URL for an alias whose first pair starts with amp;', () => {
+    itBoth('should return no main URL for an alias whose first pair starts with amp;', () => {
       const value = 'https://example.com/old.rss?amp;x=2&a=1'
 
       expect(ampersandAlias.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should not mark an alias whose first pair starts with amp; as exact', () => {
+    itBoth('should not mark an alias whose first pair starts with amp; as exact', () => {
       const value = 'https://example.com/old.rss?amp;x=2&a=1'
       const match = ampersandAlias.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should read an encoded &amp; inside a value as part of the value', () => {
+    itBoth('should read an encoded &amp; inside a value as part of the value', () => {
       const value = 'https://example.com/feed?tag=A%26amp;B&amp;type=posts'
       const expected: Record<string, string> = { tag: 'A&amp;B' }
       const match = ampersandTags.readUrl(value)
@@ -7246,7 +7562,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should write an encoded &amp; inside a value as written', () => {
+    itBoth('should write an encoded &amp; inside a value as written', () => {
       const value = 'https://example.com/feed?tag=A%26amp;B&amp;type=posts'
       const expected = 'https://example.com/feed?tag=A%26amp;B&type=posts'
 
@@ -7261,7 +7577,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should not read a string as the ampersand entity mark', () => {
+    itBoth('should not read a string as the ampersand entity mark', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/feed?a={a}&b={b}' }], {
         // @ts-expect-error: The ampersand entity mark is a boolean.
         lenient: { ampersandEntity: 'yes' },
@@ -7271,7 +7587,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should read 200 kB of &amp;', () => {
+    itBoth('should read 200 kB of &amp;', () => {
       const value = `https://example.com/Feed.ashx?M=LD${'&amp;ID=7'.repeat(22000)}`
 
       expect(ampersands.readUrl(value)).toBeUndefined()
@@ -7470,16 +7786,19 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a query name escaped behind a run of trailing slashes where the row writes it plain', () => {
-      const value = 'https://example.com/blog//?%69d=12'
-      const expected: ReadValues<typeof table> = { id: '12' }
-      const table = defineTable([{ key: 'blog', main: 'https://example.com/blog?id={id}' }], {
-        lenient: { slashRun: true, trailingSlash: true },
-      })
-      const match = table.readUrl(value)
+    itBoth(
+      'should read a query name escaped behind a run of trailing slashes where the row writes it plain',
+      () => {
+        const value = 'https://example.com/blog//?%69d=12'
+        const expected: ReadValues<typeof table> = { id: '12' }
+        const table = defineTable([{ key: 'blog', main: 'https://example.com/blog?id={id}' }], {
+          lenient: { slashRun: true, trailingSlash: true },
+        })
+        const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
-    })
+        expect(match?.values).toEqual(expected)
+      },
+    )
 
     it('should read a run of slashes in front of fixed text as one slash', () => {
       const value = 'https://example.com//feed/12'
@@ -7497,7 +7816,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a run of slashes in front of a value behind an empty base', () => {
+    itBoth('should read a run of slashes in front of a value behind an empty base', () => {
       const value = 'https://example.com//release-news?format=feed&type=rss'
       const expected: ReadValues<typeof pages> = {
         scheme: 'https',
@@ -7531,7 +7850,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a run of slashes behind a base on any host', () => {
+    itBoth('should read a run of slashes behind a base on any host', () => {
       const value = 'https://example.com/announcements//release-news?format=feed&type=rss'
       const expected: ReadValues<typeof pages> = {
         scheme: 'https',
@@ -7544,7 +7863,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a run of slashes in front of a path on any host', () => {
+    itBoth('should read a run of slashes in front of a path on any host', () => {
       const value = 'https://example.com//release-news?format=feed&type=rss'
       const expected: ReadValues<typeof pages> = {
         scheme: 'https',
@@ -7556,7 +7875,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a run of slashes inside a base on any host', () => {
+    itBoth('should read a run of slashes inside a base on any host', () => {
       const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
       const expected: ReadValues<typeof pages> = {
         scheme: 'https',
@@ -7569,7 +7888,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a run of slashes inside a base given', () => {
+    itBoth('should read a run of slashes inside a base given', () => {
       const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
       const expected: ReadValues<typeof pages> = {
         scheme: 'https',
@@ -7582,7 +7901,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a run of slashes inside a base given deeper than eight segments', () => {
+    itBoth('should read a run of slashes inside a base given deeper than eight segments', () => {
       const value = 'https://example.com/a/b/c/d//e/f/g/h/i/release-news?format=feed&type=rss'
       const expected: ReadValues<typeof pages> = {
         scheme: 'https',
@@ -7595,12 +7914,15 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a run of slashes inside a base given deeper than eight segments as lenient', () => {
-      const value = 'https://example.com/a/b/c/d//e/f/g/h/i/release-news?format=feed&type=rss'
-      const match = pages.readUrl(value, { base: 'a/b/c/d/e/f/g/h/i' })
+    itBoth(
+      'should read a run of slashes inside a base given deeper than eight segments as lenient',
+      () => {
+        const value = 'https://example.com/a/b/c/d//e/f/g/h/i/release-news?format=feed&type=rss'
+        const match = pages.readUrl(value, { base: 'a/b/c/d/e/f/g/h/i' })
 
-      expect(match?.isLenientMatch).toBe(true)
-    })
+        expect(match?.isLenientMatch).toBe(true)
+      },
+    )
 
     it('should read a run of slashes as lenient', () => {
       const value = 'https://example.com/news//world'
@@ -7623,7 +7945,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should read a run of slashes inside a base on any host as lenient', () => {
+    itBoth('should read a run of slashes inside a base on any host as lenient', () => {
       const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
       const match = pages.readUrl(value, anyHostOptions)
 
@@ -7651,7 +7973,7 @@ describe('defineTable', () => {
       expect(items.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a main URL with one slash for a run in front of a value', () => {
+    itBoth('should write a main URL with one slash for a run in front of a value', () => {
       const value = 'https://example.com//release-news?format=feed&type=rss'
       const expected = 'https://example.com/release-news?format=feed&type=rss'
 
@@ -7682,7 +8004,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe('tags')
     })
 
-    it('should read 200 kB of slashes on any host', () => {
+    itBoth('should read 200 kB of slashes on any host', () => {
       const value = `https://example.com/a${'/'.repeat(200000)}b?format=feed&type=rss`
       const match = pages.readUrl(value, anyHostOptions)
 
@@ -7950,13 +8272,13 @@ describe('defineTable', () => {
         { hosts: { exact: ['example.com'] }, lenient: { slashRun: true } },
       )
 
-      it('should return undefined for a run of slashes in front of a value', () => {
+      itBoth('should return undefined for a run of slashes in front of a value', () => {
         const value = 'https://example.com//release-news?format=feed&type=rss'
 
         expect(offRows.readUrl(value)).toBeUndefined()
       })
 
-      it('should read a run of slashes inside a base on any host', () => {
+      itBoth('should read a run of slashes inside a base on any host', () => {
         const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
         const expected: ReadValues<typeof offRows> = {
           scheme: 'https',
@@ -7969,7 +8291,7 @@ describe('defineTable', () => {
         expect(match?.values).toEqual(expected)
       })
 
-      it('should read a run of slashes inside a base given', () => {
+      itBoth('should read a run of slashes inside a base given', () => {
         const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
         const expected: ReadValues<typeof offRows> = {
           scheme: 'https',
@@ -7982,14 +8304,14 @@ describe('defineTable', () => {
         expect(match?.values).toEqual(expected)
       })
 
-      it('should read a run of slashes inside a base as lenient', () => {
+      itBoth('should read a run of slashes inside a base as lenient', () => {
         const value = 'https://example.com/en//announcements/release-news?format=feed&type=rss'
         const match = offRows.readUrl(value, anyHostOptions)
 
         expect(match?.isLenientMatch).toBe(true)
       })
 
-      it('should return undefined for a run of slashes behind a base on any host', () => {
+      itBoth('should return undefined for a run of slashes behind a base on any host', () => {
         const value = 'https://example.com/en//release-news?format=feed&type=rss'
 
         expect(offRows.readUrl(value, anyHostOptions)).toBeUndefined()
@@ -8086,13 +8408,13 @@ describe('defineTable', () => {
         expect(match?.values).toEqual(expected)
       })
 
-      it('should return undefined for a run of slashes in front of a value', () => {
+      itBoth('should return undefined for a run of slashes in front of a value', () => {
         const value = 'https://example.com//release-news?format=feed&type=rss'
 
         expect(plainPages.readUrl(value)).toBeUndefined()
       })
 
-      it('should return undefined for a run of slashes behind a base on any host', () => {
+      itBoth('should return undefined for a run of slashes behind a base on any host', () => {
         const value = 'https://example.com/announcements//release-news?format=feed&type=rss'
 
         expect(plainPages.readUrl(value, anyHostOptions)).toBeUndefined()
@@ -8172,20 +8494,23 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read a base behind a run of slashes into raw values without the empty segment', () => {
-      const table = defineTable(
-        [{ key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' }],
-        { lenient: { slashRun: true } },
-      )
-      const value = 'https://example.org/community//forum/viewtopic.php?t=5'
-      const options: UrlReadOptions = { isAnyHost: true }
-      const expected = ['community', 'forum']
-      const rawValues = table.readUrl(value, options)?.rawValues
+    itBoth(
+      'should read a base behind a run of slashes into raw values without the empty segment',
+      () => {
+        const table = defineTable(
+          [{ key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' }],
+          { lenient: { slashRun: true } },
+        )
+        const value = 'https://example.org/community//forum/viewtopic.php?t=5'
+        const options: UrlReadOptions = { isAnyHost: true }
+        const expected = ['community', 'forum']
+        const rawValues = table.readUrl(value, options)?.rawValues
 
-      expect(rawValues?.base).toEqual(expected)
-    })
+        expect(rawValues?.base).toEqual(expected)
+      },
+    )
 
-    it('should read a run of slashes in front of the path under an empty base', () => {
+    itBoth('should read a run of slashes in front of the path under an empty base', () => {
       const table = defineTable([{ key: 'topic', main: '{scheme}://{host}/viewtopic.php{?t}' }], {
         lenient: { slashRun: true },
       })
@@ -8198,22 +8523,975 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a fragment of pairs', () => {
+    type FragmentMatch = Pick<UrlMatch<string, UrlRow>, 'key' | 'values'> &
+      Partial<Pick<UrlMatch<string, UrlRow>, 'isExactMatch' | 'isLenientMatch'>>
+    type FragmentReadCase = [value: string, expected: FragmentMatch]
+    type FragmentBuildCase = [
+      key: 'clip' | 'search' | 'plus' | 'quote' | 'equals',
+      values: UrlValues,
+      rawValues: UrlRawValues,
+      expected: string | undefined,
+    ]
+    type FragmentThrowCase = [main: string, lenient: UrlLenient, message: string]
+
+    const queryLikeFragment: UrlLenient = { queryLikeFragment: true }
+    const exact = {
+      isExactMatch: true,
+      isLenientMatch: false,
+    }
+    const notExact = {
+      isExactMatch: false,
+      isLenientMatch: false,
+    }
+    const lenient = {
+      isExactMatch: false,
+      isLenientMatch: true,
+    }
+    const pairs = defineTable(
+      [
+        { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' },
+        { key: 'watch', main: 'https://video.example.com/watch#!v={id}' },
+        { key: 'search', main: 'https://search.example.com/#q={q}' },
+        { key: 'video', main: 'https://modes.example.com/v/{id}#t={t}' },
+        { key: 'cut', main: 'https://modes.example.com/v/{id}#t={t}&mode=clip' },
+        { key: 'plus', main: 'https://plus.example.com/v/{id}#lang=c+&t={t}' },
+        { key: 'plusName', main: 'https://plus.example.com/n/{id}#a+b=1&t={t}' },
+        { key: 'muted', main: 'https://muted.example.com/v/{id}#t={t}&muted=' },
+        { key: 'passed', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}' },
+        { key: 'passedCut', main: 'https://passed.example.com/v/{id}{?rest*}#t={t}&mode=clip' },
+        { key: 'plain', main: 'https://plain.example.com/v/{id}' },
+        { key: 'quote', main: "https://quote.example.com/v/{id}#name=o'neil&t={t}" },
+        { key: 'equals', main: 'https://equals.example.com/v/{id}#a%3Db=1&t={t}' },
+        { key: 'stray', main: 'https://stray.example.com/v/{id}#t={t}&' },
+        { key: 'plainCut', main: 'https://plain.example.com/v/{id}#t={t}&mode=clip' },
+        {
+          key: 'kept',
+          main: 'https://kept.example.com/v/{id}#t={t}{&end}',
+          aliases: ['https://alias.example.com/v/{id}#t={t}{&end}'],
+        },
+      ],
+      { lenient: queryLikeFragment },
+    )
+    const fixedText = defineTable([
+      { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' },
+      { key: 'range', main: 'https://video.example.com/r/{id}#t={t}&end={end}' },
+    ])
+
+    const readCases: Array<FragmentReadCase> = [
+      [
+        'https://stray.example.com/v/abc#x=1&t=30',
+        { key: 'stray', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://equals.example.com/v/abc#t=1&a%3Db=1',
+        { key: 'equals', values: { id: 'abc', t: '1' } },
+      ],
+      [
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+        { key: 'quote', values: { id: 'abc', t: '1' }, ...exact },
+      ],
+      [
+        'https://passed.example.com/v/abc#t=30&mode=clip',
+        { key: 'passedCut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://passed.example.com/v/abc#t=30', { key: 'passed', values: { id: 'abc', t: '30' } }],
+      [
+        'https://plain.example.com/v/abc#t=30&mode=clip',
+        { key: 'plainCut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://plain.example.com/v/abc#t=30', { key: 'plain', values: { id: 'abc' } }],
+      [
+        'https://muted.example.com/v/abc#muted&t=30',
+        { key: 'muted', values: { id: 'abc', t: '30' }, ...exact },
+      ],
+      [
+        'https://muted.example.com/v/abc#muted=&t=30',
+        { key: 'muted', values: { id: 'abc', t: '30' }, ...notExact },
+      ],
+      [
+        'https://video.example.com/v/abc#t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      [
+        'https://video.example.com/v/abc#x=1&t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30', end: '60' }, ...exact },
+      ],
+      ['https://video.example.com/v/abc#t=30', { key: 'clip', values: { id: 'abc', t: '30' } }],
+      [
+        'https://video.example.com/v/abc#t=30&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30' }, ...notExact },
+      ],
+      [
+        'https://video.example.com/v/abc#?secret=abc&t=30',
+        { key: 'clip', values: { id: 'abc', t: '30' }, ...lenient },
+      ],
+      [
+        'https://video.example.com/watch#feature=related&!v=abc',
+        { key: 'watch', values: { id: 'abc' } },
+      ],
+      [
+        'https://search.example.com/#q=Hyde+Park',
+        { key: 'search', values: { q: 'Hyde Park' }, ...exact },
+      ],
+      ['https://search.example.com/#?q=cats', { key: 'search', values: { q: 'cats' }, ...lenient }],
+      [
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+        { key: 'cut', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://modes.example.com/v/abc#mode=clip&t=30',
+        { key: 'cut', values: { id: 'abc', t: '30' } },
+      ],
+      ['https://modes.example.com/v/abc#t=30', { key: 'video', values: { id: 'abc', t: '30' } }],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+        { key: 'plus', values: { id: 'abc', t: '30' }, ...exact },
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c%20&t=30',
+        { key: 'plus', values: { id: 'abc', t: '30' } },
+      ],
+      [
+        'https://plus.example.com/n/abc#a+b=1&t=30',
+        { key: 'plusName', values: { id: 'abc', t: '30' } },
+      ],
+    ]
+    const fixedTextReadCases: Array<FragmentReadCase> = [
+      [
+        'https://video.example.com/v/abc#t=30&end=60',
+        { key: 'clip', values: { id: 'abc', t: '30&end=60' } },
+      ],
+    ]
+    const refusedReads = [
+      'https://equals.example.com/v/abc#a=b=1&t=1',
+      'https://passed.example.com/v/abc#t=30&mode=other',
+      'https://plain.example.com/v/abc#t=30&mode=other',
+      'https://video.example.com/v/abc#end=60',
+      'https://video.example.com/v/abc#t=30&t=31',
+      'https://modes.example.com/v/abc#t=30&mode=other',
+      'https://plus.example.com/v/abc#lang=c%2B&t=30',
+    ]
+    const fixedTextRefusedReads = [
+      'https://video.example.com/r/abc#end=60&t=30',
+      'https://video.example.com/r/abc#?t=30&end=60',
+    ]
+    const mainUrlCases: Array<[value: string, expected: string | undefined]> = [
+      ['https://stray.example.com/v/abc#x=1&t=30', 'https://stray.example.com/v/abc#t=30&x=1'],
+      [
+        'https://equals.example.com/v/abc#t=1&a%3Db=1',
+        'https://equals.example.com/v/abc#a%3Db=1&t=1',
+      ],
+      [
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+        "https://quote.example.com/v/abc#name=o'neil&t=1",
+      ],
+      ['https://video.example.com/v/abc#t=a%26b', 'https://video.example.com/v/abc#t=a%26b'],
+      [
+        'https://video.example.com/v/abc#t=a%26b&end=a%3Bb',
+        'https://video.example.com/v/abc#t=a%26b&end=a;b',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&t=30',
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      ['https://video.example.com/v/abc#t=30&x=1', 'https://video.example.com/v/abc#t=30'],
+      ['https://video.example.com/v/abc#?secret=abc&t=30', 'https://video.example.com/v/abc#t=30'],
+      ['https://search.example.com/#q=Hyde+Park', 'https://search.example.com/#q=Hyde%20Park'],
+      ['https://search.example.com/#q=Hyde%2BPark', 'https://search.example.com/#q=Hyde%2BPark'],
+      ['https://search.example.com/#?q=cats', 'https://search.example.com/#q=cats'],
+      [
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+        'https://modes.example.com/v/abc#t=30&mode=clip',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c+&t=30&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://plus.example.com/v/abc#lang=c%20&t=30&t=30',
+        'https://plus.example.com/v/abc#lang=c+&t=30',
+      ],
+      [
+        'https://kept.example.com/v/abc?end=99#t=30&end=60',
+        'https://kept.example.com/v/abc?end=99#t=30&end=60',
+      ],
+      [
+        'https://kept.example.com/v/abc?end=60#t=30&end=60',
+        'https://kept.example.com/v/abc?end=60#t=30&end=60',
+      ],
+      [
+        'https://kept.example.com/v/abc?foo=1#t=30&end=60',
+        'https://kept.example.com/v/abc?foo=1#t=30&end=60',
+      ],
+      [
+        'https://alias.example.com/v/abc?end=1#t=5&end=2',
+        'https://kept.example.com/v/abc?end=1#t=5&end=2',
+      ],
+    ]
+    const buildCases: Array<FragmentBuildCase> = [
+      ['equals', { id: 'abc', t: '1' }, {}, 'https://equals.example.com/v/abc#a%3Db=1&t=1'],
+      ['quote', { id: 'abc', t: '1' }, {}, "https://quote.example.com/v/abc#name=o'neil&t=1"],
+      [
+        'clip',
+        { id: 'abc', end: '60', t: '30' },
+        {},
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      ['clip', { id: 'abc', t: 'a&b#c' }, {}, 'https://video.example.com/v/abc#t=a%26b%23c'],
+      ['clip', { id: 'abc', end: '60' }, {}, undefined],
+      ['search', { q: 'Hyde+Park' }, {}, 'https://search.example.com/#q=Hyde%2BPark'],
+      [
+        'search',
+        { q: 'Hyde Park' },
+        { q: 'Hyde+Park' },
+        'https://search.example.com/#q=Hyde%20Park',
+      ],
+      ['plus', { id: 'abc', t: '30' }, {}, 'https://plus.example.com/v/abc#lang=c+&t=30'],
+    ]
+    const markCases: Array<[value: string, lenient: UrlLenient, expected: string]> = [
+      [
+        'https://video.example.com/v/abc#t=30&amp;end=60',
+        { ampersandEntity: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60&#038;t=30',
+        { ampersandEntity: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+      [
+        'https://video.example.com/v/abc#end=60;t=30',
+        { semicolonSeparator: true },
+        'https://video.example.com/v/abc#t=30&end=60',
+      ],
+    ]
+    const throwCases: Array<FragmentThrowCase> = [
+      [
+        'https://video.example.com/v/{id}#t={t}{&end}',
+        {},
+        'Not a URL template: https://video.example.com/v/{id}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}#{&end}',
+        {},
+        'Not a URL template: https://video.example.com/v/{id}#{&end}',
+      ],
+      [
+        'https://video.example.com/#!/v/{id}{&end}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/#!/v/{id}{&end}',
+      ],
+      [
+        'https://video.example.com/v{?end}#t={t}{&end}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/v{?end}#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v?end=1#t={t}{&end}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/v?end=1#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v?END=1#t={t}{&end}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/v?END=1#t={t}{&end}',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t}&t={t}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/v/{id}#t={t}&t={t}',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t};s&end={end}',
+        { ...queryLikeFragment, semicolonSeparator: true },
+        'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
+      ],
+      [
+        'https://video.example.com/v/{id}{?rest*}#{&rest*}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/v/{id}{?rest*}#{&rest*}',
+      ],
+      [
+        'https://video.example.com/v/{id}{?rest*}#rest={rest}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/v/{id}{?rest*}#rest={rest}',
+      ],
+      [
+        'https://video.example.com/v/{id}?rest={rest}#{&rest*}',
+        queryLikeFragment,
+        'Not a URL template: https://video.example.com/v/{id}?rest={rest}#{&rest*}',
+      ],
+    ]
+    const moveCases: Array<[main: string, alias: string, value: string, expected: string]> = [
+      [
+        'https://video.example.com/v/{id}{?end}#t={t}',
+        'https://old.example.com/v/{id}#t={t}{&end}',
+        'https://old.example.com/v/abc#end=6&t=5',
+        'https://video.example.com/v/abc?end=6#t=5',
+      ],
+      [
+        'https://video.example.com/v?v={id}',
+        'https://old.example.com/v#v={id}',
+        'https://old.example.com/v#v=abc',
+        'https://video.example.com/v?v=abc',
+      ],
+      [
+        'https://video.example.com/v/{id}#{&t,end}',
+        'https://old.example.com/v/{id}?t={t}#{&end}',
+        'https://old.example.com/v/abc?t=5#end=6',
+        'https://video.example.com/v/abc#t=5&end=6',
+      ],
+      [
+        'https://video.example.com/s#{q}',
+        'https://old.example.com/s#q={q}',
+        'https://old.example.com/s#q=Hyde+Park',
+        'https://video.example.com/s#Hyde%20Park',
+      ],
+      [
+        'https://video.example.com/s#q={q}',
+        'https://old.example.com/s#{q}',
+        'https://old.example.com/s#Hyde+Park',
+        'https://video.example.com/s#q=Hyde%2BPark',
+      ],
+      [
+        'https://video.example.com/s#t={t}{&rest*}',
+        'https://old.example.com/s?t={t}{&rest*}',
+        "https://old.example.com/s?r=a+b&t=5&q=o'n&flag",
+        "https://video.example.com/s#t=5&r=a%20b&q=o'n&flag",
+      ],
+      [
+        'https://video.example.com/s?t={t}{&rest*}',
+        'https://old.example.com/s#t={t}{&rest*}',
+        "https://old.example.com/s#r=a+b&t=5&q=o'n&flag",
+        'https://video.example.com/s?t=5&r=a%20b&q=o%27n&flag',
+      ],
+      [
+        'https://video.example.com/s#view=full{&rest*}',
+        'https://old.example.com/s{?rest*}',
+        'https://old.example.com/s?view=full',
+        'https://video.example.com/s#view=full',
+      ],
+      [
+        'https://video.example.com/s?alt=rss#{&rest*}',
+        'https://old.example.com/s{?rest*}',
+        'https://old.example.com/s?alt=rss',
+        'https://video.example.com/s?alt=rss',
+      ],
+      [
+        'https://video.example.com/s{?rest*}#view=full',
+        'https://old.example.com/s#{&rest*}',
+        'https://old.example.com/s#view=full',
+        'https://video.example.com/s#view=full',
+      ],
+      [
+        'https://video.example.com/s{?second*}#{&first*}',
+        'https://old.example.com/s{?first*}#{&second*}',
+        'https://old.example.com/s?p=1#q=2',
+        'https://video.example.com/s?q=2#p=1',
+      ],
+      [
+        'https://video.example.com/s#{&a,rest*}',
+        'https://old.example.com/s{?a,rest*}',
+        'https://old.example.com/s?a&r',
+        'https://video.example.com/s#a&r',
+      ],
+      [
+        'https://video.example.com/s{?a,rest*}',
+        'https://old.example.com/s#{&a,rest*}',
+        'https://old.example.com/s#a&r',
+        'https://video.example.com/s?a&r',
+      ],
+      [
+        'https://video.example.com/s#{+q}',
+        'https://old.example.com/s#q={q}',
+        'https://old.example.com/s#q=a/b',
+        'https://video.example.com/s#a/b',
+      ],
+    ]
+    const reservedCases: Array<string> = [
+      'https://video.example.com/v/{id}#t={+t}',
+      'https://video.example.com/v/{id}#t={+t}&end={end}',
+    ]
+    const passedCases: Array<[main: string, alias: string, value: string, expected: string]> = [
+      [
+        'https://video.example.com/v/{id}{?rest*}#t={t}',
+        'https://old.example.com/v/{id}#t={t}{&end}',
+        'https://old.example.com/v/abc#t=5&end=6',
+        'https://video.example.com/v/abc#t=5&end=6',
+      ],
+      [
+        'https://video.example.com/v/{id}#t={t}{&end}',
+        'https://old.example.com/v/{id}{?rest*}#t={t}',
+        'https://old.example.com/v/abc?x=1#t=5',
+        'https://video.example.com/v/abc?x=1#t=5',
+      ],
+      [
+        'https://video.example.com/v/{id}{?rest*}',
+        'https://old.example.com/v/{id}#t={t}',
+        'https://old.example.com/v/abc#t=5',
+        'https://video.example.com/v/abc',
+      ],
+      [
+        'https://video.example.com/v/{id}{?rest*}',
+        'https://old.example.com/v/{id}?t={t}',
+        'https://old.example.com/v/abc?t=5',
+        'https://video.example.com/v/abc',
+      ],
+    ]
+    const sharedPartCases: Array<[main: string, alias: string, value: string, expected: string]> = [
+      [
+        'https://docs.example.com/d/{id}/edit#gid={gid}',
+        'https://docs.example.com/d/{id}/edit?gid={gid}#gid={gid}',
+        'https://docs.example.com/d/a/edit?gid=1#gid=1',
+        'https://docs.example.com/d/a/edit#gid=1',
+      ],
+      [
+        'https://docs.example.com/d/{id}/edit?gid={gid}#gid={gid}',
+        'https://docs.example.com/d/{id}/edit?gid={gid}',
+        'https://docs.example.com/d/a/edit?gid=1',
+        'https://docs.example.com/d/a/edit?gid=1#gid=1',
+      ],
+    ]
+    const anchorCases: Array<[value: string, mark: UrlLenient, expected: FragmentMatch]> = [
+      ['https://ex.com/v/abc#mode', {}, { key: 'page', values: { slug: 'abc' } }],
+      ['https://ex.com/a#mode', queryLikeFragment, { key: 'rest', values: { rest: 'a#mode' } }],
+      ['https://ex.com/a#mode', {}, { key: 'rest', values: { rest: 'a#mode' } }],
+    ]
+    const fixedValueCases: Array<[value: string, main: string, aliases: Array<string>]> = [
+      [
+        'https://ex.com/w/a#t=1&mode=clip',
+        'https://ex.com/v/{id}#t={t}',
+        ['https://ex.com/w/{id}#t={t}&mode={m}', 'https://ex.com/w/{id}#t={t}&mode=clip'],
+      ],
+      [
+        'https://ex.com/w/a?t=1&mode=clip',
+        'https://ex.com/v/{id}?t={t}',
+        ['https://ex.com/w/{id}?t={t}&mode={m}', 'https://ex.com/w/{id}?t={t}&mode=clip'],
+      ],
+    ]
+    const mainPairCases: Array<[main: string, value: string]> = [
+      [
+        'https://video.example.com/feeds#alt=rss',
+        'https://old.example.com/rss.xml#alt=rss&alt=rss',
+      ],
+      [
+        'https://video.example.com/feeds?alt=rss',
+        'https://old.example.com/rss.xml?alt=rss&alt=rss',
+      ],
+      ['https://video.example.com/feeds#alt=rss', 'https://old.example.com/rss.xml#ALT=rss'],
+      ['https://video.example.com/feeds?alt=rss', 'https://old.example.com/rss.xml?ALT=rss'],
+      ['https://video.example.com/feeds#alt=rss', 'https://old.example.com/rss.xml#%61lt=rss'],
+      ['https://video.example.com/feeds?alt=rss', 'https://old.example.com/rss.xml?%61lt=rss'],
+    ]
+    const listCases: Array<[main: string, alias: string]> = [
+      ['https://video.example.com/v/{id}#t={t}{&end}', 'https://old.example.com/v/{id}/{t}{/end*}'],
+      ['https://video.example.com/v/{id}?t={t}{&end}', 'https://old.example.com/v/{id}/{t}{/end*}'],
+    ]
+    const takenCases: Array<[main: string, lenient: UrlLenient]> = [
+      ['https://video.example.com/v{?end}#end=1&t={t}', queryLikeFragment],
+      ['https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}', queryLikeFragment],
+      ['https://video.example.com/v?t=1#t={t}', queryLikeFragment],
+      ['https://docs.example.com/d/{id}/preview{?gid}#gid={tab}', {}],
+      ['https://video.example.com/v/{id}#t={t}&muted', {}],
+      ['https://video.example.com/#!/video/{id}', queryLikeFragment],
+      ['https://video.example.com/#!/video/{id}&autoplay=1', queryLikeFragment],
+      ['https://video.example.com/v/{id}#t={t}&', queryLikeFragment],
+    ]
+
+    it.each(readCases)('should read %s', (value, expected) => {
+      expect(pairs.readUrl(value)).toMatchObject(expected)
+    })
+
+    it.each(refusedReads)('should return undefined for %s', (value) => {
+      expect(pairs.readUrl(value)).toBeUndefined()
+    })
+
+    it.each(fixedTextReadCases)(
+      'should read %s as fixed text without the mark',
+      (value, expected) => {
+        expect(fixedText.readUrl(value)).toMatchObject(expected)
+      },
+    )
+
+    it.each(fixedTextRefusedReads)('should return undefined for %s without the mark', (value) => {
+      expect(fixedText.readUrl(value)).toBeUndefined()
+    })
+
+    it.each(mainUrlCases)('should write the main URL of %s', (value, expected) => {
+      expect(pairs.getMainUrl(value)).toBe(expected)
+    })
+
+    it.each(buildCases)('should build %s from %o', (key, values, rawValues, expected) => {
+      const options: UrlBuildOptions<UrlRow> = { rawValues }
+
+      expect(pairs.buildUrl(key, values, options)).toBe(expected)
+    })
+
+    it.each(markCases)('should read %s under %o as lenient', (value, mark, expected) => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
+        {
+          lenient: { ...queryLikeFragment, ...mark },
+        },
+      )
+      const match = table.readUrl(value)
+
+      expect(match).toMatchObject({ values: { id: 'abc', t: '30', end: '60' }, ...lenient })
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should build a ; in a fragment value escaped under the semicolon separator mark', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' }], {
+        lenient: { ...queryLikeFragment, semicolonSeparator: true },
+      })
+
+      expect(table.buildUrl('clip', { id: 'abc', t: 'a;b' })).toBe(
+        'https://video.example.com/v/abc#t=a%3Bb',
+      )
+    })
+
+    it('should read a pair behind #? as lenient where ?? reads exact', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed#t={t}' }], {
+        lenient: queryLikeFragment,
+      })
+      const value = 'https://example.com/feed#??x=1&t=1'
+
+      expect(table.getMainUrl(value)).toBe('https://example.com/feed#t=1&?x=1')
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(
+        'https://example.com/feed#t=1&%3Fx=1',
+      )
+      expect(table.readUrl(value)).toMatchObject(lenient)
+    })
+
+    it('should escape a passed name that opens on ? behind the #', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://example.com/v/{id}#{&rest*}' }], {
+        lenient: queryLikeFragment,
+      })
+      const expected = 'https://example.com/v/a#%3Fx=1'
+
+      expect(table.buildUrl('clip', { id: 'a', rest: { '?x': '1' } })).toBe(expected)
+    })
+
+    it('should read pairs behind #? only the main URL reads as lenient', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'watch',
+            main: 'https://example.com/watch/{id}#{&t}',
+            aliases: ['https://example.com/v/{id}'],
+          },
+        ],
+        { lenient: queryLikeFragment },
+      )
+      const match = table.readUrl('https://example.com/v/1#?t=30')
+
+      expect(table.getMainUrl('https://example.com/v/1#?t=30')).toBe(
+        'https://example.com/watch/1#t=30',
+      )
+      expect(match).toMatchObject(lenient)
+    })
+
+    it.each(throwCases)('should throw for %s under %o', (main, mark, message) => {
+      const throwing = () => defineTable([{ key: 'clip', main }], { lenient: mark })
+
+      expect(throwing).toThrow(message)
+    })
+
+    it.each(moveCases)(
+      'should move a value between the parts for %s beside %s, as the query does between names',
+      (main, alias, value, expected) => {
+        const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: queryLikeFragment,
+        })
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
+
+    it.each(reservedCases)(
+      'should throw for a reserved value in fragment pairs, as in a query, in %s',
+      (main) => {
+        const throwing = () => defineTable([{ key: 'clip', main }], { lenient: queryLikeFragment })
+
+        expect(throwing).toThrow('outside its path')
+      },
+    )
+
+    it.each(reservedCases)('should define %s as a text fragment without the mark', (main) => {
+      const defining = () => defineTable([{ key: 'clip', main }])
+
+      expect(defining).not.toThrow()
+    })
+
+    it('should keep a value in its own part when only two aliases read it from different parts', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://video.example.com/v/{id}',
+            aliases: [
+              'https://old.example.com/v/{id}{?end}',
+              'https://legacy.example.com/v/{id}#{&end}',
+            ],
+          },
+        ],
+        { lenient: queryLikeFragment },
+      )
+      const fromQuery = table.getMainUrl('https://old.example.com/v/abc?end=5')
+      const fromFragment = table.getMainUrl('https://legacy.example.com/v/abc#end=5')
+
+      expect(fromQuery).toBe('https://video.example.com/v/abc?end=5')
+      expect(fromFragment).toBe('https://video.example.com/v/abc#end=5')
+    })
+
+    it('should read &amp; behind a # of a fragment under the entity mark', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}{&end}' }], {
+        lenient: { ...queryLikeFragment, ampersandEntity: true },
+      })
+
+      expect(table.readUrl('https://ex.com/v/abc#t=1#x&amp;end=2')).toMatchObject({
+        values: { id: 'abc', t: '1#x', end: '2' },
+        ...lenient,
+      })
+    })
+
+    it.each(sharedPartCases)(
+      'should define %s beside %s, which read a name from one part',
+      (main, alias, value, expected) => {
+        const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: queryLikeFragment,
+        })
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
+
+    it.each(anchorCases)(
+      'should read the anchor of %s beside a row that sets a fragment pair under %o',
+      (value, mark, expected) => {
+        const table = defineTable(
+          [
+            { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
+            { key: 'page', main: 'https://ex.com/v/{slug}' },
+            { key: 'rest', main: 'https://ex.com/{+rest}' },
+          ],
+          { lenient: mark },
+        )
+
+        expect(table.readUrl(value)).toMatchObject(expected)
+      },
+    )
+
+    itBoth('should refuse a lone name beside a row that sets it, as the query refuses it', () => {
+      const table = defineTable([
+        { key: 'cut', main: 'https://ex.com/v/{id}?t={t}&mode=clip' },
+        { key: 'page', main: 'https://ex.com/v/{slug}' },
+        { key: 'rest', main: 'https://ex.com/{+rest}' },
+      ])
+
+      expect(table.readUrl('https://ex.com/v/abc?mode')).toBeUndefined()
+    })
+
+    it.each(fixedValueCases)(
+      'should read %s by the alias that sets the value, as a fixed pair is text',
+      (value, main, aliases) => {
+        const table = defineTable([{ key: 'clip', main, aliases }], { lenient: queryLikeFragment })
+
+        const match = table.readUrl(value)
+
+        expect(match?.values).toEqual({ id: 'a', t: '1' })
+      },
+    )
+
+    it.each(passedCases)(
+      'should define %s beside %s, whose passed pairs move no value',
+      (main, alias, value, expected) => {
+        const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: queryLikeFragment,
+        })
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
+
+    it.each(mainPairCases)(
+      'should return undefined for the main URL %s of %s, which gives a pair it sets twice or spelled otherwise',
+      (main, value) => {
+        const table = defineTable(
+          [{ key: 'feed', main, aliases: ['https://old.example.com/rss.xml'] }],
+          { lenient: queryLikeFragment },
+        )
+
+        expect(table.readUrl(value)).toMatchObject({ key: 'feed' })
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
+
+    it.each(listCases)('should throw for %s beside %s, which write a list', (main, alias) => {
+      const throwing = () => {
+        return defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: queryLikeFragment,
+        })
+      }
+
+      expect(throwing).toThrow('The clip row writes end as a list')
+    })
+
+    it.each(takenCases)('should take %s under %o', (main, mark) => {
+      const throwing = () => defineTable([{ key: 'clip', main }], { lenient: mark })
+
+      expect(throwing).not.toThrow()
+    })
+
+    it('should read a leading ? of a text fragment as written under the mark', () => {
+      const table = defineTable([{ key: 'app', main: 'https://ex.com/app#?id={id}' }], {
+        lenient: queryLikeFragment,
+      })
+
+      expect(table.readUrl('https://ex.com/app#?id=5')).toMatchObject({
+        key: 'app',
+        values: { id: '5' },
+        ...exact,
+      })
+    })
+
+    it('should keep a leading ? of a fragment the row does not read under the mark', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://ex.com/feed' }], {
+        lenient: queryLikeFragment,
+      })
+
+      expect(table.getMainUrl('https://ex.com/feed#?x')).toBe('https://ex.com/feed#?x')
+    })
+
+    it('should read a ; of a text fragment as written under the semicolon separator mark', () => {
+      const table = defineTable([{ key: 'video', main: 'https://ex.com/#!/video/{id}' }], {
+        lenient: { ...queryLikeFragment, semicolonSeparator: true },
+      })
+
+      expect(table.readUrl('https://ex.com/#!/video/a;b')).toMatchObject({
+        key: 'video',
+        values: { id: 'a;b' },
+        ...exact,
+      })
+    })
+
+    it('should read a fragment a reserved value takes as written under the mark', () => {
+      const table = defineTable([{ key: 'rest', main: 'https://ex.com/{+rest}' }], {
+        lenient: queryLikeFragment,
+      })
+
+      expect(table.readUrl('https://ex.com/a#?b')).toMatchObject({ key: 'rest', ...exact })
+    })
+
+    it('should read fragment pairs into a text fragment beside a row that sets one', () => {
+      const table = defineTable(
+        [
+          { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
+          { key: 'any', main: 'https://ex.com/v/{id}{#hash}' },
+        ],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/v/abc#mode=other')).toMatchObject({
+        key: 'any',
+        values: { id: 'abc', hash: 'mode=other' },
+      })
+    })
+
+    it('should return undefined for a fragment pair a checked row reads beside a plain row', () => {
+      const table = defineTable(
+        [
+          { key: 'a', main: 'https://ex.com/v/{id}#t={t}', checks: { id: digitsRegex } },
+          { key: 'b', main: 'https://ex.com/v/{slug}' },
+        ],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/v/abc#t=1')).toBeUndefined()
+    })
+
+    it('should return undefined for a query pair a checked row reads beside a fragment row', () => {
+      const table = defineTable(
+        [
+          { key: 'a', main: 'https://ex.com/v/{id}?t={t}', checks: { id: digitsRegex } },
+          { key: 'b', main: 'https://ex.com/v/{slug}#t={t}' },
+        ],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/v/abc?t=1#t=2')).toBeUndefined()
+    })
+
+    const bareNameHashes: Array<string> = ['t=1&muted', 'muted&t=1']
+
+    it.each(bareNameHashes)('should read a bare name beside fragment pairs in %s', (hash) => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v#t={t}&muted' }], {
+        lenient: queryLikeFragment,
+      })
+      const expected = 'https://ex.com/v#t=1&muted'
+
+      expect(table.getMainUrl(`https://ex.com/v#${hash}`)).toBe(expected)
+    })
+
+    it('should return undefined without the bare name a fragment writes beside its pairs', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v#t={t}&muted' }], {
+        lenient: queryLikeFragment,
+      })
+
+      expect(table.readUrl('https://ex.com/v#t=1')).toBeUndefined()
+    })
+
+    const valuedFlagHashes: Array<string> = ['p2&t=1', 't=1&p2', 't=1&p2&e=1']
+
+    it.each(valuedFlagHashes)(
+      'should read a flag that holds a value beside fragment pairs in %s',
+      (hash) => {
+        const table = defineTable([{ key: 'clip', main: 'https://ex.com/v#t={t}&p{part}' }], {
+          lenient: queryLikeFragment,
+        })
+
+        const expected = { values: { t: '1', part: '2' } }
+
+        expect(table.readUrl(`https://ex.com/v#${hash}`)).toMatchObject(expected)
+      },
+    )
+
+    it('should drop an unread fragment beside pairs that move in under isFragmentKept: false', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w#{&rest*}', aliases: ['https://ex.com/s{?rest*}'] }],
+        { lenient: queryLikeFragment, isFragmentKept: false },
+      )
+      const value = 'https://ex.com/s?r=1#section'
+      const expected = 'https://ex.com/w#r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a query pair the main URL names beside pairs that move in', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://ex.com/w{?page,rest*}',
+            aliases: ['https://ex.com/s#{&rest*}'],
+          },
+        ],
+        { lenient: queryLikeFragment, isQueryKept: false },
+      )
+      const value = 'https://ex.com/s?page=2&x=1#r=1'
+      const expected = 'https://ex.com/w?page=2&r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a fragment pair the main URL names beside pairs that move in', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://ex.com/w#{&t,rest*}',
+            aliases: ['https://ex.com/s{?rest*}'],
+          },
+        ],
+        { lenient: queryLikeFragment, isFragmentKept: false },
+      )
+      const value = 'https://ex.com/s?r=1#t=5&x=1'
+      const expected = 'https://ex.com/w#t=5&r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should drop an unread query beside pairs that move in under isQueryKept: false', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w{?rest*}', aliases: ['https://ex.com/s#{&rest*}'] }],
+        { lenient: queryLikeFragment, isQueryKept: false },
+      )
+      const value = 'https://ex.com/s?x=1#r=1'
+      const expected = 'https://ex.com/w?r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    const unmovedValues: Array<string> = ['https://ex.com/s?a=1&r=2', 'https://ex.com/s?view=other']
+
+    it.each(unmovedValues)(
+      'should return undefined where moved passed pairs would change a value of %s',
+      (value) => {
+        const table = defineTable(
+          [
+            {
+              key: 'clip',
+              main: 'https://ex.com/w#view=full{&rest*}',
+              aliases: ['https://ex.com/s{?a,rest*}'],
+            },
+          ],
+          { lenient: queryLikeFragment },
+        )
+
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
+
+    it('should read passed pairs beside an empty marked fragment as exact', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w#{&rest*}', aliases: ['https://ex.com/s{?rest*}'] }],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/s?r=2#?')).toMatchObject({
+        isExactMatch: true,
+        isLenientMatch: false,
+      })
+    })
+
+    it('should read a marked fragment the main URL keeps nothing of as exact', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w/{id}#{&t}', aliases: ['https://ex.com/v/{id}'] }],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/v/1#?x=1')).toMatchObject({
+        isExactMatch: true,
+        isLenientMatch: false,
+      })
+    })
+  })
+
+  it('should split a query by the marks of each table that reads the URL', () => {
+    const rows = [{ key: 'clip', main: 'https://ex.com/v?id={id}{&t}' }]
+    const marked = defineTable(rows, { lenient: { ampersandEntity: true } })
+    const plain = defineTable(rows)
+    const value = 'https://ex.com/v?id=1&amp;t=2'
+
+    expect(marked.readUrl(value)).toMatchObject({ values: { id: '1', t: '2' } })
+    expect(plain.readUrl(value)).toHaveProperty('values', { id: '1' })
+  })
+
   describe('with kept parameters', () => {
-    it('should keep a listed parameter and drop any other on an alias', () => {
+    itBoth('should keep a listed parameter and drop any other on an alias', () => {
       const value = 'https://example.com/posts.xml?v=2&max-results=5&utm_source=feed'
       const expected = 'https://feeds.example.com/posts.xml?max-results=5'
 
       expect(paged.getMainUrl(value)).toBe(expected)
     })
 
-    it('should drop a parameter that is not listed from a main URL', () => {
+    itBoth('should drop a parameter that is not listed from a main URL', () => {
       const value = 'https://feeds.example.com/posts.xml?max-results=5&v=2'
       const expected = 'https://feeds.example.com/posts.xml?max-results=5'
 
       expect(paged.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return a sorted main URL whose parameters are all listed as it is', () => {
+    itBoth('should return a sorted main URL whose parameters are all listed as it is', () => {
       const value = 'https://feeds.example.com/posts.xml?max-results=5&start-index=10'
 
       expect(paged.getMainUrl(value)).toBe(value)
@@ -8226,14 +9504,14 @@ describe('defineTable', () => {
       expect(paged.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the listed parameters of an alias in the template order', () => {
+    itBoth('should write the listed parameters of an alias in the template order', () => {
       const value = 'https://example.com/posts.xml?start-index=10&max-results=5'
       const expected = 'https://feeds.example.com/posts.xml?max-results=5&start-index=10'
 
       expect(paged.getMainUrl(value)).toBe(expected)
     })
 
-    it('should drop a name holding + beside an own parameter the list leaves out', () => {
+    itBoth('should drop a name holding + beside an own parameter the list leaves out', () => {
       const table = defineTable([
         { key: 'posts', main: 'https://example.com/posts.xml?id={id}{&page}' },
       ])
@@ -8355,35 +9633,35 @@ describe('defineTable', () => {
   describe('with a parameter name the row writes with an escape', () => {
     const menus = defineTable([{ key: 'menu', main: 'https://example.com/menu?café={id}' }])
 
-    it('should mark a name written with its escapes in lowercase hex as exact', () => {
+    itBoth('should mark a name written with its escapes in lowercase hex as exact', () => {
       const value = 'https://example.com/menu?caf%c3%a9=lunch'
       const match = menus.readUrl(value)
 
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should build an equals sign the row escapes in a name escaped', () => {
+    itBoth('should build an equals sign the row escapes in a name escaped', () => {
       const value = { board: '1' }
       const expected = 'https://example.com/index.php?a%3Db=1&board=1'
 
       expect(equalsName.buildUrl('board', value)).toBe(expected)
     })
 
-    it('should mark the URL the row builds as exact', () => {
+    itBoth('should mark the URL the row builds as exact', () => {
       const value = 'https://example.com/items?item%20id=5'
       const match = escapedName.readUrl(value)
 
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should write the http spelling of the URL the row builds as its main URL', () => {
+    itBoth('should write the http spelling of the URL the row builds as its main URL', () => {
       const value = 'http://example.com/items?item%20id=5'
       const expected = 'https://example.com/items?item%20id=5'
 
       expect(escapedName.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the name on an alias as the row builds it', () => {
+    itBoth('should write the name on an alias as the row builds it', () => {
       const value = 'https://old.example.com/item/5'
       const expected = 'https://example.com/items?item%20id=5'
 
@@ -8404,51 +9682,69 @@ describe('defineTable', () => {
       expect(escapedFlag.getMainUrl(value)).toBe(expected)
     })
 
-    it('should mark a name with an escape that is no UTF-8 as exact as the row writes it', () => {
-      const value = 'https://example.com/items?id%FF=5'
-      const match = brokenName.readUrl(value)
+    itBoth(
+      'should mark a name with an escape that is no UTF-8 as exact as the row writes it',
+      () => {
+        const value = 'https://example.com/items?id%FF=5'
+        const match = brokenName.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(true)
-    })
+        expect(match?.isExactMatch).toBe(true)
+      },
+    )
 
-    it('should build a name with an escape that is no UTF-8 as the row writes it', () => {
+    itBoth('should build a name with an escape that is no UTF-8 as the row writes it', () => {
       const value = { id: '5' }
       const expected = 'https://example.com/items?id%FF=5'
 
       expect(brokenName.buildUrl('item', value)).toBe(expected)
     })
 
-    it('should not mark a name given twice, once with an escape that is no UTF-8, as exact', () => {
-      const value = 'https://example.com/items?id%FF=5&id%EF%BF%BD=5'
-      const match = brokenName.readUrl(value)
+    itBoth(
+      'should not mark a name given twice, once with an escape that is no UTF-8, as exact',
+      () => {
+        const value = 'https://example.com/items?id%FF=5&id%EF%BF%BD=5'
+        const match = brokenName.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
-    })
+        expect(match?.isExactMatch).toBe(false)
+      },
+    )
 
-    it('should leave a URL with a name given twice, once with an escape that is no UTF-8', () => {
-      const value = 'http://example.com/items?id%FF=6&id%EF%BF%BD=5'
+    itBoth(
+      'should leave a URL with a name given twice, once with an escape that is no UTF-8',
+      () => {
+        const value = 'http://example.com/items?id%FF=6&id%EF%BF%BD=5'
 
-      expect(brokenName.getMainUrl(value)).toBeUndefined()
-    })
+        expect(brokenName.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should leave an alias with another value under a name with an escape that is no UTF-8', () => {
-      const value = 'https://old.example.com/item/5?id%FF=rss'
+    itBoth(
+      'should leave an alias with another value under a name with an escape that is no UTF-8',
+      () => {
+        const value = 'https://old.example.com/item/5?id%FF=rss'
 
-      expect(brokenSecondName.getMainUrl(value)).toBeUndefined()
-    })
+        expect(brokenSecondName.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should leave an alias with a pair some servers read as the name the row escapes', () => {
-      const value = 'https://old.example.com/item/5?%FF=9'
+    itBoth(
+      'should leave an alias with a pair some servers read as the name the row escapes',
+      () => {
+        const value = 'https://old.example.com/item/5?%FF=9'
 
-      expect(escapedPercentName.getMainUrl(value)).toBeUndefined()
-    })
+        expect(escapedPercentName.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should write an alias that gives a name with a percent sign as the row names it', () => {
-      const value = 'https://old.example.com/entry/5?rate%=5'
-      const expected = 'https://example.com/entries?rate%25=5'
+    itBoth(
+      'should write an alias that gives a name with a percent sign as the row names it',
+      () => {
+        const value = 'https://old.example.com/entry/5?rate%=5'
+        const expected = 'https://example.com/entries?rate%25=5'
 
-      expect(percentName.getMainUrl(value)).toBe(expected)
-    })
+        expect(percentName.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should write an alias that gives a flag with a percent sign as the row names it', () => {
       const value = 'https://old.example.com/list?rate%'
@@ -8463,19 +9759,24 @@ describe('defineTable', () => {
       expect(spaceAndPlusNames.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should leave an alias with an escaped name spelled as another parameter', () => {
+    itBoth('should leave an alias with an escaped name spelled as another parameter', () => {
       const value = 'https://old.example.com/item/7/5?%41=5'
 
       expect(letterAndEscapeNames.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should rewrite a name the template writes with an escape of an unreserved character as a build writes it', () => {
-      const table = defineTable([{ key: 'post', main: 'https://example.com/post?item%5Fid={id}' }])
-      const value = 'https://example.com/post?item%5Fid=1'
-      const expected = 'https://example.com/post?item_id=1'
+    itBoth(
+      'should rewrite a name the template writes with an escape of an unreserved character as a build writes it',
+      () => {
+        const table = defineTable([
+          { key: 'post', main: 'https://example.com/post?item%5Fid={id}' },
+        ])
+        const value = 'https://example.com/post?item%5Fid=1'
+        const expected = 'https://example.com/post?item_id=1'
 
-      expect(table.getMainUrl(value)).toBe(expected)
-    })
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
   })
 
   describe('with escapes in fixed text', () => {
@@ -8515,7 +9816,7 @@ describe('defineTable', () => {
     const rawPipePath = defineTable([{ key: 'post', main: 'https://example.com/a|b/{id}' }])
     const rawPipeFragment = defineTable([{ key: 'post', main: 'https://example.com/{id}#a|b' }])
 
-    it('should read a query name escaped on a root path where the row writes it plain', () => {
+    itBoth('should read a query name escaped on a root path where the row writes it plain', () => {
       const value = 'https://example.com/?%69d=12'
       const expected: ReadValues<typeof table> = { id: '12' }
       const table = defineTable([{ key: 'item', main: 'https://example.com/?id={id}' }])
@@ -8524,35 +9825,35 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build an escape a query reads the same raw decoded in a fixed value', () => {
+    itBoth('should build an escape a query reads the same raw decoded in a fixed value', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?q=a|b&page=2'
 
       expect(escapedValue.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should keep an escaped ampersand in a fixed query value', () => {
+    itBoth('should keep an escaped ampersand in a fixed query value', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?q=a%26b&page=2'
 
       expect(ampersandValue.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build an escaped unreserved character in a fixed query value decoded', () => {
+    itBoth('should build an escaped unreserved character in a fixed query value decoded', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?q=arb&page=2'
 
       expect(unreservedValue.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should build an escape a query reads the same raw decoded in a name', () => {
+    itBoth('should build an escape a query reads the same raw decoded in a name', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?a|b=2'
 
       expect(escapedName.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should keep an escaped equals sign in a name', () => {
+    itBoth('should keep an escaped equals sign in a name', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?a%3Db=2'
 
@@ -8601,35 +9902,38 @@ describe('defineTable', () => {
       expect(unreservedFragment.buildUrl('post', value)).toBe(expected)
     })
 
-    it('should write the main URL of a URL spelled with the escape as the row builds it', () => {
-      const value = 'https://example.com/search?q=a%7Cb&page=2'
-      const expected = 'https://example.com/search?q=a|b&page=2'
+    itBoth(
+      'should write the main URL of a URL spelled with the escape as the row builds it',
+      () => {
+        const value = 'https://example.com/search?q=a%7Cb&page=2'
+        const expected = 'https://example.com/search?q=a|b&page=2'
 
-      expect(escapedValue.getMainUrl(value)).toBe(expected)
-    })
+        expect(escapedValue.getMainUrl(value)).toBe(expected)
+      },
+    )
 
-    it('should keep raw brackets in a fixed query value in a pretty build', () => {
+    itBoth('should keep raw brackets in a fixed query value in a pretty build', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?q=[x]2'
 
       expect(rawBrackets.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should escape raw brackets in a fixed query value in a strict build', () => {
+    itBoth('should escape raw brackets in a fixed query value in a strict build', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?q=%5Bx%5D2'
 
       expect(rawBrackets.buildUrl('search', value, { encoding: 'strict' })).toBe(expected)
     })
 
-    it('should keep an escape in a fixed query value in a strict build', () => {
+    itBoth('should keep an escape in a fixed query value in a strict build', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?q=a%7Cb&page=2'
 
       expect(escapedValue.buildUrl('search', value, { encoding: 'strict' })).toBe(expected)
     })
 
-    it('should escape raw brackets in a query name in a strict build', () => {
+    itBoth('should escape raw brackets in a query name in a strict build', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/search?a%5Bb%5D=2'
 
@@ -8745,13 +10049,16 @@ describe('defineTable', () => {
 
       expect(rawValues).toEqual(expected)
     })
-    it('should read the query behind a reserved value that ends the template as written', () => {
-      const value = 'https://example.com/raw/https://example.org/p?id=1&q=a%20b'
-      const expected = { target: 'https://example.org/p?id=1&q=a%20b' }
-      const rawValues = pages.readUrl(value)?.rawValues
+    itBoth(
+      'should read the query behind a reserved value that ends the template as written',
+      () => {
+        const value = 'https://example.com/raw/https://example.org/p?id=1&q=a%20b'
+        const expected = { target: 'https://example.org/p?id=1&q=a%20b' }
+        const rawValues = pages.readUrl(value)?.rawValues
 
-      expect(rawValues).toEqual(expected)
-    })
+        expect(rawValues).toEqual(expected)
+      },
+    )
     it('should read the fragment behind a reserved value that ends the template as written', () => {
       const value = 'https://example.com/raw/https://example.org/p#a%20b'
       const expected = { target: 'https://example.org/p#a%20b' }
@@ -8772,7 +10079,7 @@ describe('defineTable', () => {
 
       expect(rawValues).toEqual(expected)
     })
-    it('should build the URL a reserved value that ends the template was read from', () => {
+    itBoth('should build the URL a reserved value that ends the template was read from', () => {
       const value = 'https://example.com/raw/https://example.org/a%2Bb?q=a%2Bb#top'
       const expected = 'https://example.com/raw/https://example.org/a%2Bb?q=a%2Bb#top'
       const rawValues = pages.readUrl(value)?.rawValues
@@ -8794,21 +10101,21 @@ describe('defineTable', () => {
 
       expect(rawValues).toEqual(expected)
     })
-    it('should read an optional query value', () => {
+    itBoth('should read an optional query value', () => {
       const value = 'https://example.com/find?term=a%2Bb'
       const expected = { term: 'a%2Bb' }
       const rawValues = pages.readUrl(value)?.rawValues
 
       expect(rawValues).toEqual(expected)
     })
-    it('should read a passed query', () => {
+    itBoth('should read a passed query', () => {
       const value = 'https://example.com/extra?x=a+b&y=c'
       const expected = { params: { x: 'a+b', y: 'c' } }
       const rawValues = pages.readUrl(value)?.rawValues
 
       expect(rawValues).toEqual(expected)
     })
-    it('should read a value in a flag name', () => {
+    itBoth('should read a value in a flag name', () => {
       const value = 'https://example.com/spip.php?articlea%2Bb'
       const expected = { ref: 'a%2Bb' }
       const rawValues = pages.readUrl(value)?.rawValues
@@ -9048,7 +10355,7 @@ describe('defineTable', () => {
       expect(notes.getMainUrl(value)).toBe(expected)
     })
 
-    it('should decode an escape a query reads the same raw', () => {
+    itBoth('should decode an escape a query reads the same raw', () => {
       const value = 'https://example.com/search?q=a%7Cb'
       const expected = 'https://example.com/search?q=a|b'
 
@@ -9096,7 +10403,7 @@ describe('defineTable', () => {
       expect(notes.buildUrl('note', value)).toBe(expected)
     })
 
-    it('should keep an escaped ampersand in a query value', () => {
+    itBoth('should keep an escaped ampersand in a query value', () => {
       const value = 'https://example.com/search?q=a%26b'
       const expected = 'https://example.com/search?q=a%26b'
 
@@ -9117,14 +10424,14 @@ describe('defineTable', () => {
       expect(notes.getMainUrl(value)).toBe(expected)
     })
 
-    it('should decode an escape a query reads the same raw in a passed query', () => {
+    itBoth('should decode an escape a query reads the same raw in a passed query', () => {
       const value = 'https://example.com/find?tag%3Aname=a%3Ab'
       const expected = 'https://example.com/find?tag:name=a:b'
 
       expect(notes.getMainUrl(value)).toBe(expected)
     })
 
-    it('should keep an escaped ampersand in a passed query', () => {
+    itBoth('should keep an escaped ampersand in a passed query', () => {
       const value = 'https://example.com/find?tag=a%26b'
       const expected = 'https://example.com/find?tag=a%26b'
 
@@ -9156,21 +10463,21 @@ describe('defineTable', () => {
   describe('with an escaped brace in a fixed query name', () => {
     const named = defineTable([{ key: 'item', main: 'https://example.com/n?a%7Bb=1&id={id}' }])
 
-    it('should build the brace raw as a query reads it the same', () => {
+    itBoth('should build the brace raw as a query reads it the same', () => {
       const value = { id: '5' }
       const expected = 'https://example.com/n?a{b=1&id=5'
 
       expect(named.buildUrl('item', value)).toBe(expected)
     })
 
-    it('should build the brace escaped as the row writes it in a strict build', () => {
+    itBoth('should build the brace escaped as the row writes it in a strict build', () => {
       const value = { id: '5' }
       const expected = 'https://example.com/n?a%7Bb=1&id=5'
 
       expect(named.buildUrl('item', value, { encoding: 'strict' })).toBe(expected)
     })
 
-    it('should read the URL it builds as exact', () => {
+    itBoth('should read the URL it builds as exact', () => {
       const value = 'https://example.com/n?a{b=1&id=5'
       const expected = {
         values: { id: '5' },
@@ -9180,7 +10487,7 @@ describe('defineTable', () => {
       expect(named.readUrl(value)).toMatchObject(expected)
     })
 
-    it('should read the name escaped as written', () => {
+    itBoth('should read the name escaped as written', () => {
       const value = 'https://example.com/n?a%7Bb=1&id=5'
       const expected = { id: '5' }
       const values = named.readUrl(value)?.values
@@ -9197,7 +10504,7 @@ describe('defineTable', () => {
       },
     ])
 
-    it('should build the braces raw as a query reads them the same', () => {
+    itBoth('should build the braces raw as a query reads them the same', () => {
       const value = { username: 'alice' }
       const expected =
         'https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'
@@ -9205,7 +10512,7 @@ describe('defineTable', () => {
       expect(profiles.buildUrl('profile', value)).toBe(expected)
     })
 
-    it('should build the braces escaped as the row writes them in a strict build', () => {
+    itBoth('should build the braces escaped as the row writes them in a strict build', () => {
       const value = { username: 'alice' }
       const expected =
         'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D'
@@ -9213,7 +10520,7 @@ describe('defineTable', () => {
       expect(profiles.buildUrl('profile', value, { encoding: 'strict' })).toBe(expected)
     })
 
-    it('should read back the URL it builds as exact', () => {
+    itBoth('should read back the URL it builds as exact', () => {
       const value =
         'https://example.com/graphql?query={user(username:%22alice%22){profile{thumbnail}}}'
       const expected = {
@@ -9224,7 +10531,7 @@ describe('defineTable', () => {
       expect(profiles.readUrl(value)).toMatchObject(expected)
     })
 
-    it('should read the URL with the braces escaped as the row writes them', () => {
+    itBoth('should read the URL with the braces escaped as the row writes them', () => {
       const value =
         'https://example.com/graphql?query=%7Buser(username:%22alice%22)%7Bprofile%7Bthumbnail%7D%7D%7D'
       const expected = {
@@ -9234,7 +10541,7 @@ describe('defineTable', () => {
       expect(profiles.readUrl(value)).toMatchObject(expected)
     })
 
-    it('should not read a URL with other text inside the braces', () => {
+    itBoth('should not read a URL with other text inside the braces', () => {
       const value =
         'https://example.com/graphql?query={user(username:%22alice%22){profile{avatar}}}'
 
@@ -9250,18 +10557,24 @@ describe('defineTable', () => {
       expect(movedFormat.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write an alias that gives a parameter of the main URL behind a value with a question mark', () => {
-      const value = 'https://old.example.com/feed?a=1?&alt=rss'
-      const expected = 'https://example.com/feed?alt=rss&a=1?'
+    itBoth(
+      'should write an alias that gives a parameter of the main URL behind a value with a question mark',
+      () => {
+        const value = 'https://old.example.com/feed?a=1?&alt=rss'
+        const expected = 'https://example.com/feed?alt=rss&a=1?'
 
-      expect(movedFormat.getMainUrl(value)).toBe(expected)
-    })
+        expect(movedFormat.getMainUrl(value)).toBe(expected)
+      },
+    )
 
-    it('should leave an alias that gives the parameter of the main URL a value cut at a question mark', () => {
-      const value = 'https://example.com/legacy?i=q?r&id=q'
+    itBoth(
+      'should leave an alias that gives the parameter of the main URL a value cut at a question mark',
+      () => {
+        const value = 'https://example.com/legacy?i=q?r&id=q'
 
-      expect(renamed.getMainUrl(value)).toBeUndefined()
-    })
+        expect(renamed.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should read 200 kB of a parameter of the main URL on an alias', () => {
       const value = `https://old.example.com/feed?${'a=1&'.repeat(25000)}${'v=2&'.repeat(25000)}`
@@ -9326,7 +10639,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should split raw query values where a case-free check splits the values', () => {
+    itBoth('should split raw query values where a case-free check splits the values', () => {
       const table = defineTable([{ key: 'post', main: 'https://example.com/post?v={slug}-{id}' }], {
         checks: { slug: caseFreeSlugRegex },
       })
@@ -9397,7 +10710,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read a later value of a query value that ends in the fixed text', () => {
+    itBoth('should read a later value of a query value that ends in the fixed text', () => {
       const value = 'https://example.com/search?q=art-alice--2.xml'
       const expected: ReadValues<typeof sharedPages> = {
         board: 'art',
@@ -9429,15 +10742,21 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write the main URL of a checked query value with an unreserved escape beside another value', () => {
-      const table = defineTable([{ key: 'post', main: 'https://example.com/post?v={slug}_{id}' }], {
-        checks: { id: digitsRegex },
-      })
-      const value = 'https://example.com/post?v=news_1%32'
-      const expected = 'https://example.com/post?v=news_12'
+    itBoth(
+      'should write the main URL of a checked query value with an unreserved escape beside another value',
+      () => {
+        const table = defineTable(
+          [{ key: 'post', main: 'https://example.com/post?v={slug}_{id}' }],
+          {
+            checks: { id: digitsRegex },
+          },
+        )
+        const value = 'https://example.com/post?v=news_1%32'
+        const expected = 'https://example.com/post?v=news_12'
 
-      expect(table.getMainUrl(value)).toBe(expected)
-    })
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should write the main URL of a checked fragment value with an unreserved escape beside another value', () => {
       const table = defineTable([{ key: 'post', main: 'https://example.com/post#{slug}_{id}' }], {
@@ -9500,7 +10819,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should split a query value where the pattern of a value ends', () => {
+    itBoth('should split a query value where the pattern of a value ends', () => {
       const value = 'https://example.com/search?q=art-deco-c12-alice-bob-s3'
       const expected: ReadValues<typeof checkedSharedPages> = {
         board: 'art-deco',
@@ -9556,7 +10875,7 @@ describe('defineTable', () => {
       expect(sharedPages.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a query value of two values over 1,000 characters', () => {
+    itBoth('should return undefined for a query value of two values over 1,000 characters', () => {
       const value = `https://example.com/search?q=${'a'.repeat(989)}-alice-2.xml`
 
       expect(sharedPages.readUrl(value)).toBeUndefined()
@@ -9570,7 +10889,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read 200 kB of the fixed text in a query value', () => {
+    itBoth('should read 200 kB of the fixed text in a query value', () => {
       const value = `https://example.com/search?q=${'-'.repeat(200000)}.xm`
 
       expect(sharedPages.readUrl(value)).toBeUndefined()
@@ -9656,50 +10975,65 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should split a query value where a check pattern without the i flag keeps its case', () => {
-      const table = defineTable([{ key: 'post', main: 'https://example.com/post?v={name}-{id}' }], {
-        checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
-      })
-      const value = 'https://example.com/post?v=my-post-AB-12'
-      const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
-      const match = table.readUrl(value)
+    itBoth(
+      'should split a query value where a check pattern without the i flag keeps its case',
+      () => {
+        const table = defineTable(
+          [{ key: 'post', main: 'https://example.com/post?v={name}-{id}' }],
+          {
+            checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+          },
+        )
+        const value = 'https://example.com/post?v=my-post-AB-12'
+        const expected: ReadValues<typeof table> = { name: 'my-post', id: 'AB-12' }
+        const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
-    })
+        expect(match?.values).toEqual(expected)
+      },
+    )
 
-    it('should refuse an ASCII letter for a fixed letter past ASCII where a check pattern without the i flag splits a query value', () => {
-      const table = defineTable(
-        [{ key: 'listing', main: 'https://example.com/ara?q=ılan-{name}-{id}' }],
-        { checks: { name: hyphenatedLettersRegex, id: upperCodeRegex } },
-      )
-      const value = 'https://example.com/ara?q=Ilan-ev-AB-12'
+    itBoth(
+      'should refuse an ASCII letter for a fixed letter past ASCII where a check pattern without the i flag splits a query value',
+      () => {
+        const table = defineTable(
+          [{ key: 'listing', main: 'https://example.com/ara?q=ılan-{name}-{id}' }],
+          { checks: { name: hyphenatedLettersRegex, id: upperCodeRegex } },
+        )
+        const value = 'https://example.com/ara?q=Ilan-ev-AB-12'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for another letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value', () => {
-      const table = defineTable(
-        [{ key: 'unit', main: 'https://example.com/units?q=µ{name}-{id}' }],
-        {
-          checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
-        },
-      )
-      const value = 'https://example.com/units?q=%CE%BCmeter-AB-12'
+    itBoth(
+      'should return undefined for another letter the i flag takes alike for a fixed letter where a check pattern without the i flag splits a query value',
+      () => {
+        const table = defineTable(
+          [{ key: 'unit', main: 'https://example.com/units?q=µ{name}-{id}' }],
+          {
+            checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+          },
+        )
+        const value = 'https://example.com/units?q=%CE%BCmeter-AB-12'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for a long s of a shared query value written as a capital S', () => {
-      const table = defineTable(
-        [{ key: 'post', main: 'https://example.com/post?v=ſ{year}-{id}' }],
-        {
-          checks: { year: digitsRegex, id: digitsRegex },
-        },
-      )
-      const value = 'https://example.com/post?v=S2024-12'
+    itBoth(
+      'should return undefined for a long s of a shared query value written as a capital S',
+      () => {
+        const table = defineTable(
+          [{ key: 'post', main: 'https://example.com/post?v=ſ{year}-{id}' }],
+          {
+            checks: { year: digitsRegex, id: digitsRegex },
+          },
+        )
+        const value = 'https://example.com/post?v=S2024-12'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should split a fragment segment where a check pattern without the i flag keeps its case', () => {
       const table = defineTable([{ key: 'post', main: 'https://example.com/post#{name}-{id}' }], {
@@ -9746,20 +11080,23 @@ describe('defineTable', () => {
       expect(match?.rawValues).toEqual(expected)
     })
 
-    it('should read the raw values of a query value a check pattern without the i flag splits under the text case mark', () => {
-      const table = defineTable(
-        [{ key: 'post', main: 'https://example.com/post?v=p-{name}-{id}' }],
-        {
-          checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
-          lenient: { textCase: true },
-        },
-      )
-      const value = 'https://example.com/post?v=P-my-post-AB-12'
-      const expected: UrlRawValues = { name: 'my-post', id: 'AB-12' }
-      const match = table.readUrl(value)
+    itBoth(
+      'should read the raw values of a query value a check pattern without the i flag splits under the text case mark',
+      () => {
+        const table = defineTable(
+          [{ key: 'post', main: 'https://example.com/post?v=p-{name}-{id}' }],
+          {
+            checks: { name: hyphenatedLettersRegex, id: upperCodeRegex },
+            lenient: { textCase: true },
+          },
+        )
+        const value = 'https://example.com/post?v=P-my-post-AB-12'
+        const expected: UrlRawValues = { name: 'my-post', id: 'AB-12' }
+        const match = table.readUrl(value)
 
-      expect(match?.rawValues).toEqual(expected)
-    })
+        expect(match?.rawValues).toEqual(expected)
+      },
+    )
 
     it('should read the raw values of a fragment segment a check pattern without the i flag splits under the text case mark', () => {
       const table = defineTable([{ key: 'post', main: 'https://example.com/post#p-{name}-{id}' }], {
@@ -10433,7 +11770,7 @@ describe('defineTable', () => {
       expect(builtFeeds.buildUrl('feed', value)).toBeUndefined()
     })
 
-    it('should encode a control character in a value', () => {
+    itBoth('should encode a control character in a value', () => {
       const value = { q: 'a\u0000b' }
       const expected = 'https://example.com/search?q=a%00b'
 
@@ -10460,7 +11797,7 @@ describe('defineTable', () => {
   })
 
   describe('with values read past line breaks and loose checks', () => {
-    it('should read a query value holding a line break', () => {
+    itBoth('should read a query value holding a line break', () => {
       const value = 'https://example.com/search?q=a%0Ab'
       const expected: ReadValues<typeof searchNotes> = { q: 'a\nb' }
       const match = searchNotes.readUrl(value)
@@ -10481,7 +11818,7 @@ describe('defineTable', () => {
       expect(looseChecks.readUrl(value)).toBeUndefined()
     })
 
-    it('should hold a check with the m flag to the whole value', () => {
+    itBoth('should hold a check with the m flag to the whole value', () => {
       const value = 'https://example.com/item?id=12%0Aabc'
 
       expect(lineChecks.readUrl(value)).toBeUndefined()
@@ -10497,7 +11834,7 @@ describe('defineTable', () => {
   })
 
   describe('with optional query names', () => {
-    it('should read the names a URL carries into its values', () => {
+    itBoth('should read the names a URL carries into its values', () => {
       const value = 'https://feeds.example.com/posts?q=cats&max-results=5'
       const expected: UrlValues = {
         'max-results': '5',
@@ -10508,7 +11845,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional name given twice with one value', () => {
+    itBoth('should read an optional name given twice with one value', () => {
       const value = 'https://feeds.example.com/posts?q=cats&q=cats'
       const expected: UrlValues = {
         q: 'cats',
@@ -10518,20 +11855,20 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional name given twice with one value as not exact', () => {
+    itBoth('should read an optional name given twice with one value as not exact', () => {
       const value = 'https://feeds.example.com/posts?q=cats&q=cats'
       const match = optionalPosts.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should return undefined for an optional name in another case', () => {
+    itBoth('should return undefined for an optional name in another case', () => {
       const value = 'https://feeds.example.com/posts?Q=cats'
 
       expect(optionalPosts.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for an optional name given two values', () => {
+    itBoth('should return undefined for an optional name given two values', () => {
       const value = 'https://feeds.example.com/posts?q=cats&q=dogs'
 
       expect(optionalPosts.readUrl(value)).toBeUndefined()
@@ -10545,21 +11882,21 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build the names given and leave the rest out', () => {
+    itBoth('should build the names given and leave the rest out', () => {
       const value = { q: 'cats and dogs' }
       const expected = 'https://feeds.example.com/posts?q=cats%20and%20dogs'
 
       expect(optionalPosts.buildUrl('posts', value)).toBe(expected)
     })
 
-    it('should build an empty string as the name with no value', () => {
+    itBoth('should build an empty string as the name with no value', () => {
       const value = { q: '' }
       const expected = 'https://feeds.example.com/posts?q='
 
       expect(optionalPosts.buildUrl('posts', value)).toBe(expected)
     })
 
-    it('should keep only the listed names on a rewrite to the main URL', () => {
+    itBoth('should keep only the listed names on a rewrite to the main URL', () => {
       const value = 'https://example.com/posts?alt=rss&max-results=5&utm_source=feed'
       const expected = 'https://feeds.example.com/posts?max-results=5'
 
@@ -10573,7 +11910,7 @@ describe('defineTable', () => {
       expect(unkeptFeeds.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read an optional name given without a value as an empty value', () => {
+    itBoth('should read an optional name given without a value as an empty value', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
       const expected: UrlValues = {
@@ -10584,15 +11921,18 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build an empty optional value with an equals sign, as RFC 6570 writes it', () => {
-      const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
-      const value = { page: '' }
-      const expected = 'https://example.com/posts?page='
+    itBoth(
+      'should build an empty optional value with an equals sign, as RFC 6570 writes it',
+      () => {
+        const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
+        const value = { page: '' }
+        const expected = 'https://example.com/posts?page='
 
-      expect(table.buildUrl('posts', value)).toBe(expected)
-    })
+        expect(table.buildUrl('posts', value)).toBe(expected)
+      },
+    )
 
-    it('should keep an optional name given without a value as written in the main URL', () => {
+    itBoth('should keep an optional name given without a value as written in the main URL', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
       const expected = 'https://example.com/posts?page'
@@ -10600,7 +11940,7 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
-    it('should read an empty raw value for an optional name given without a value', () => {
+    itBoth('should read an empty raw value for an optional name given without a value', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }])
       const value = 'https://example.com/posts?page'
       const expected: UrlRawValues = {
@@ -10611,7 +11951,7 @@ describe('defineTable', () => {
       expect(match?.rawValues).toEqual(expected)
     })
 
-    it('should return undefined for a marked name given twice in two cases', () => {
+    itBoth('should return undefined for a marked name given twice in two cases', () => {
       const table = defineTable([{ key: 'posts', main: 'https://example.com/posts{?page,sort}' }], {
         lenient: { valueCase: ['sort'] },
       })
@@ -10620,7 +11960,7 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should read a URL without an optional name whose check refuses no value', () => {
+    itBoth('should read a URL without an optional name whose check refuses no value', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search{?q,page}' }], {
         checks: { page: (value) => digitsRegex.test(value) },
       })
@@ -10666,14 +12006,14 @@ describe('defineTable', () => {
       },
     ])
 
-    it('should move an escaped value from the query to the path', () => {
+    itBoth('should move an escaped value from the query to the path', () => {
       const value = 'https://example.com/forum/topic/show?id=4024228%3ATopic%3A55004'
       const expected = 'https://example.com/forum/topics/4024228:Topic:55004'
 
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
-    it('should move an escaped plus from the query to the path as an escape', () => {
+    itBoth('should move an escaped plus from the query to the path as an escape', () => {
       const value = 'https://example.com/forum/topic/show?id=c%2B%2B'
       const expected = 'https://example.com/forum/topics/c%2B%2B'
 
@@ -10687,14 +12027,14 @@ describe('defineTable', () => {
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
-    it('should move an escaped value from the query to the path in strict encoding', () => {
+    itBoth('should move an escaped value from the query to the path in strict encoding', () => {
       const value = 'https://example.com/forum/topic/show?id=4024228%3ATopic%3A55004'
       const expected = 'https://example.com/forum/topics/4024228%3ATopic%3A55004'
 
       expect(moves.getMainUrl(value, strict)).toBe(expected)
     })
 
-    it('should escape a question mark of a fragment value moved to the path', () => {
+    itBoth('should escape a question mark of a fragment value moved to the path', () => {
       const value = 'https://old.example.com/#!/v/a?b'
       const expected = 'https://example.com/v/a%3Fb'
 
@@ -10707,67 +12047,79 @@ describe('defineTable', () => {
       expect(moves.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should write a value the alias reads from the path into an optional name', () => {
+    itBoth('should write a value the alias reads from the path into an optional name', () => {
       const value = 'https://example.com/feed/page/2'
       const expected = 'https://example.com/feed?page=2'
 
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for an alias that also gives the optional name another value', () => {
-      const value = 'https://example.com/feed/page/2?page=3'
+    itBoth(
+      'should return undefined for an alias that also gives the optional name another value',
+      () => {
+        const value = 'https://example.com/feed/page/2?page=3'
 
-      expect(moves.getMainUrl(value)).toBeUndefined()
-    })
+        expect(moves.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should move a value the alias reads from an optional name into the path', () => {
+    itBoth('should move a value the alias reads from an optional name into the path', () => {
       const value = 'https://example.com/find?q=cats'
       const expected = 'https://example.com/search/cats'
 
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for an alias given a fixed value of the main URL in another case', () => {
-      const value = 'https://old.example.com/bob?format=RSS'
+    itBoth(
+      'should return undefined for an alias given a fixed value of the main URL in another case',
+      () => {
+        const value = 'https://old.example.com/bob?format=RSS'
 
-      expect(moves.getMainUrl(value)).toBeUndefined()
-    })
+        expect(moves.getMainUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should write the main URL of an alias given a fixed value of the main URL in another case under the text case mark', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'user',
-            main: 'https://example.com/feed.php?format=rss&u={user}',
-            aliases: ['https://old.example.com/{user}'],
-          },
-        ],
-        { lenient: { textCase: true } },
-      )
-      const value = 'https://old.example.com/bob?format=RSS'
-      const expected = 'https://example.com/feed.php?format=rss&u=bob'
+    itBoth(
+      'should write the main URL of an alias given a fixed value of the main URL in another case under the text case mark',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'user',
+              main: 'https://example.com/feed.php?format=rss&u={user}',
+              aliases: ['https://old.example.com/{user}'],
+            },
+          ],
+          { lenient: { textCase: true } },
+        )
+        const value = 'https://old.example.com/bob?format=RSS'
+        const expected = 'https://example.com/feed.php?format=rss&u=bob'
 
-      expect(table.getMainUrl(value)).toBe(expected)
-    })
+        expect(table.getMainUrl(value)).toBe(expected)
+      },
+    )
 
-    it('should write the main URL of an alias given a value of the main URL escaped', () => {
+    itBoth('should write the main URL of an alias given a value of the main URL escaped', () => {
       const value = 'https://old.example.com/bob?u=%62ob'
       const expected = 'https://example.com/feed.php?format=rss&u=bob'
 
       expect(moves.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for an alias given another fixed value of the main URL', () => {
+    itBoth('should return undefined for an alias given another fixed value of the main URL', () => {
       const value = 'https://old.example.com/bob?format=atom'
 
       expect(moves.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for an alias given a value of the main URL in another case', () => {
-      const value = 'https://old.example.com/bob?u=BOB'
+    itBoth(
+      'should return undefined for an alias given a value of the main URL in another case',
+      () => {
+        const value = 'https://old.example.com/bob?u=BOB'
 
-      expect(moves.getMainUrl(value)).toBeUndefined()
-    })
+        expect(moves.getMainUrl(value)).toBeUndefined()
+      },
+    )
   })
 
   describe('with two lists in a path', () => {
@@ -10924,12 +12276,15 @@ describe('defineTable', () => {
       expect(blogs.buildUrl('comments', value)).toBe(expected)
     })
 
-    it('should fill the scheme of a build from the values of a page that writes its own', () => {
-      const value = blogs.readUrl('http://example.com/profile?id=alice')?.values
-      const expected = 'https://alice.example.com/comments'
+    itBoth(
+      'should fill the scheme of a build from the values of a page that writes its own',
+      () => {
+        const value = blogs.readUrl('http://example.com/profile?id=alice')?.values
+        const expected = 'https://alice.example.com/comments'
 
-      expect(blogs.buildUrl('comments', value)).toBe(expected)
-    })
+        expect(blogs.buildUrl('comments', value)).toBe(expected)
+      },
+    )
 
     it('should keep a scheme the caller passes', () => {
       const value = {
@@ -11066,21 +12421,21 @@ describe('defineTable', () => {
       expect(fixed.buildUrl('posts', value)).toBe(expected)
     })
 
-    it('should fill a value the picked row can leave out', () => {
+    itBoth('should fill a value the picked row can leave out', () => {
       const value = { scheme: 'https' }
       const expected = 'https://example.com/feed?lang=en'
 
       expect(localized.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should fill every default where no value is given', () => {
+    itBoth('should fill every default where no value is given', () => {
       const value = {}
       const expected = 'https://example.com/feed?lang=en'
 
       expect(localized.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should keep a value the caller passes for one the row can leave out', () => {
+    itBoth('should keep a value the caller passes for one the row can leave out', () => {
       const value = { lang: 'de' }
       const expected = 'https://example.com/feed?lang=de'
 
@@ -11093,7 +12448,7 @@ describe('defineTable', () => {
       expect(blogs.buildUrl('comments', value)).toBeUndefined()
     })
 
-    it('should read no default into the values of a URL', () => {
+    itBoth('should read no default into the values of a URL', () => {
       const value = 'https://example.com/profile?id=alice'
       const expected = { user: 'alice' }
       const read = blogs.readUrl(value)
@@ -11119,11 +12474,14 @@ describe('defineTable', () => {
       { lenient: { ampersandEntity: true } },
     )
 
-    it('should return a URL with a semicolon escaped under the semicolon mark as its main URL', () => {
-      const value = 'https://example.com/feed?a=x%3By&b=1'
+    itBoth(
+      'should return a URL with a semicolon escaped under the semicolon mark as its main URL',
+      () => {
+        const value = 'https://example.com/feed?a=x%3By&b=1'
 
-      expect(semicolonFeeds.getMainUrl(value)).toBe(value)
-    })
+        expect(semicolonFeeds.getMainUrl(value)).toBe(value)
+      },
+    )
 
     it('should return a URL with an escaped equals sign in a flag value as its main URL', () => {
       const value = 'https://example.com/items?item%3D'
@@ -11131,11 +12489,14 @@ describe('defineTable', () => {
       expect(flagged.getMainUrl(value)).toBe(value)
     })
 
-    it('should return a URL with an escaped entity prefix in a passed name as its main URL', () => {
-      const value = 'https://example.com/search?q=1&amp%3Bx=2'
+    itBoth(
+      'should return a URL with an escaped entity prefix in a passed name as its main URL',
+      () => {
+        const value = 'https://example.com/search?q=1&amp%3Bx=2'
 
-      expect(entitySearches.getMainUrl(value)).toBe(value)
-    })
+        expect(entitySearches.getMainUrl(value)).toBe(value)
+      },
+    )
   })
 
   describe('with a host that ends in a dot', () => {
@@ -12128,20 +13489,23 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should read &amp; on a host without the www a row writes under the ampersand entity mark', () => {
-      const table = defineTable(
-        [{ key: 'feed', main: 'https://www.example.com/Feed.ashx{?id,guid}' }],
-        { lenient: { hostWww: true, ampersandEntity: true } },
-      )
-      const value = 'https://example.com/Feed.ashx?id=7&amp;guid=a1b2'
-      const expected: UrlValues = {
-        id: '7',
-        guid: 'a1b2',
-      }
-      const match = table.readUrl(value)
+    itBoth(
+      'should read &amp; on a host without the www a row writes under the ampersand entity mark',
+      () => {
+        const table = defineTable(
+          [{ key: 'feed', main: 'https://www.example.com/Feed.ashx{?id,guid}' }],
+          { lenient: { hostWww: true, ampersandEntity: true } },
+        )
+        const value = 'https://example.com/Feed.ashx?id=7&amp;guid=a1b2'
+        const expected: UrlValues = {
+          id: '7',
+          guid: 'a1b2',
+        }
+        const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
-    })
+        expect(match?.values).toEqual(expected)
+      },
+    )
   })
 
   describe('with fixed text the template spells itself', () => {
@@ -12153,34 +13517,34 @@ describe('defineTable', () => {
       { key: 'path', main: 'https://example.com/n/a%2Bb/{v}' },
     ])
 
-    it('should build a plus in fixed query text as the template writes it', () => {
+    itBoth('should build a plus in fixed query text as the template writes it', () => {
       const value = { v: '1' }
       const expected = 'https://example.com/plus?a+b=1&v=1'
 
       expect(spelled.buildUrl('plus', value)).toBe(expected)
     })
 
-    it('should return a URL with a plus in a fixed name as its own main URL', () => {
+    itBoth('should return a URL with a plus in a fixed name as its own main URL', () => {
       const value = 'https://example.com/plus?a+b=1&v=1'
 
       expect(spelled.getMainUrl(value)).toBe(value)
     })
 
-    it('should write a stray percent sign of fixed query text escaped', () => {
+    itBoth('should write a stray percent sign of fixed query text escaped', () => {
       const value = 'https://example.com/percent?f=a%b&v=1'
       const expected = 'https://example.com/percent?f=a%25b&v=1'
 
       expect(spelled.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a fixed name the template escapes as a pretty build does', () => {
+    itBoth('should write a fixed name the template escapes as a pretty build does', () => {
       const value = 'https://example.com/escaped?a%41b=1&v=1'
       const expected = 'https://example.com/escaped?aAb=1&v=1'
 
       expect(spelled.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write a stray percent sign of a fixed name escaped', () => {
+    itBoth('should write a stray percent sign of a fixed name escaped', () => {
       const value = 'https://example.com/named?a%b=1&v=1'
       const expected = 'https://example.com/named?a%25b=1&v=1'
 
@@ -12220,49 +13584,58 @@ describe('defineTable', () => {
       { key: 'theme', main: 'http://example.com/theme/{id}/rss' },
     ])
 
-    it('should not mark fixed text of a query value written with an escape as exact', () => {
+    itBoth('should not mark fixed text of a query value written with an escape as exact', () => {
       const value = 'https://example.com/rss?q=by%3Aalice'
       const match = escapedFixed.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should write fixed text of an alias query value as the main URL writes it', () => {
+    itBoth('should write fixed text of an alias query value as the main URL writes it', () => {
       const value = 'https://example.com/rss?q=by%3Aalice'
       const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write fixed text of a main URL query value as its template writes it', () => {
+    itBoth('should write fixed text of a main URL query value as its template writes it', () => {
       const value = 'https://example.com/rss?type=post&q=by%3Aalice%20sort%3Atime'
       const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
 
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write fixed text of a query value with an escape in lowercase hex as its template writes it', () => {
-      const value = 'https://example.com/rss?type=post&q=by%3aalice%20sort%3atime'
-      const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
+    itBoth(
+      'should write fixed text of a query value with an escape in lowercase hex as its template writes it',
+      () => {
+        const value = 'https://example.com/rss?type=post&q=by%3aalice%20sort%3atime'
+        const expected = 'https://example.com/rss?type=post&q=by:alice%20sort:time'
 
-      expect(escapedFixed.getMainUrl(value)).toBe(expected)
-    })
+        expect(escapedFixed.getMainUrl(value)).toBe(expected)
+      },
+    )
 
-    it('should decode an escaped reserved character of a query value beside an escaped fixed value', () => {
-      const value = 'https://example.com/search?q=Hello%21&alt=%72ss'
-      const expected = 'https://example.com/search?q=Hello!&alt=rss'
+    itBoth(
+      'should decode an escaped reserved character of a query value beside an escaped fixed value',
+      () => {
+        const value = 'https://example.com/search?q=Hello%21&alt=%72ss'
+        const expected = 'https://example.com/search?q=Hello!&alt=rss'
 
-      expect(escapedFixed.getMainUrl(value)).toBe(expected)
-    })
+        expect(escapedFixed.getMainUrl(value)).toBe(expected)
+      },
+    )
 
-    it('should decode an escaped equals sign of a query value beside an escaped fixed value', () => {
-      const value = 'https://example.com/search?q=a%3Db&alt=%72ss'
-      const expected = 'https://example.com/search?q=a=b&alt=rss'
+    itBoth(
+      'should decode an escaped equals sign of a query value beside an escaped fixed value',
+      () => {
+        const value = 'https://example.com/search?q=a%3Db&alt=%72ss'
+        const expected = 'https://example.com/search?q=a=b&alt=rss'
 
-      expect(escapedFixed.getMainUrl(value)).toBe(expected)
-    })
+        expect(escapedFixed.getMainUrl(value)).toBe(expected)
+      },
+    )
 
-    it('should write a fixed value of an alias as the main URL writes it', () => {
+    itBoth('should write a fixed value of an alias as the main URL writes it', () => {
       const value = 'https://example.com/files/app/rss?path=%2F'
       const expected = 'https://example.com/files/app/rss'
 
@@ -12345,12 +13718,15 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(false)
     })
 
-    it('should keep an escaped reserved character of a path value in the main URL of a loose read', () => {
-      const value = 'https://example.com/files/c%2B%2B/rss?path=%2F'
-      const expected = 'https://example.com/files/c%2B%2B/rss'
+    itBoth(
+      'should keep an escaped reserved character of a path value in the main URL of a loose read',
+      () => {
+        const value = 'https://example.com/files/c%2B%2B/rss?path=%2F'
+        const expected = 'https://example.com/files/c%2B%2B/rss'
 
-      expect(escapedFixed.getMainUrl(value)).toBe(expected)
-    })
+        expect(escapedFixed.getMainUrl(value)).toBe(expected)
+      },
+    )
 
     it('should keep a plus sign in a query value as a space in the main URL', () => {
       const value = 'https://example.com/rss?q=by%3Aalice+bob'
@@ -12359,35 +13735,41 @@ describe('defineTable', () => {
       expect(escapedFixed.getMainUrl(value)).toBe(expected)
     })
 
-    it('should return undefined for fixed text written with an escape in another case', () => {
+    itBoth('should return undefined for fixed text written with an escape in another case', () => {
       const value = 'https://example.com/rss?q=BY%3Aalice'
 
       expect(escapedFixed.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined for a fixed value of the main URL in another case read through an alias', () => {
-      const value = 'https://example.com/rss?type=Post&q=by:alice'
+    itBoth(
+      'should return undefined for a fixed value of the main URL in another case read through an alias',
+      () => {
+        const value = 'https://example.com/rss?type=Post&q=by:alice'
 
-      expect(escapedFixed.readUrl(value)).toBeUndefined()
-    })
+        expect(escapedFixed.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should mark a fixed value of the main URL in another case read through an alias as lenient under the text case mark', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'posts',
-            main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
-            aliases: ['https://example.com/rss?q=by:{user}'],
-          },
-        ],
-        { lenient: { textCase: true } },
-      )
-      const value = 'https://example.com/rss?type=Post&q=by:alice'
-      const match = table.readUrl(value)
+    itBoth(
+      'should mark a fixed value of the main URL in another case read through an alias as lenient under the text case mark',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'posts',
+              main: 'https://example.com/rss?type=post&q=by:{user} sort:time',
+              aliases: ['https://example.com/rss?q=by:{user}'],
+            },
+          ],
+          { lenient: { textCase: true } },
+        )
+        const value = 'https://example.com/rss?type=Post&q=by:alice'
+        const match = table.readUrl(value)
 
-      expect(match?.isExactMatch).toBe(false)
-      expect(match?.isLenientMatch).toBe(true)
-    })
+        expect(match?.isExactMatch).toBe(false)
+        expect(match?.isLenientMatch).toBe(true)
+      },
+    )
 
     it('should write http in the main URL of escaped fixed text of a template that writes http', () => {
       const value = 'https://example.com/t%68eme/1/rss'
@@ -12398,7 +13780,7 @@ describe('defineTable', () => {
   })
 
   describe('with rows that differ by a checked value', () => {
-    it('should read the main URL of a row behind another row with a checked value', () => {
+    itBoth('should read the main URL of a row behind another row with a checked value', () => {
       const value = 'https://example.com/feed?format=rss_200'
       const expected = 'rss'
       const match = versions.readUrl(value)
@@ -12406,7 +13788,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a value the check of a later row takes', () => {
+    itBoth('should read a value the check of a later row takes', () => {
       const value = 'https://example.com/feed?format=rss2'
       const expected = 'rss'
       const match = versions.readUrl(value)
@@ -12414,7 +13796,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should write a value the check of a later row takes as that row writes it', () => {
+    itBoth('should write a value the check of a later row takes as that row writes it', () => {
       const value = 'https://example.com/feed?format=rss2'
       const expected = 'https://example.com/feed?format=rss_200'
 
@@ -12435,7 +13817,7 @@ describe('defineTable', () => {
       expect(checkedPaths.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a row whose parameter name is in another letter case', () => {
+    itBoth('should read a row whose parameter name is in another letter case', () => {
       const value = 'https://example.com/feed?format=rss_200'
       const expected = 'rss'
       const match = checkedNameCase.readUrl(value)
@@ -12443,14 +13825,17 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read the main URL of a row behind an alias on any host with a checked value', () => {
-      const value = 'https://www.example.com/pool?id=1&format=rss_200'
-      const match = hostVersions.readUrl(value)
+    itBoth(
+      'should read the main URL of a row behind an alias on any host with a checked value',
+      () => {
+        const value = 'https://www.example.com/pool?id=1&format=rss_200'
+        const match = hostVersions.readUrl(value)
 
-      expect(match?.isAliasMatch).toBe(false)
-    })
+        expect(match?.isAliasMatch).toBe(false)
+      },
+    )
 
-    it('should write the main URL of an alias behind an alias with a checked value', () => {
+    itBoth('should write the main URL of an alias behind an alias with a checked value', () => {
       const value = 'https://api.example.com/pool?format=rss_200&id=1&lang=en-us'
       const expected = 'https://www.example.com/pool?id=1&format=rss_200&lang=en-us'
 
@@ -12515,7 +13900,7 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a URL by the earlier row whose parameter name is a letter shorter', () => {
+    itBoth('should read a URL by the earlier row whose parameter name is a letter shorter', () => {
       const value = 'https://example.com/feed?channel_id=UC1&playlist_id=PL1'
       const expected = 'channel'
       const match = nameTwins.readUrl(value)
@@ -12523,99 +13908,114 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should pass a value the check refuses to an alias of the same row of another shape', () => {
-      const table = defineTable(
-        [
+    itBoth(
+      'should pass a value the check refuses to an alias of the same row of another shape',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'video',
+              main: 'https://example.com/embed/{videoId}{?start}',
+              aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
+            },
+          ],
+          { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
+        )
+        const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s'
+        const expected: ReadValues<typeof table> = {
+          scheme: 'https',
+          host: 'example.com',
+          videoId: 'dQw4w9WgXcQ',
+          settings: 't=6s',
+        }
+        const match = table.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      },
+    )
+
+    itBoth(
+      'should pass a value the check refuses to an alias of the same row that leaves out a value no check refuses',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'video',
+              main: 'https://example.com/embed/{videoId}{?start}',
+              aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
+            },
+          ],
+          { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
+        )
+        const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s?start=10'
+        const expected: ReadValues<typeof table> = {
+          scheme: 'https',
+          host: 'example.com',
+          videoId: 'dQw4w9WgXcQ',
+          settings: 't=6s',
+        }
+        const match = table.readUrl(value)
+
+        expect(match?.values).toEqual(expected)
+      },
+    )
+
+    itBoth(
+      'should return undefined for two values the checks refuse beside an alias of the same row that names one',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'video',
+              main: 'https://example.com/embed/{videoId}{?start}',
+              aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
+            },
+          ],
           {
-            key: 'video',
-            main: 'https://example.com/embed/{videoId}{?start}',
-            aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
+            hosts: { exact: ['example.com'] },
+            checks: { videoId: videoIdRegex, start: digitsRegex },
           },
-        ],
-        { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
-      )
-      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s'
-      const expected: ReadValues<typeof table> = {
-        scheme: 'https',
-        host: 'example.com',
-        videoId: 'dQw4w9WgXcQ',
-        settings: 't=6s',
-      }
-      const match = table.readUrl(value)
+        )
+        const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s?start=ten'
 
-      expect(match?.values).toEqual(expected)
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should pass a value the check refuses to an alias of the same row that leaves out a value no check refuses', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'video',
-            main: 'https://example.com/embed/{videoId}{?start}',
-            aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
-          },
-        ],
-        { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
-      )
-      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s?start=10'
-      const expected: ReadValues<typeof table> = {
-        scheme: 'https',
-        host: 'example.com',
-        videoId: 'dQw4w9WgXcQ',
-        settings: 't=6s',
-      }
-      const match = table.readUrl(value)
+    itBoth(
+      'should return undefined for a value the check refuses beside a template of the same row that does not name it',
+      () => {
+        const table = defineTable(
+          [
+            {
+              key: 'events',
+              main: '{scheme}://{host}/events.atom',
+              aliases: ['{scheme}://{host}/events.atom?locale={locale}'],
+            },
+          ],
+          { hosts: { exact: ['example.com'] }, checks: { locale: regionLocaleRegex } },
+        )
+        const value = 'https://example.com/events.atom?locale=1'
 
-      expect(match?.values).toEqual(expected)
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should return undefined for two values the checks refuse beside an alias of the same row that names one', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'video',
-            main: 'https://example.com/embed/{videoId}{?start}',
-            aliases: ['{scheme}://{host}/embed/{videoId}&{settings}'],
-          },
-        ],
-        {
-          hosts: { exact: ['example.com'] },
-          checks: { videoId: videoIdRegex, start: digitsRegex },
-        },
-      )
-      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s?start=ten'
+    itBoth(
+      'should return undefined for a value the check refuses beside a later row of another key and shape',
+      () => {
+        const table = defineTable(
+          [
+            { key: 'video', main: 'https://example.com/embed/{videoId}{?start}' },
+            { key: 'settings', main: '{scheme}://{host}/embed/{videoId}&{settings}' },
+          ],
+          { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
+        )
+        const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
-
-    it('should return undefined for a value the check refuses beside a template of the same row that does not name it', () => {
-      const table = defineTable(
-        [
-          {
-            key: 'events',
-            main: '{scheme}://{host}/events.atom',
-            aliases: ['{scheme}://{host}/events.atom?locale={locale}'],
-          },
-        ],
-        { hosts: { exact: ['example.com'] }, checks: { locale: regionLocaleRegex } },
-      )
-      const value = 'https://example.com/events.atom?locale=1'
-
-      expect(table.readUrl(value)).toBeUndefined()
-    })
-
-    it('should return undefined for a value the check refuses beside a later row of another key and shape', () => {
-      const table = defineTable(
-        [
-          { key: 'video', main: 'https://example.com/embed/{videoId}{?start}' },
-          { key: 'settings', main: '{scheme}://{host}/embed/{videoId}&{settings}' },
-        ],
-        { hosts: { exact: ['example.com'] }, checks: { videoId: videoIdRegex } },
-      )
-      const value = 'https://example.com/embed/dQw4w9WgXcQ&t=6s'
-
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
   })
 
   describe('with a pattern as a check', () => {
@@ -12719,7 +14119,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should read a pattern in a shared query value across a slash', () => {
+    itBoth('should read a pattern in a shared query value across a slash', () => {
       const table = defineTable(
         [{ key: 'search', main: 'https://example.com/search?q={board}-{user}' }],
         {
@@ -12813,14 +14213,14 @@ describe('defineTable', () => {
       expect(checkedByRegex.buildUrl('item', value)).toBeUndefined()
     })
 
-    it('should write the main URL of a value the pattern takes', () => {
+    itBoth('should write the main URL of a value the pattern takes', () => {
       const value = 'https://example.com/item?id=123'
       const expected = 'https://example.com/items/123'
 
       expect(checkedByRegex.getMainUrl(value)).toBe(expected)
     })
 
-    it('should write no main URL of a value the pattern refuses', () => {
+    itBoth('should write no main URL of a value the pattern refuses', () => {
       const value = 'https://example.com/item?id=alice'
 
       expect(checkedByRegex.getMainUrl(value)).toBeUndefined()
@@ -12942,7 +14342,7 @@ describe('defineTable', () => {
   })
 
   describe('with a URL read twice', () => {
-    it('should not let an edit of the values read change the next read', () => {
+    itBoth('should not let an edit of the values read change the next read', () => {
       const value = 'https://example.com/items?id=5'
       const expected: ReadValues<typeof moved> = { id: '5' }
       const match = moved.readUrl(value)
@@ -12956,7 +14356,7 @@ describe('defineTable', () => {
       expect(nextMatch?.values).toEqual(expected)
     })
 
-    it('should ask a check again for a URL it read before', () => {
+    itBoth('should ask a check again for a URL it read before', () => {
       const state = { isAllowed: true }
       const table = defineTable([{ key: 'item', main: 'https://example.com/items?id={id}' }], {
         checks: { id: () => state.isAllowed },
@@ -12969,7 +14369,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should write the main URL of a URL it read before', () => {
+    itBoth('should write the main URL of a URL it read before', () => {
       const value = 'https://example.com/item/5'
       const expected = 'https://example.com/items?id=5'
 
@@ -13020,15 +14420,18 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should write a path value with a percent sign read from a path into a query once', () => {
-      const value = 'https://example.com/tag/100%25'
-      const expected = 'https://example.com/data/rss?tag=100%25'
-      const match = tags.readUrl(value)
+    itBoth(
+      'should write a path value with a percent sign read from a path into a query once',
+      () => {
+        const value = 'https://example.com/tag/100%25'
+        const expected = 'https://example.com/data/rss?tag=100%25'
+        const match = tags.readUrl(value)
 
-      expect(tags.buildUrl('tag-feed', match?.values)).toBe(expected)
-    })
+        expect(tags.buildUrl('tag-feed', match?.values)).toBe(expected)
+      },
+    )
 
-    it('should write a path value with a slash read from a path into a query once', () => {
+    itBoth('should write a path value with a slash read from a path into a query once', () => {
       const value = 'https://example.com/tag/a%2Fb'
       const expected = 'https://example.com/data/rss?tag=a/b'
       const match = tags.readUrl(value)
@@ -13079,7 +14482,7 @@ describe('defineTable', () => {
       expect(tags.buildUrl('tag', value)).toBe(expected)
     })
 
-    it('should read a query value with a percent sign and an ampersand decoded', () => {
+    itBoth('should read a query value with a percent sign and an ampersand decoded', () => {
       const value = 'https://example.com/data/rss?tag=R%26D%20100%25'
       const expected: ReadValues<typeof tags> = { tag: 'R&D 100%' }
       const match = tags.readUrl(value)
@@ -13087,7 +14490,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should write a query value with a percent sign and an ampersand once', () => {
+    itBoth('should write a query value with a percent sign and an ampersand once', () => {
       const value = { tag: 'R&D 100%' }
       const expected = 'https://example.com/data/rss?tag=R%26D%20100%25'
 
@@ -13358,7 +14761,7 @@ describe('defineTable', () => {
   })
 
   describe('with a reserved value in front of fixed text', () => {
-    it('should read the segments up to the fixed text as written', () => {
+    itBoth('should read the segments up to the fixed text as written', () => {
       const value = 'https://example.com/raw/a%20b/c%2Fd/feed.xml?page=2'
       const expected: UrlValues = {
         path: 'a%20b/c%2Fd',
@@ -13401,7 +14804,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read the rest of the URL behind fixed text inside a segment', () => {
+    itBoth('should read the rest of the URL behind fixed text inside a segment', () => {
       const value = 'https://link.example.com/go/url:https://example.org/a?b=1#c'
       const expected: UrlValues = {
         url: 'https://example.org/a?b=1#c',
@@ -13411,7 +14814,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read the value behind fixed text written with an escape', () => {
+    itBoth('should read the value behind fixed text written with an escape', () => {
       const value = 'https://link.example.com/go/url%3Ahttps://example.org/a?b=1'
       const expected: UrlValues = {
         url: 'https://example.org/a?b=1',
@@ -13421,7 +14824,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should leave the query to a template that writes one', () => {
+    itBoth('should leave the query to a template that writes one', () => {
       const value = 'https://keyed.example.com/a/b/get?key=1'
       const expected: UrlValues = {
         path: 'a/b',
@@ -13438,7 +14841,7 @@ describe('defineTable', () => {
       expect(files.readUrl(value)).toBeUndefined()
     })
 
-    it('should rewrite an alias to a main URL that has no place for the value', () => {
+    itBoth('should rewrite an alias to a main URL that has no place for the value', () => {
       const value = 'https://go.example.com/https://example.org/feed?page=2#top'
       const expected = 'https://home.example.com/start'
 
@@ -13477,7 +14880,7 @@ describe('defineTable', () => {
       expect(files.readUrl(value)).toBeUndefined()
     })
 
-    it('should build the value in front of the fixed text', () => {
+    itBoth('should build the value in front of the fixed text', () => {
       const value = {
         path: 'a%20b/c%2Fd',
         page: '2',
@@ -13497,7 +14900,7 @@ describe('defineTable', () => {
       expect(files.buildUrl('file', value)).toBe(expected)
     })
 
-    it('should build a value whose question mark starts the query', () => {
+    itBoth('should build a value whose question mark starts the query', () => {
       const value = {
         path: 'a?b',
       }
@@ -13745,35 +15148,35 @@ describe('defineTable', () => {
   })
 
   describe('with an alias whose main URL names a parameter the alias does not', () => {
-    it('should rewrite the alias keeping an optional parameter of the main URL', () => {
+    itBoth('should rewrite the alias keeping an optional parameter of the main URL', () => {
       const value = 'https://old.example.com/alice/feed?page=3'
       const expected = 'https://example.com/@alice/feed.xml?page=3'
 
       expect(keptAliases.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite the alias keeping only the parameters the main URL names', () => {
+    itBoth('should rewrite the alias keeping only the parameters the main URL names', () => {
       const value = 'https://old.example.com/alice/feed?page=3&utm_source=newsletter'
       const expected = 'https://example.com/@alice/feed.xml?page=3'
 
       expect(keptAliases.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite the alias keeping a parameter behind the fixed query', () => {
+    itBoth('should rewrite the alias keeping a parameter behind the fixed query', () => {
       const value = 'https://old.example.com/comments?page=3'
       const expected = 'https://example.com/comments?alt=rss&page=3'
 
       expect(keptAliases.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite the alias keeping its query as the passed query', () => {
+    itBoth('should rewrite the alias keeping its query as the passed query', () => {
       const value = 'https://old.example.com/search?tag=news'
       const expected = 'https://example.com/search?tag=news'
 
       expect(keptAliases.getMainUrl(value)).toBe(expected)
     })
 
-    it('should rewrite no alias whose values leave a value of the main URL empty', () => {
+    itBoth('should rewrite no alias whose values leave a value of the main URL empty', () => {
       const table = defineTable([
         {
           key: 'feed',
@@ -14288,14 +15691,19 @@ describe('defineTable', () => {
       { checks: { name: caseFreeLettersRegex, id: digitsRegex } },
     )
 
-    it('should read a query name escaped in front of an open tail where the row writes it plain', () => {
-      const value = 'https://example.com/blog?%69d=12'
-      const expected: ReadValues<typeof table> = { id: '12' }
-      const table = defineTable([{ key: 'blog', main: 'https://example.com/blog{/tail*}?id={id}' }])
-      const match = table.readUrl(value)
+    itBoth(
+      'should read a query name escaped in front of an open tail where the row writes it plain',
+      () => {
+        const value = 'https://example.com/blog?%69d=12'
+        const expected: ReadValues<typeof table> = { id: '12' }
+        const table = defineTable([
+          { key: 'blog', main: 'https://example.com/blog{/tail*}?id={id}' },
+        ])
+        const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
-    })
+        expect(match?.values).toEqual(expected)
+      },
+    )
 
     it('should return no main URL for a URL behind the open tail of a template with no path', () => {
       const value = 'https://example.com/about/team'
@@ -14312,25 +15720,31 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should read a query name in another case at a site root as lenient under the text case mark', () => {
-      const table = defineTable([{ key: 'tag', main: 'https://example.com{/tail*}?tag={tag}' }], {
-        lenient: { textCase: true },
-      })
-      const value = 'https://example.com/?Tag=photography'
-      const match = table.readUrl(value)
+    itBoth(
+      'should read a query name in another case at a site root as lenient under the text case mark',
+      () => {
+        const table = defineTable([{ key: 'tag', main: 'https://example.com{/tail*}?tag={tag}' }], {
+          lenient: { textCase: true },
+        })
+        const value = 'https://example.com/?Tag=photography'
+        const match = table.readUrl(value)
 
-      expect(match?.isLenientMatch).toBe(true)
-    })
+        expect(match?.isLenientMatch).toBe(true)
+      },
+    )
 
-    it('should read fixed query text in another case at a site root as lenient under the text case mark', () => {
-      const table = defineTable([{ key: 'feed', main: 'https://example.com{/tail*}?type=rss' }], {
-        lenient: { textCase: true },
-      })
-      const value = 'https://example.com/?TYPE=rss'
-      const match = table.readUrl(value)
+    itBoth(
+      'should read fixed query text in another case at a site root as lenient under the text case mark',
+      () => {
+        const table = defineTable([{ key: 'feed', main: 'https://example.com{/tail*}?type=rss' }], {
+          lenient: { textCase: true },
+        })
+        const value = 'https://example.com/?TYPE=rss'
+        const match = table.readUrl(value)
 
-      expect(match?.isLenientMatch).toBe(true)
-    })
+        expect(match?.isLenientMatch).toBe(true)
+      },
+    )
 
     it('should read a flag name in another case at a site root as lenient under the text case mark', () => {
       const table = defineTable(
@@ -14364,27 +15778,33 @@ describe('defineTable', () => {
       expect(match?.isLenientMatch).toBe(true)
     })
 
-    it('should not read a fixed query value in another case behind which a tail follows', () => {
-      const table = defineTable([
-        { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' },
-      ])
-      const value = 'https://example.com/topics/news/page/2?format=RSS'
+    itBoth(
+      'should not read a fixed query value in another case behind which a tail follows',
+      () => {
+        const table = defineTable([
+          { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' },
+        ])
+        const value = 'https://example.com/topics/news/page/2?format=RSS'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
-    it('should read a fixed query value in another case behind which a tail follows as lenient under the text case mark', () => {
-      const table = defineTable(
-        [{ key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' }],
-        { lenient: { textCase: true } },
-      )
-      const value = 'https://example.com/topics/news/page/2?format=RSS'
-      const match = table.readUrl(value)
+    itBoth(
+      'should read a fixed query value in another case behind which a tail follows as lenient under the text case mark',
+      () => {
+        const table = defineTable(
+          [{ key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' }],
+          { lenient: { textCase: true } },
+        )
+        const value = 'https://example.com/topics/news/page/2?format=RSS'
+        const match = table.readUrl(value)
 
-      expect(match?.isLenientMatch).toBe(true)
-    })
+        expect(match?.isLenientMatch).toBe(true)
+      },
+    )
 
-    it('should not read a query name in another case behind which a tail follows', () => {
+    itBoth('should not read a query name in another case behind which a tail follows', () => {
       const table = defineTable([
         { key: 'topic', main: 'https://example.com/topics/{topic}{/tail*}?format=rss' },
       ])
@@ -14393,14 +15813,17 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should not read fixed text beside a query value in another case behind which a tail follows', () => {
-      const table = defineTable([
-        { key: 'search', main: 'https://example.com/topics/{topic}{/tail*}?q=by:{user}' },
-      ])
-      const value = 'https://example.com/topics/news/page/2?q=BY:alice'
+    itBoth(
+      'should not read fixed text beside a query value in another case behind which a tail follows',
+      () => {
+        const table = defineTable([
+          { key: 'search', main: 'https://example.com/topics/{topic}{/tail*}?q=by:{user}' },
+        ])
+        const value = 'https://example.com/topics/news/page/2?q=BY:alice'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should not read a flag name in another case behind which a tail follows', () => {
       const table = defineTable([
@@ -14717,7 +16140,7 @@ describe('defineTable', () => {
       expect(values).toEqual(expected)
     })
 
-    it('should read a URL under a base with no base path', () => {
+    itBoth('should read a URL under a base with no base path', () => {
       const value = 'https://example.org/viewtopic.php?t=5'
       const options = { base: [] }
       const expected: BoardMatch = {
@@ -14765,7 +16188,7 @@ describe('defineTable', () => {
       expect(boards.readUrl(value, communityBase)).toBeUndefined()
     })
 
-    it('should read a query value under a base', () => {
+    itBoth('should read a query value under a base', () => {
       const value = 'https://example.org/community/viewtopic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
@@ -14790,7 +16213,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query name under a base', () => {
+    itBoth('should read an optional query name under a base', () => {
       const table = defineTable([
         { key: 'image', main: '{scheme}://{host}{/base*}/_next/image{?url}' },
       ])
@@ -14846,7 +16269,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build a URL under the root from the values read', () => {
+    itBoth('should build a URL under the root from the values read', () => {
       const value = 'https://example.org/community/topic/5'
       const expected = 'https://example.org/community/viewtopic.php?t=5'
       const match = boards.readUrl(value, communityBase)
@@ -14868,19 +16291,19 @@ describe('defineTable', () => {
       expect(boards.readUrl(value, options)).toBeUndefined()
     })
 
-    it('should return undefined for a base segment that differs by a space', () => {
+    itBoth('should return undefined for a base segment that differs by a space', () => {
       const value = 'https://example.org/community%20/viewtopic.php?t=5'
 
       expect(boards.readUrl(value, communityBase)).toBeUndefined()
     })
 
-    it('should return undefined for a value its check refuses under a base', () => {
+    itBoth('should return undefined for a value its check refuses under a base', () => {
       const value = 'https://example.org/community/viewtopic.php?t=latest'
 
       expect(boards.readUrl(value, communityBase)).toBeUndefined()
     })
 
-    it('should read under the base given and not under the one the URL shows', () => {
+    itBoth('should read under the base given and not under the one the URL shows', () => {
       const value = 'https://example.org/community/viewtopic.php?t=5'
       const options = {
         base: [],
@@ -14934,7 +16357,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should return undefined for a base given with SS for the ß the URL writes', () => {
+    itBoth('should return undefined for a base given with SS for the ß the URL writes', () => {
       const table = defineTable([
         { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
       ])
@@ -14956,7 +16379,7 @@ describe('defineTable', () => {
       expect(values).toEqual(expected)
     })
 
-    it('should return undefined for a URL that is not http', () => {
+    itBoth('should return undefined for a URL that is not http', () => {
       const value = 'ftp://example.org/viewtopic.php?t=5'
 
       expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
@@ -15014,7 +16437,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value2, anyHostOptions)).toBeUndefined()
     })
 
-    it('should find a base with no base path', () => {
+    itBoth('should find a base with no base path', () => {
       const value = 'https://example.org/viewtopic.php?t=5'
       const expected: BoardMatch = {
         key: 'topic',
@@ -15037,7 +16460,7 @@ describe('defineTable', () => {
       expect(boards.readUrl(value, anyHostOptions)).toEqual(expected)
     })
 
-    it('should find a base with one segment of base path', () => {
+    itBoth('should find a base with one segment of base path', () => {
       const value = 'https://example.org/community/viewtopic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
@@ -15050,7 +16473,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should find a base with two segments of base path', () => {
+    itBoth('should find a base with two segments of base path', () => {
       const value = 'https://example.org/sites/community/viewtopic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
@@ -15063,7 +16486,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should find a base with eight segments of base path', () => {
+    itBoth('should find a base with eight segments of base path', () => {
       const value = 'https://example.org/a/b/c/d/e/f/g/h/viewtopic.php?t=5'
       const expected: ReadValues<typeof topicBoards> = {
         topicId: '5',
@@ -15076,13 +16499,13 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should return undefined for a base of nine segments', () => {
+    itBoth('should return undefined for a base of nine segments', () => {
       const value = 'https://example.org/a/b/c/d/e/f/g/h/i/viewtopic.php?t=5'
 
       expect(topicBoards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
 
-    it('should find a base with a port', () => {
+    itBoth('should find a base with a port', () => {
       const value = 'https://example.org:8080/community/viewtopic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
@@ -15095,7 +16518,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should return a base path with an escape as the URL writes it', () => {
+    itBoth('should return a base path with an escape as the URL writes it', () => {
       const value = 'https://example.org/%7Ealice/viewtopic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
@@ -15139,13 +16562,16 @@ describe('defineTable', () => {
       expect(match?.key).toBe(expected)
     })
 
-    it('should read a row with fixed text under a longer root written before a row of an open tail alone', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=5'
-      const expected = 'topic'
-      const match = openBoards.readUrl(value, anyHostOptions)
+    itBoth(
+      'should read a row with fixed text under a longer root written before a row of an open tail alone',
+      () => {
+        const value = 'https://example.org/community/viewtopic.php?t=5'
+        const expected = 'topic'
+        const match = openBoards.readUrl(value, anyHostOptions)
 
-      expect(match?.key).toBe(expected)
-    })
+        expect(match?.key).toBe(expected)
+      },
+    )
 
     it('should read a row of values alone where no row with fixed text reads the URL', () => {
       const value = 'https://example.org/staff/alice'
@@ -15171,7 +16597,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query name', () => {
+    itBoth('should read an optional query name', () => {
       const table = defineTable([
         { key: 'image', main: '{scheme}://{host}{/base*}/_next/image{?url}' },
       ])
@@ -15186,7 +16612,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query name behind a fixed query', () => {
+    itBoth('should read an optional query name behind a fixed query', () => {
       const table = defineTable([
         { key: 'search', main: '{scheme}://{host}{/base*}/feed?type=rss{&q}' },
       ])
@@ -15201,7 +16627,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query name behind an open tail', () => {
+    itBoth('should read an optional query name behind an open tail', () => {
       const table = defineTable([
         { key: 'tag', main: '{scheme}://{host}{/base*}/tag{/tail*}{?page}' },
       ])
@@ -15216,7 +16642,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read an optional query name of an alias', () => {
+    itBoth('should read an optional query name of an alias', () => {
       const table = defineTable([
         {
           key: 'feed',
@@ -15235,7 +16661,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should build a URL under the base it finds from the values read', () => {
+    itBoth('should build a URL under the base it finds from the values read', () => {
       const value = 'https://example.org/community/topic/5'
       const expected = 'https://example.org/community/viewtopic.php?t=5'
       const match = boards.readUrl(value, anyHostOptions)
@@ -15244,7 +16670,7 @@ describe('defineTable', () => {
       expect(topicUrl).toBe(expected)
     })
 
-    it('should return undefined for a value its check refuses under every base', () => {
+    itBoth('should return undefined for a value its check refuses under every base', () => {
       const value = 'https://example.org/community/viewtopic.php?t=latest'
 
       expect(topicBoards.readUrl(value, anyHostOptions)).toBeUndefined()
@@ -15268,13 +16694,13 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should return undefined on a table without hosts read with no option', () => {
+    itBoth('should return undefined on a table without hosts read with no option', () => {
       const value = 'https://example.org/community/viewtopic.php?t=5'
 
       expect(boards.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined on a table without hosts read with the option off', () => {
+    itBoth('should return undefined on a table without hosts read with the option off', () => {
       const value = 'https://example.org/community/viewtopic.php?t=5'
       const options = { isAnyHost: false }
 
@@ -15304,7 +16730,7 @@ describe('defineTable', () => {
       expect(boards.getMainUrl(value)).toBeUndefined()
     })
 
-    it('should try the bases of a path of 20,000 segments', () => {
+    itBoth('should try the bases of a path of 20,000 segments', () => {
       const value = `https://example.org${'/segment'.repeat(20000)}/viewtopic.php?t=5`
 
       expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
@@ -15322,7 +16748,7 @@ describe('defineTable', () => {
       expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
 
-    it('should read a raw base as the URL spells it', () => {
+    itBoth('should read a raw base as the URL spells it', () => {
       const table = defineTable([
         { key: 'topic', main: 'https://{host}{/base*}/viewtopic.php?t={id}' },
       ])
@@ -15333,7 +16759,7 @@ describe('defineTable', () => {
       expect(match?.rawValues).toEqual(expected)
     })
 
-    it('should read no base for a URL whose path has none', () => {
+    itBoth('should read no base for a URL whose path has none', () => {
       const table = defineTable([
         { key: 'topic', main: 'https://{host}{/base*}/viewtopic.php?t={id}' },
       ])
@@ -15347,7 +16773,7 @@ describe('defineTable', () => {
       expect(names).toEqual(expected)
     })
 
-    it('should read a URL without a base as no lenient match under the slash run mark', () => {
+    itBoth('should read a URL without a base as no lenient match under the slash run mark', () => {
       const table = defineTable(
         [{ key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={id}' }],
         { lenient: { slashRun: true } },
@@ -15397,7 +16823,7 @@ describe('defineTable', () => {
       expect(values).toEqual(expected)
     })
 
-    it('should read a base into raw values as the URL writes it', () => {
+    itBoth('should read a base into raw values as the URL writes it', () => {
       const table = defineTable([
         { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
       ])
@@ -15408,7 +16834,7 @@ describe('defineTable', () => {
       expect(rawValues?.base).toEqual(expected)
     })
 
-    it('should keep the base of a match apart from the next table reading the same URL', () => {
+    itBoth('should keep the base of a match apart from the next table reading the same URL', () => {
       const topics = defineTable([
         { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
       ])
@@ -15432,7 +16858,7 @@ describe('defineTable', () => {
       expect(threadRawBase).toEqual(expected)
     })
 
-    it('should keep the base of a match apart from the next read of the same URL', () => {
+    itBoth('should keep the base of a match apart from the next read of the same URL', () => {
       const table = defineTable([
         { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
       ])
@@ -15533,28 +16959,28 @@ describe('defineTable', () => {
       expect(profiles.getMainUrl(value, anyHostOptions)).toBe(value)
     })
 
-    it('should keep the base as the URL spells it', () => {
+    itBoth('should keep the base as the URL spells it', () => {
       const value = 'https://example.org/Community/index.php?topic=42'
       const expected = 'https://example.org/Community/viewtopic.php?t=42'
 
       expect(forums.getMainUrl(value, communityBase)).toBe(expected)
     })
 
-    it('should keep the scheme of the URL where the main URL writes it', () => {
+    itBoth('should keep the scheme of the URL where the main URL writes it', () => {
       const value = 'http://example.org/community/index.php?topic=42'
       const expected = 'http://example.org/community/viewtopic.php?t=42'
 
       expect(forums.getMainUrl(value, anyHostOptions)).toBe(expected)
     })
 
-    it('should write a main URL whose main URL is itself', () => {
+    itBoth('should write a main URL whose main URL is itself', () => {
       const value = 'https://example.org/Community/index.php?topic=42'
       const mainUrl = forums.getMainUrl(value, communityBase) ?? ''
 
       expect(forums.getMainUrl(mainUrl, communityBase)).toBe(mainUrl)
     })
 
-    it('should write the main URL strictly under a base', () => {
+    itBoth('should write the main URL strictly under a base', () => {
       const value = 'https://example.org/Community/index.php?topic=a:b'
       const options: UrlMainOptions = { ...communityBase, ...strict }
       const expected = 'https://example.org/Community/viewtopic.php?t=a%3Ab'
@@ -15653,7 +17079,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should type a value the URL can leave out as missing in a check of the row', () => {
+    itBoth('should type a value the URL can leave out as missing in a check of the row', () => {
       const table = defineTable([
         {
           key: 'feed',
@@ -15759,7 +17185,7 @@ describe('defineTable', () => {
       expect(rowChecked.buildUrl('docs', value)).toBe(expected)
     })
 
-    it('should build a URL from an optional value the check of the row takes', () => {
+    itBoth('should build a URL from an optional value the check of the row takes', () => {
       const value = { page: '2' }
       const expected = 'https://example.com/archive?page=2'
 
@@ -15816,7 +17242,7 @@ describe('defineTable', () => {
     })
 
     describe('on rows that share a value of two kinds', () => {
-      it('should read a value the check of the first row takes as that row', () => {
+      itBoth('should read a value the check of the first row takes as that row', () => {
         const value = 'https://example.com/feeds/videos.xml?playlist_id=PL5f3a'
         const expected = 'playlist'
         const match = playlists.readUrl(value)
@@ -15824,7 +17250,7 @@ describe('defineTable', () => {
         expect(match?.key).toBe(expected)
       })
 
-      it('should read a value the check of the first row refuses as the next row', () => {
+      itBoth('should read a value the check of the first row refuses as the next row', () => {
         const value = 'https://example.com/feeds/videos.xml?playlist_id=UULF5f3a'
         const expected = 'videos'
         const match = playlists.readUrl(value)
@@ -15957,18 +17383,21 @@ describe('defineTable', () => {
       return value !== 'www'
     }
 
-    it('should read no row for a value no row lists of a parameter that tells rows apart', () => {
-      const table = defineTable(
-        [
-          { key: 'rss', main: 'https://example.com/feed?alt=rss' },
-          { key: 'page', main: 'https://example.com/{page}' },
-        ],
-        { isFallThrough: true },
-      )
-      const value = 'https://example.com/feed?alt=atom'
+    itBoth(
+      'should read no row for a value no row lists of a parameter that tells rows apart',
+      () => {
+        const table = defineTable(
+          [
+            { key: 'rss', main: 'https://example.com/feed?alt=rss' },
+            { key: 'page', main: 'https://example.com/{page}' },
+          ],
+          { isFallThrough: true },
+        )
+        const value = 'https://example.com/feed?alt=atom'
 
-      expect(table.readUrl(value)).toBeUndefined()
-    })
+        expect(table.readUrl(value)).toBeUndefined()
+      },
+    )
 
     it('should return undefined for a URL the first row refuses by a check as given', () => {
       const table = defineTable(
@@ -16135,7 +17564,7 @@ describe('defineTable', () => {
       expect(fallThroughIssues.readUrl(value)).toBeUndefined()
     })
 
-    it('should return undefined where the parameter refuses every later row too', () => {
+    itBoth('should return undefined where the parameter refuses every later row too', () => {
       const value = 'https://example.com/feed?alt=json'
 
       expect(fallThroughSites.readUrl(value)).toBeUndefined()
@@ -16196,7 +17625,7 @@ describe('defineTable', () => {
       })
     })
 
-    it('should read 300 rows that all refuse a value', () => {
+    itBoth('should read 300 rows that all refuse a value', () => {
       const rows = Array.from({ length: 300 }, (_, index) => {
         return { key: 'item', main: `https://example.com/{username}?id${index}={id}` }
       })
@@ -16207,7 +17636,7 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
-    it('should read 300 rows that a parameter all refuses', () => {
+    itBoth('should read 300 rows that a parameter all refuses', () => {
       const rows = Array.from({ length: 300 }, () => {
         return { key: 'page', main: 'https://example.com/{username}' }
       })
@@ -16485,43 +17914,49 @@ describe('defineTable', () => {
         expect(match?.key).toBe(expected)
       })
 
-      it('should return undefined for a parameter value no row of the key lists', () => {
+      itBoth('should return undefined for a parameter value no row of the key lists', () => {
         const value = 'https://example.com/feed?alt=json'
 
         expect(sameShapeSelected.readUrl(value)).toBeUndefined()
       })
 
-      it('should return undefined for a value the check refuses beside a row of another shape, after a parameter value no row lists', () => {
-        const table = defineTable([
-          { key: 'sports', main: 'https://example.com/sports/feed?format=atom' },
-          {
-            key: 'news',
-            main: 'https://example.com/{section}/feed',
-            checks: { section: (section) => isAnyOf(section, 'news') },
-          },
-          { key: 'topic', main: 'https://example.com/{topic}/feed' },
-          { key: 'site', main: 'https://example.com{/tail*}{?format}' },
-        ])
-        const value = 'https://example.com/sports/feed?format=rss'
+      itBoth(
+        'should return undefined for a value the check refuses beside a row of another shape, after a parameter value no row lists',
+        () => {
+          const table = defineTable([
+            { key: 'sports', main: 'https://example.com/sports/feed?format=atom' },
+            {
+              key: 'news',
+              main: 'https://example.com/{section}/feed',
+              checks: { section: (section) => isAnyOf(section, 'news') },
+            },
+            { key: 'topic', main: 'https://example.com/{topic}/feed' },
+            { key: 'site', main: 'https://example.com{/tail*}{?format}' },
+          ])
+          const value = 'https://example.com/sports/feed?format=rss'
 
-        expect(table.readUrl(value)).toBeUndefined()
-      })
+          expect(table.readUrl(value)).toBeUndefined()
+        },
+      )
 
-      it('should return undefined for a value a later check refuses beside a row of another shape, after a parameter value no row lists', () => {
-        const table = defineTable([
-          { key: 'sports', main: 'https://example.com/sports/feed?format=atom' },
-          { key: 'topic', main: 'https://example.com/{topic}/feed' },
-          {
-            key: 'kind',
-            main: 'https://example.com/{section}/{kind}',
-            checks: { kind: (kind) => isAnyOf(kind, 'atom') },
-          },
-          { key: 'site', main: 'https://example.com{/tail*}{?format}' },
-        ])
-        const value = 'https://example.com/sports/feed?format=rss'
+      itBoth(
+        'should return undefined for a value a later check refuses beside a row of another shape, after a parameter value no row lists',
+        () => {
+          const table = defineTable([
+            { key: 'sports', main: 'https://example.com/sports/feed?format=atom' },
+            { key: 'topic', main: 'https://example.com/{topic}/feed' },
+            {
+              key: 'kind',
+              main: 'https://example.com/{section}/{kind}',
+              checks: { kind: (kind) => isAnyOf(kind, 'atom') },
+            },
+            { key: 'site', main: 'https://example.com{/tail*}{?format}' },
+          ])
+          const value = 'https://example.com/sports/feed?format=rss'
 
-        expect(table.readUrl(value)).toBeUndefined()
-      })
+          expect(table.readUrl(value)).toBeUndefined()
+        },
+      )
 
       it('should read a URL refused under one base under a longer base', () => {
         const value = 'https://example.org/alice/followers/x'
@@ -16961,7 +18396,7 @@ describe('defineTable', () => {
   })
 
   describe('with a template or a check the table refuses', () => {
-    it('should take a check of the table of a value no template writes', () => {
+    itBoth('should take a check of the table of a value no template writes', () => {
       const throwing = () => {
         return defineTable([{ key: 'feed', main: 'https://example.com/feed{?page}' }], {
           checks: { id: digitsRegex },
@@ -16985,7 +18420,7 @@ describe('defineTable', () => {
       expect(throwing).toThrow('The docs row checks lang, a value none of its templates writes')
     })
 
-    it('should take a check of a row of its open tail, base and passed query', () => {
+    itBoth('should take a check of a row of its open tail, base and passed query', () => {
       const throwing = () => {
         return defineTable([
           {
@@ -17138,7 +18573,7 @@ describe('findHiddenRows', () => {
     expect(findHiddenRows(value)).toHaveLength(0)
   })
 
-  it('should return no row where a check throws on a sample value', () => {
+  itBoth('should return no row where a check throws on a sample value', () => {
     const value = defineTable([
       {
         key: 'feed',

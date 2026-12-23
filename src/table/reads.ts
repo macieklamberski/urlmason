@@ -1,4 +1,5 @@
 import { decodePath, isAnyOf, omit, parseUrl } from 'trousse'
+import { pairsPartNames } from '../pairs.js'
 import type { ParsedTemplate } from '../templates.js'
 import { parseTemplate } from '../templates.js'
 import type {
@@ -17,7 +18,6 @@ import { isEntityText } from '../utils/queries.js'
 import { copyRow } from '../utils/rows.js'
 import {
   type RootedUrl,
-  readQuery,
   readRootedUrl,
   readTableUrl,
   standInOrigin,
@@ -37,7 +37,8 @@ import type {
   TakenTemplate,
 } from './context.js'
 import { createGateContext, type GateRead, readGates } from './gates.js'
-import { hostRewrites, queryRewriteMarks, type RewriteContext, urlRewrites } from './rewrites.js'
+import { readGivenPairs, readKeptPairs } from './mains.js'
+import { hostRewrites, type RewriteContext } from './rewrites.js'
 import { type GateVerdict, runGates, runSteps } from './steps.js'
 import { type ValueContext, valueSteps } from './values.js'
 
@@ -210,6 +211,7 @@ export const createReads = <Row extends UrlRow>(
                 !template.takesHost(tableUrl.hostname, false))) ||
             valueRun.marks.length > 0 ||
             read.isCaseBlind ||
+            read.isMarked === true ||
             !spelledRead ||
             verdict === 'markTaken',
         }
@@ -256,9 +258,16 @@ export const createReads = <Row extends UrlRow>(
     isTailTaken = false,
   ): RawRead | undefined => {
     // A first pair that starts with `amp;` or `%23038;` keeps it, since no pair sits in front of
-    // it, and is written back behind `&` as `&amp;`, which the mark reads as another query.
+    // it, and is written back behind `&` as `&amp;`, which the mark reads as another pair. The
+    // same holds for the first pair of every part the main URL takes pairs from.
+    const [main] = context.compiledRows[template.rowIndex]
     const hasEntityLeft =
-      hasAmpersandMark && readQuery(tableUrl).pairs.some((pair) => isEntityText(pair.text))
+      hasAmpersandMark &&
+      pairsPartNames.some((part) => {
+        const { pairs } = readGivenPairs(template, main, tableUrl, part)
+
+        return pairs.some((pair) => isEntityText(pair.text))
+      })
 
     if (hasEntityLeft) {
       return
@@ -332,7 +341,8 @@ export const createReads = <Row extends UrlRow>(
     return hostname
   }
 
-  // The URL a read takes after the rewrites of its host and query, where some row can take its host.
+  // The URL a read takes after the rewrites of its host, where some row can take its host. The
+  // marks read its query and fragment where its pairs are read.
   const rewriteUrl = (url: string, origin?: ReadOrigin) => {
     const givenUrl = readTableUrl(url)
 
@@ -342,7 +352,7 @@ export const createReads = <Row extends UrlRow>(
       return
     }
 
-    const rewrite = runSteps(urlRewrites, givenUrl, rewriteContext)
+    const rewrite = runSteps(hostRewrites, givenUrl, rewriteContext)
 
     if (!canTakeHost(rewrite.value.hostname)) {
       return
@@ -351,7 +361,7 @@ export const createReads = <Row extends UrlRow>(
     return rewrite
   }
 
-  // The template a URL is read by, after the rewrites of its host and query.
+  // The template a URL is read by, after the rewrites of its host.
   const readTemplate = (url: string, origin?: ReadOrigin): FoundTemplate | undefined => {
     const rewrite = rewriteUrl(url, origin)
 
@@ -365,12 +375,8 @@ export const createReads = <Row extends UrlRow>(
       return
     }
 
-    const isWwwDropped = rewrite.marks.some((mark) => !queryRewriteMarks.includes(mark))
-    // A rest value reads the query as the URL spells it, so a mark's rewrite of it read nothing.
-    const isRewriteRead =
-      rewrite.marks.some((mark) => queryRewriteMarks.includes(mark)) &&
-      found.template.restName === undefined
-    const isMarkNeeded = found.isMarkNeeded || isRewriteRead || isWwwDropped
+    const isWwwDropped = rewrite.marks.length > 0
+    const isMarkNeeded = found.isMarkNeeded || isWwwDropped
 
     return { ...found, params: found.params, matches: found.matches, isMarkNeeded }
   }
@@ -405,7 +411,10 @@ export const createReads = <Row extends UrlRow>(
         const standInRest = hasBase ? rest.slice(basePlaceholder.length) : rest
 
         standIns.push({
-          parsed: parseTemplate(`${standInOrigin}${standInRest}`),
+          parsed: parseTemplate(
+            `${standInOrigin}${standInRest}`,
+            context.lenient.queryLikeFragment,
+          ),
           names: { schemeName, hostName },
           hasBase,
           isMain: index === 0,
@@ -701,8 +710,13 @@ export const createReads = <Row extends UrlRow>(
     // A URL with no main URL, as one behind an open tail, still has raw values.
     const valuesRead = rawRead ?? readRawParams(found, true)
     // A value the value case mark lowercased needed the mark, and one already in lowercase did not.
+    // A mark that split pairs only the main URL reads, as `#?t=30` beside `#{&t}`, was needed too.
     const isLenientMatch =
-      found.isMarkNeeded || found.lowercaseNames.length > 0 || valuesRead?.isRespelled === true
+      found.isMarkNeeded ||
+      found.lowercaseNames.length > 0 ||
+      valuesRead?.isRespelled === true ||
+      (rawRead !== undefined &&
+        readKeptPairs(context, found.template, found.tableUrl, rawRead).isMarked)
     const { fixedScheme } = found.template
     const { port, protocol } = found.tableUrl.url
     // A URL with a port keeps its origin in its main URL, the scheme included.

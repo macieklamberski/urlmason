@@ -3,7 +3,7 @@ import type { ReadOrigin } from '../table/context.js'
 import type { TemplateJobs } from '../templates.js'
 import { encodeParserText } from './escapes.js'
 import { toWrittenOffset, trailingSlashRegex } from './paths.js'
-import { cutHref, parseQuery, toUrlQuery, type UrlQuery } from './queries.js'
+import { cutHref, type MarkedQuery, parseQuery, toUrlQuery, type UrlQuery } from './queries.js'
 
 // A URL as the templates read it: the host joined to the decoded path without its trailing slash,
 // and the query, parsed by the first template that takes the host and path.
@@ -17,6 +17,8 @@ export type TableUrl = {
   // Whether the path ends in a slash, which `hostPath` leaves out.
   isSlashed: boolean
   query?: UrlQuery
+  // The query as each set of marks splits it.
+  markedQueries?: Record<string, MarkedQuery>
 }
 
 // The scheme and host of a page, and the tenant domain its host lives under.

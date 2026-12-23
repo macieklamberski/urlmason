@@ -33,6 +33,7 @@ export type Configuration = {
   valueCase: boolean
   trailingSlash: boolean
   semicolonSeparator: boolean
+  questionMarkSeparator: boolean
   ampersandEntity: boolean
   pipeEscape: boolean
   hostWww: boolean

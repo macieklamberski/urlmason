@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { readAmpersandEntities } from '../utils/queries.js'
-import { fixedHosts, lenientMarks, pipeEscapeRegex, queryMarks, runOptions } from './constants.js'
+import {
+  fixedHosts,
+  lenientMarks,
+  pipeEscapeRegex,
+  queryMarks,
+  runOptions,
+  valueQuestionMarkRegex,
+} from './constants.js'
 import {
   configuration,
   entityRun,
@@ -42,9 +49,12 @@ describe.each(namedConfigurations)('with $name', ({ configuration }) => {
         fc.pre(markedCase !== undefined)
 
         // A mark that reads text as other text changes a value holding it: README, "`pipeEscape`
-        // reads `%7C` and `%7c` as `|`", "`semicolonSeparator` reads `;` … as `&`" and
-        // "`ampersandEntity` reads `&amp;` … as `&`".
+        // reads `%7C` and `%7c` as `|`", "`semicolonSeparator` reads `;` … as `&`",
+        // "`questionMarkSeparator` reads a second `?` … as `&`" and "`ampersandEntity` reads
+        // `&amp;` … as `&`".
         fc.pre(!(mark === 'semicolonSeparator' && urlCase.url.includes(';')))
+        // A value that holds a `?` is written with it escaped under the mark, so it reads back whole.
+        fc.pre(!(mark === 'questionMarkSeparator' && valueQuestionMarkRegex.test(urlCase.url)))
         fc.pre(!(mark === 'ampersandEntity' && readAmpersandEntities(urlCase.url) !== urlCase.url))
         fc.pre(!(mark === 'pipeEscape' && pipeEscapeRegex.test(urlCase.url)))
 

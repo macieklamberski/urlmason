@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  type ParsedPairs,
+  toPairFragment,
   validateEntityNames,
   validateOptionalPlacement,
   validatePairPlaceholders,
   validatePairValueNames,
   validateParamNames,
-  validateSemicolons,
+  validateSeparators,
 } from './pairs.js'
 import {
   type CheckNames,
@@ -529,6 +531,14 @@ describe('validateFragment', () => {
       fragment: 'top{#section}',
     },
     {
+      body: 'https://example.com/watch',
+      fragment: '{&end}',
+    },
+    {
+      body: 'https://example.com/watch',
+      fragment: '!/video/{id}{&end}',
+    },
+    {
       body: 'https://example.com/watch{',
     },
     {
@@ -547,6 +557,53 @@ describe('validateFragment', () => {
     const throwing = () => validateFragment(value, 'https://example.com/watch', '!/video/{id}')
 
     expect(throwing).not.toThrow()
+  })
+})
+
+describe('toPairFragment', () => {
+  const pairFragments = [
+    't={t}',
+    't={t}&end={end}',
+    't={t}{&end,l}',
+    '!v={id}&feature=related',
+    't=',
+    't={t}&muted=',
+    't={t}&muted',
+    't={t}&&muted',
+    't={t}&p{part}',
+    't={t}&',
+    '&t={t}',
+    't={t}&&end={end}',
+    't={t}&{&end}',
+    '{&end}',
+    't={t}{&rest*}',
+    '{&rest*}',
+  ]
+  const otherFragments = [
+    '!/video/{id}',
+    'section',
+    'muted',
+    '/watch?v={id}',
+    '!/video/{id}&autoplay=1',
+    '&',
+    '&{&end}',
+    't={t}{&end}&x=1',
+  ]
+
+  it.each(pairFragments)('should read %s as pairs', (value) => {
+    expect(toPairFragment(value)).toBeDefined()
+  })
+
+  it.each(otherFragments)('should return undefined for %s', (value) => {
+    expect(toPairFragment(value)).toBeUndefined()
+  })
+
+  it('should cut the optional names behind the pairs', () => {
+    const value = 't={t}{&end}'
+    const expected = 't={t}'
+    const pairFragment = toPairFragment(value)
+
+    expect(pairFragment?.text).toBe(expected)
   })
 })
 
@@ -1067,18 +1124,39 @@ describe('validateEntityNames', () => {
   })
 })
 
-describe('validateSemicolons', () => {
+describe('validateSeparators', () => {
+  const semicolonQuery: Pick<ParsedPairs, 'part' | 'text'> = {
+    part: 'query',
+    text: '?alt=rss;atom',
+  }
+
   it('should throw for a `;` in the query under the mark', () => {
     const options: UrlLenient = { semicolonSeparator: true }
-    const throwing = () => validateSemicolons('feed', '?alt=rss;atom', options)
+    const throwing = () => validateSeparators('feed', semicolonQuery, options)
 
     expect(throwing).toThrow(
       'The feed row writes ; in its query, which semicolonSeparator reads as a separator',
     )
   })
 
+  it('should throw for a second `?` in the query under its mark', () => {
+    const value: Pick<ParsedPairs, 'part' | 'text'> = { part: 'query', text: '?alt=rss?v=2' }
+    const throwing = () => validateSeparators('feed', value, { questionMarkSeparator: true })
+
+    expect(throwing).toThrow(
+      'The feed row writes ? in its query, which questionMarkSeparator reads as a separator',
+    )
+  })
+
+  it('should take the `?` that opens the query under the question mark separator', () => {
+    const value: Pick<ParsedPairs, 'part' | 'text'> = { part: 'query', text: '?alt=rss' }
+    const throwing = () => validateSeparators('feed', value, { questionMarkSeparator: true })
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should take a `;` in the query without the mark', () => {
-    const throwing = () => validateSemicolons('feed', '?alt=rss;atom', undefined)
+    const throwing = () => validateSeparators('feed', semicolonQuery, undefined)
 
     expect(throwing).not.toThrow()
   })
@@ -1283,7 +1361,7 @@ describe('validateListNames', () => {
       {
         key: 'search',
         names: [],
-        passedName: 'query',
+        passedNames: ['query'],
       },
       {
         key: 'page',

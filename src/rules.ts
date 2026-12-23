@@ -54,12 +54,12 @@ export type CheckNames = {
 }
 
 // A template whose names every other template of the table must write in the same shape: its
-// placeholders, a list as `name*`, the query names a URL may carry and the passed query.
+// placeholders, a list as `name*`, the pair names a URL may carry and the passed pairs.
 export type NamedTemplate = {
   key: string
   names: Array<string>
   optionalNames?: Array<string>
-  passedName?: string
+  passedNames?: Array<string>
 }
 
 type NameShape = keyof typeof locales.nameShapes
@@ -499,8 +499,8 @@ export const validateListNames = (templates: Array<NamedTemplate>): void => {
       ...(template.optionalNames ?? []).map((name): [string, NameShape] => [name, 'value']),
     ]
 
-    if (template.passedName !== undefined) {
-      namedShapes.push([template.passedName, 'map'])
+    for (const passedName of template.passedNames ?? []) {
+      namedShapes.push([passedName, 'map'])
     }
 
     for (const [name, shape] of namedShapes) {

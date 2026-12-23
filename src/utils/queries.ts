@@ -1,4 +1,5 @@
 import { decodeFormPart, isAnyOf } from 'trousse'
+import type { MapText } from './texts.js'
 
 // One pair of a query: the text between two `&`, written back as it is.
 export type Pair = {
@@ -6,8 +7,8 @@ export type Pair = {
   // The text before the first `=` and the text behind it, undefined for a bare name such as `rss`.
   rawName: string
   rawValue?: string
-  // The name as `decodeFormPart` reads it. Two pairs under one name are one parameter given
-  // twice.
+  // The name as its part decodes it, `decodeFormPart` in a query. Two pairs under one name are one
+  // parameter given twice.
   name: string
 }
 
@@ -26,6 +27,9 @@ export type UrlQuery = {
   hash: string
 }
 
+// The query as the marks split it, and whether they split it otherwise than as written.
+export type MarkedQuery = UrlQuery & { isMarked: boolean }
+
 // What follows `&` where HTML spells it as a character reference: `amp;`, `#38;` and `#x26;` with
 // any zeros, `#38;` with its `#` percent-encoded, and a run of them in any order, as a URL
 // HTML-escaped more than once spells `&` as `&amp;amp;` or `&amp;#038;`.
@@ -35,6 +39,8 @@ const leadingQuestionMarkRegex = /^\?/
 const entityRunRegex = new RegExp(`^${entityRunSource}`)
 // The first `#` no entity holds starts the fragment, which is matched whole and kept as written.
 const ampersandEntityRegex = new RegExp(`&${entityRunSource}|#.*`, 'gs')
+// Inside a fragment a `#` is text, so only the entities are read.
+const fragmentEntityRegex = new RegExp(`&${entityRunSource}`, 'gs')
 const pairSeparatorRegex = /=(.*)/s
 // A scheme and host with no path, where a parser reads the path `/` before a query.
 const pathlessBaseRegex = /^[^/]+:\/\/[^/]+$/
@@ -63,10 +69,10 @@ export const isNamed = (pair: Pair, names: string | Array<string>): boolean => {
   return isNameOf(pair.name, names)
 }
 
-export const toPair = (text: string): Pair => {
+export const toPair = (text: string, decode: MapText = decodeFormPart): Pair => {
   const [rawName, rawValue] = text.split(pairSeparatorRegex)
 
-  return { text, rawName, rawValue, name: decodeFormPart(rawName) }
+  return { text, rawName, rawValue, name: decode(rawName) }
 }
 
 // Whether the text opens with what `&` reads as `&` under the ampersand mark, as `amp;b=2`.
@@ -85,9 +91,9 @@ export const readAmpersandEntities = (text: string): string => {
   return text.replace(ampersandEntityRegex, (match) => (match.startsWith('#') ? match : '&'))
 }
 
-// `;` between two pairs read as `&`, as some servers split a query.
-export const readSemicolons = (pairs: Array<Pair>): Array<Pair> => {
-  return pairs.flatMap((pair) => pair.text.split(';').map(toPair))
+// A fragment's text, with `&` and a run of entities behind it read as `&`, a `#` in it included.
+export const readFragmentEntities = (text: string): string => {
+  return text.replace(fragmentEntityRegex, '&')
 }
 
 // A pair that ends in `=` with a value written behind it, as `id=` and `5` give `id=5`.
@@ -101,30 +107,43 @@ export const appendValue = (pair: Pair, valueText: string): Pair => {
 
 // The only reader of a query, given without its fragment. One leading `?` is dropped. An empty pair
 // stays in the list, so a bare `?` is one empty pair and no query is no pair.
-export const parseQuery = (search: string): Array<Pair> => {
+export const parseQuery = (search: string, decode: MapText = decodeFormPart): Array<Pair> => {
   if (!search) {
     return []
   }
 
-  return search.replace(leadingQuestionMarkRegex, '').split('&').map(toPair)
+  return search
+    .replace(leadingQuestionMarkRegex, '')
+    .split('&')
+    .map((text) => toPair(text, decode))
 }
 
-// The only writer of a query: the pairs as they are behind one `?`, and nothing for no pair.
-export const writeQuery = (pairs: Array<Pair>): string => {
+// The pairs as they are, joined by `&`.
+export const writePairs = (pairs: Array<Pair>): string => {
+  return pairs.map((pair) => pair.text).join('&')
+}
+
+// The only writer of pairs behind their part's opener, `?` for a query and `#` for a fragment of
+// pairs: the pairs as they are behind it, and nothing for no pair, so `{&a,b}` writes no `#` as
+// `{?a,b}` writes no `?`.
+export const writeQuery = (pairs: Array<Pair>, opener: '?' | '#' = '?'): string => {
   if (pairs.length === 0) {
     return ''
   }
 
-  return `?${pairs.map((pair) => pair.text).join('&')}`
+  return `${opener}${writePairs(pairs)}`
 }
 
 // The names and values of the pairs, decoded. An empty pair holds neither.
-export const toSearchParams = (pairs: Array<Pair>): URLSearchParams => {
+export const toSearchParams = (
+  pairs: Array<Pair>,
+  decode: MapText = decodeFormPart,
+): URLSearchParams => {
   const searchParams = new URLSearchParams()
 
   for (const pair of pairs) {
     if (pair.text) {
-      searchParams.append(pair.name, decodeFormPart(pair.rawValue ?? ''))
+      searchParams.append(pair.name, decode(pair.rawValue ?? ''))
     }
   }
 

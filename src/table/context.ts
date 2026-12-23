@@ -1,4 +1,4 @@
-import type { CompiledPairs } from '../pairs.js'
+import type { CompiledPairs, PairsPart, PartPairs } from '../pairs.js'
 import type { CheckNames } from '../rules.js'
 import type {
   ParsedTemplate,
@@ -37,7 +37,7 @@ export type RowTemplate = {
   restName?: string
   // The pairs of each part made of them: the names it sets, takes and may leave out, and the reads
   // of a pair.
-  pairs: { query: CompiledPairs }
+  pairs: PartPairs<CompiledPairs>
   // The placeholders of the host, which a URL reads in any case.
   hostNames: Array<string>
   // The names the template reads as written, `{+name}` and `{#name}`.
@@ -124,7 +124,7 @@ export type RowTemplate = {
   // The scheme the template writes itself, which its main URL writes whatever the URL has.
   fixedScheme: string | undefined
   // The template's URL with values written as they were read, and the pairs no row names kept.
-  getRawUrl: (rawRead: RawRead, keptPairs: Array<Pair>) => RawUrl | undefined
+  getRawUrl: (rawRead: RawRead, keptPairs: Record<PairsPart, Array<Pair>>) => RawUrl | undefined
 }
 
 // A template's URL for the values, or why the values build none. A value the types or a table
@@ -150,8 +150,9 @@ export type RawRead = {
   // The values read, in lowercase where a value case mark covers them.
   values: Record<string, UrlValue>
   pathname: string
-  pairs: Array<Pair>
-  // The fragment of a template that writes one, with its `#`.
+  // The pairs of each part the template reads as pairs.
+  pairs: PartPairs<Array<Pair>>
+  // The fragment of a template that writes one as text, with its `#`.
   hash?: string
   // The query and the fragment as written behind the value that ends the template, which holds
   // them.
@@ -189,8 +190,8 @@ export type TakenTemplate = {
   lowercaseNames: Array<string>
   tableUrl: TableUrl
   isWwwOptional: boolean
-  // Whether a mark was needed for the URL to read: the other trailing slash, `;` or `&amp;`
-  // read as `&`, `%7C` read as `|`, or copies of a case-marked name in two cases.
+  // Whether a mark was needed for the URL to read: the other trailing slash, `;`, `&amp;` or
+  // a second `?` read as `&`, `%7C` read as `|`, or copies of a case-marked name in two cases.
   isMarkNeeded: boolean
   // The template whose check refused the URL, which passes it on only to its own shape and to a
   // template of its row that names every refused value.

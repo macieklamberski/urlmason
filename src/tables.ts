@@ -10,7 +10,14 @@ import {
   setKey,
   trimObject,
 } from 'trousse'
-import { validateEntityNames, validateSemicolons } from './pairs.js'
+import {
+  type CompiledPairs,
+  fragmentPairs,
+  mapPartPairs,
+  pairsPartNames,
+  validateEntityNames,
+  validateSeparators,
+} from './pairs.js'
 import {
   type CheckNames,
   validateCaseMark,
@@ -53,6 +60,7 @@ import {
   type TemplateRead,
   type TextPart,
   toAsciiHost,
+  toCarriedNames,
   toReadRegex,
   toRegexSource,
   toValueParts,
@@ -105,7 +113,6 @@ import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import {
   joinRegexes,
-  readQuery,
   readTableUrl,
   readWrittenRest,
   type SiteOrigin,
@@ -200,7 +207,7 @@ const toTemplateNames = (built: ParsedTemplate): TemplateNames => {
   return {
     checkNames: [
       ...built.names.map(toBareName),
-      ...parsed.pairs.query.carriedNames,
+      ...toCarriedNames(parsed),
       ...(parsed.isOpen ? [openTailName] : []),
     ],
     reservedNames: [...parsed.reservedNames, ...parsed.fragmentReservedNames],
@@ -219,8 +226,12 @@ const validateRowTemplate = ({
   const parsed = toOwnTemplate(built)
 
   validateListSplit(key, parsed.listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
-  validateEntityNames(key, parsed.pairs.query, lenient?.ampersandEntity === true)
-  validateSemicolons(key, parsed.search, lenient)
+
+  for (const pairs of Object.values(parsed.pairs)) {
+    validateEntityNames(key, pairs, lenient?.ampersandEntity === true)
+    validateSeparators(key, pairs, lenient)
+  }
+
   validateTenantHost(key, parsed.jobs.parentName, options.hosts?.tenant?.length ?? 0)
   validateOpenTail(key, parsed)
   validateCaseMark(key, parsed, lenient)
@@ -233,10 +244,16 @@ const hasNonUtf8Value = (template: RowTemplate, rawRead: RawRead): boolean => {
   const values = Object.entries(rawRead.params)
     .filter(([name]) => !template.reservedValueNames.includes(name))
     .map(([, param]) => param.value)
-  // A passed query takes every pair no other part of the template names.
-  const { passedName, takenNames } = template.pairs.query
-  const passedPairs =
-    passedName === undefined ? [] : rawRead.pairs.filter((pair) => !isNamed(pair, takenNames))
+  // Passed pairs take every pair of their part no other part of the template names.
+  const passedPairs = pairsPartNames.flatMap((part) => {
+    const pairs = template.pairs[part]
+
+    if (pairs?.passedName === undefined) {
+      return []
+    }
+
+    return (rawRead.pairs[part] ?? []).filter((pair) => !isNamed(pair, pairs.takenNames))
+  })
 
   return [...values, ...passedPairs.map((pair) => pair.text)].some((text) => !isUtf8Text(text))
 }
@@ -444,14 +461,26 @@ const compileRowTemplate = ({
   const isPipeFree = (rowLenient?.pipeEscape ?? lenient?.pipeEscape) === true
   const everyReservedName = toTemplateNames(built).reservedNames
   const listNames = new Set(parsed.names.filter(isMultiSegment).map(toBareName))
-  const query = compiled.pairs.query
-  // A flag's value sits in its name, so it is spelled as a name.
-  const flagValueNames = new Set(query.nameFlags.flatMap(toPlaceholderNames))
-  const pipeNames = isPipeFree ? everyReservedName : []
-  const flagShapes = query.nameFlags.map((text) =>
-    text.replace(placeholderRegex, toShapePlaceholder),
+  const partPairs = Object.values(compiled.pairs)
+  // A flag's value sits in its name, so it is spelled as a name of its part.
+  const flagValuePairs = new Map(
+    partPairs.flatMap((pairs) => {
+      return pairs.nameFlags.flatMap(toPlaceholderNames).map((name): [string, CompiledPairs] => {
+        return [name, pairs]
+      })
+    }),
   )
-  const shapeNames = [...query.ownNames, ...flagShapes]
+  const pipeNames = isPipeFree ? everyReservedName : []
+  // A pair is named behind its part's opener, so a template that reads a name from the fragment
+  // shares no shape with one that reads it from the query or not at all.
+  const shapeNames = partPairs
+    .flatMap((pairs) => {
+      const flagShapes = pairs.nameFlags.map((text) => {
+        return text.replace(placeholderRegex, toShapePlaceholder)
+      })
+
+      return [...pairs.ownNames, ...flagShapes].map((name) => `${pairs.settings.opener}${name}`)
+    })
     .map((name) => name.toLowerCase())
     .sort((left, right) => left.localeCompare(right))
   const shapeQuery = shapeNames.join('&')
@@ -461,10 +490,11 @@ const compileRowTemplate = ({
   const shapePath = readPath.replace(placeholderRegex, toShapePlaceholder)
   // A read takes a URL under either scheme and a parameter by its name, so neither is text that
   // stands where another template takes a value.
+  const pairValues = Object.values(compiled.pairs).flatMap((pairs) => {
+    return [...pairs.nameFlags, ...pairs.params.map((param) => param.value)]
+  })
   const fixedText = unmarkBraces(
-    [host, readPath, ...query.nameFlags, ...query.params.map((param) => param.value)]
-      .join('')
-      .replace(placeholderRegex, ''),
+    [host, readPath, ...pairValues].join('').replace(placeholderRegex, ''),
   )
   // A `#` is in no template, so an open template shares its shape with no template that is not.
   const shape = `${shapePath}${isOpenEnded ? '#' : ''}?${shapeQuery}`
@@ -698,7 +728,7 @@ const compileRowTemplate = ({
       return
     }
 
-    const read = compiled.read(match.groups, () => readQuery(tableUrl).searchParams)
+    const read = compiled.read(match.groups, tableUrl)
 
     if (!read) {
       return
@@ -710,7 +740,7 @@ const compileRowTemplate = ({
 
     // A template that writes a fragment takes only a URL with one it reads.
     if (parsed.fragment !== undefined) {
-      const fragmentRead = compiled.readFragment(readQuery(tableUrl).hash.slice(1), params)
+      const fragmentRead = compiled.readFragment(compiled.readMarkedHash(tableUrl).slice(1), params)
 
       if (!fragmentRead) {
         return
@@ -752,6 +782,7 @@ const compileRowTemplate = ({
       values: listSplit ? readListSplit(listSplit, match, tableUrl, params) : params,
       matches: { ...read.matches, hostPath: match, fragment },
       isCaseBlind,
+      isMarked: read.isMarked,
     }
   }
 
@@ -813,9 +844,7 @@ const compileRowTemplate = ({
     }
 
     if (!listNames.has(name)) {
-      return flagValueNames.has(name)
-        ? query.spellText(value, true)
-        : compiled.spellUrlText(value, part)
+      return flagValuePairs.get(name)?.spellText(value, true) ?? compiled.spellUrlText(value, part)
     }
 
     return value
@@ -843,12 +872,16 @@ const compileRowTemplate = ({
       setKey(rawValues, 'base', [...origin.writtenBase])
     }
 
-    const { passedName } = query
-    const passed = passedName === undefined ? undefined : rawRead.values[passedName]
+    for (const part of pairsPartNames) {
+      const passedName = compiled.pairs[part]?.passedName
+      const passed = passedName === undefined ? undefined : rawRead.values[passedName]
 
-    if (passedName !== undefined && isPlainObject(passed)) {
+      if (passedName === undefined || !isPlainObject(passed)) {
+        continue
+      }
+
       const toRawItems = (name: string): string | Array<string> => {
-        const items = rawRead.pairs.filter((pair) => isNamed(pair, name))
+        const items = (rawRead.pairs[part] ?? []).filter((pair) => isNamed(pair, name))
         const texts = items.map((pair) => pair.rawValue ?? '')
 
         return texts.length === 1 ? texts[0] : texts
@@ -867,6 +900,16 @@ const compileRowTemplate = ({
   }
   const getRawUrl: RowTemplate['getRawUrl'] = (rawRead, keptPairs) => {
     const rawParams = rawRead.params
+    // Fragment pairs read a raw `+` as a space and fragment text as a plus, so a fragment value
+    // read in one and written in the other spells its `+` as the other reads it.
+    const isPairsRead = rawRead.pairs.fragment !== undefined
+    const toFragmentSpelling = (text: string): string => {
+      if (isPairsRead === Boolean(compiled.pairs.fragment)) {
+        return text
+      }
+
+      return text.replaceAll('+', isPairsRead ? '%20' : '%2B')
+    }
     let isFilled = true
     // A value moved to another part of the URL is written as a pretty build writes it there. A
     // host takes only a value every part reads the same way.
@@ -882,6 +925,13 @@ const compileRowTemplate = ({
 
       if (plainValueRegex.test(rawParam.value)) {
         return rawParam.value
+      }
+
+      if (rawParam.part === part && part === 'fragment') {
+        return toMainSpelling(name, {
+          ...rawParam,
+          value: toFragmentSpelling(rawParam.value),
+        })
       }
 
       if (rawParam.part === part) {
@@ -907,21 +957,36 @@ const compileRowTemplate = ({
       return fill(text, part, (literal) => encodeLiteral(literal, part))
     }
     const origin = `${fill(scheme, 'host')}://${fill(host, 'host')}`
-    const pairs = query.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
+    // Each part writes its pairs in the template order, the pairs it keeps behind them.
+    const writtenPairs = mapPartPairs(compiled.pairs, (pairs, part) => {
+      const ownPairs = pairs.writeRaw({ fill, fillValue, rawParams, pairs: rawRead.pairs })
+
+      return pairs.orderPairs([...ownPairs, ...keptPairs[part]], rawRead.values)
+    })
     const filledPath = fillText(path, 'path')
-    const hash =
-      parsed.fragment === undefined ? undefined : `#${fillText(parsed.fragment, 'fragment')}`
+    // A fragment written as text is filled as text, and one no template writes holds the pairs the
+    // main URL keeps of it.
+    const writeHash = (): string | undefined => {
+      if (compiled.pairs.fragment && writtenPairs.fragment) {
+        return compiled.pairs.fragment.write(writtenPairs.fragment)
+      }
+
+      if (parsed.fragment !== undefined) {
+        return `#${fillText(parsed.fragment, 'fragment')}`
+      }
+
+      return fragmentPairs.write(keptPairs.fragment) || undefined
+    }
+    const hash = writeHash()
 
     // A `.` or `..` segment is resolved away by a parser, so the URL would name another path.
     if (!isFilled || hasDotSegment(filledPath)) {
       return
     }
 
-    const writtenPairs = query.orderPairs([...pairs, ...keptPairs], rawRead.values)
-
     return {
-      base: writeBase(`${origin}${filledPath}`, writtenPairs),
-      pairs: writtenPairs,
+      base: writeBase(`${origin}${filledPath}`, writtenPairs.query),
+      pairs: writtenPairs.query,
       hash,
     }
   }
@@ -1037,8 +1102,8 @@ const compileRowTemplate = ({
     fixedTextLength: fixedText.length,
     openDepth: isOpenEnded ? openDepth : Number.POSITIVE_INFINITY,
     restName,
-    hasFragment: parsed.fragment !== undefined,
-    nameFlagCount: query.nameFlags.length,
+    hasFragment: parsed.fragment !== undefined || parsed.pairs.fragment !== undefined,
+    nameFlagCount: partPairs.reduce((count, pairs) => count + pairs.nameFlags.length, 0),
     checkNames,
     getUrl,
     fillUrl: (params) => {
@@ -1054,8 +1119,10 @@ const compileRowTemplate = ({
 }
 
 // A row's templates, parsed: its main URL, then its aliases.
-const parseRow = (row: UrlRow): Array<ParsedTemplate> => {
-  return [row.main, ...(row.aliases ?? [])].map(parseTemplate)
+const parseRow = (row: UrlRow, lenient: UrlLenient | undefined): Array<ParsedTemplate> => {
+  return [row.main, ...(row.aliases ?? [])].map((template) => {
+    return parseTemplate(template, lenient?.queryLikeFragment === true)
+  })
 }
 
 // The table's marks as a read takes them. A value case mark in another form than a list, as
@@ -1117,6 +1184,17 @@ const toCheckNames = (
   }
 }
 
+// The names a template may carry behind its pairs, in every part.
+const toOptionalNames = (pairs: ParsedTemplate['pairs']): Array<string> => {
+  return Object.values(pairs).flatMap((partPairs) => partPairs.optionalNames)
+}
+
+const toPassedNames = (pairs: ParsedTemplate['pairs']): Array<string> => {
+  return Object.values(pairs)
+    .map((partPairs) => partPairs.passedName)
+    .filter((name) => name !== undefined)
+}
+
 // Every rule the rows break under the options throws, without compiling a template, so a table
 // that defines reads and builds without throwing.
 const validateTableRows = (
@@ -1138,8 +1216,8 @@ const validateTableRows = (
     templates.map(({ rowIndex, built }) => ({
       key: rows[rowIndex].key,
       names: built.names,
-      optionalNames: built.pairs.query.optionalNames,
-      passedName: built.pairs.query.passedName,
+      optionalNames: toOptionalNames(built.pairs),
+      passedNames: toPassedNames(built.pairs),
     })),
   )
   validateCheckNames(toCheckNames(rows, templates, lenient))
@@ -1162,7 +1240,7 @@ const createTable = <const Row extends UrlRow>({
   }
 
   const lenient = toTableLenient(options)
-  const parsedRows = givenParsedRows ?? rows.map(parseRow)
+  const parsedRows = givenParsedRows ?? rows.map((row) => parseRow(row, lenient))
   const { checks, rowChecks } = toTableChecks(rows, options, parsedRows, originNames)
   const compiledRows = rows.map((row, rowIndex) => {
     return parsedRows[rowIndex].map((parsed, index) => {
@@ -1198,8 +1276,8 @@ const createTable = <const Row extends UrlRow>({
     return {
       key: rows[template.rowIndex].key,
       names: template.names,
-      optionalNames: template.pairs.query.optionalNames,
-      passedName: template.pairs.query.passedName,
+      optionalNames: toOptionalNames(template.pairs),
+      passedNames: toPassedNames(template.pairs),
     }
   })
 
@@ -1228,16 +1306,27 @@ const createTable = <const Row extends UrlRow>({
       return right.openDepth - left.openDepth
     }
 
-    const leftNameCount = left.pairs.query.ownNames.length + left.nameFlagCount
-    const rightNameCount = right.pairs.query.ownNames.length + right.nameFlagCount
+    const toNameCount = (template: RowTemplate): number => {
+      return Object.values(template.pairs).reduce((count, pairs) => {
+        return count + pairs.ownNames.length
+      }, template.nameFlagCount)
+    }
+    const leftNameCount = toNameCount(left)
+    const rightNameCount = toNameCount(right)
 
     if (leftNameCount !== rightNameCount) {
       return rightNameCount - leftNameCount
     }
 
-    // A template that writes a fragment is read before one that takes any.
-    if (left.hasFragment !== right.hasFragment) {
-      return Number(right.hasFragment) - Number(left.hasFragment)
+    // A template that writes a fragment as text is read before one that takes any. Fragment pairs
+    // count as the query's do, by the names they set, so optional or passed ones alone take any
+    // URL, as `{?t}` does.
+    const hasTextFragment = (template: RowTemplate): boolean => {
+      return template.hasFragment && !template.pairs.fragment
+    }
+
+    if (hasTextFragment(left) !== hasTextFragment(right)) {
+      return Number(hasTextFragment(right)) - Number(hasTextFragment(left))
     }
 
     // Fixed text is read before a placeholder that takes it, as `/posts` before `/{id}`.
@@ -1531,7 +1620,7 @@ export const defineTable = <const Row extends UrlRow>(
   }
   validateHostEntries(tableOptions.hosts)
 
-  const parsedRows = rows.map(parseRow)
+  const parsedRows = rows.map((row) => parseRow(row, tableOptions.lenient))
 
   validateTableRows(rows, tableOptions, parsedRows)
   validateDefaults(options.defaults, parsedRows.flat())

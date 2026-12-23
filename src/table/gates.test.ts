@@ -10,7 +10,7 @@ const rawRead: RawRead = {
   params: {},
   values: {},
   pathname: '/feed',
-  pairs: [],
+  pairs: { query: [] },
   isRespelled: false,
   isLoose: true,
 }
@@ -19,6 +19,7 @@ const createRead = (url: string, template: Partial<GateRead['template']> = {}): 
   return {
     template: {
       rowIndex: 0,
+      hasFragment: false,
       pairs: {
         query: {
           fixedPairs: [['alt', 'rss']],
@@ -44,8 +45,8 @@ const createContext = (lenient: UrlLenient): GateContext => {
     lenient,
     rows: [{ key: 'feed' }],
     compiledRows: [[{ pairs: { query: { fixedPairs: [['alt', 'rss']] } } }]],
-    keySelectorNames: { feed: ['alt'] },
-    fixedPairTemplates: [],
+    keySelectorNames: { query: { feed: ['alt'] }, fragment: { feed: [] } },
+    fixedPairTemplates: { query: [], fragment: [] },
   }
 }
 

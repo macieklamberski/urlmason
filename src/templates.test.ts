@@ -1,14 +1,30 @@
+// biome-ignore-all lint/suspicious/noMisplacedAssertion: itBoth runs each test it takes in it().
 import { describe, expect, it } from 'bun:test'
 import type { ParsedPairs } from './pairs.js'
-import { defineTable } from './tables.js'
 import {
   type ListSplit,
   type ParsedTemplate,
-  parseTemplate,
+  parseTemplate as parseQueryTemplate,
   type TemplateJobs,
   toAsciiHost,
 } from './templates.js'
 import type { UrlMap, UrlValues } from './types.js'
+import { defineTable, isFragmentPart, itBoth, toFragmentTwin, toQueryTwin } from './utils/tests.js'
+
+// The template parsed, which in the fragment part is its twin, with its fragment pairs as the query.
+const parseTemplate = (template: string, isFragmentPairs?: boolean): ParsedTemplate => {
+  if (!isFragmentPart()) {
+    return parseQueryTemplate(template, isFragmentPairs)
+  }
+
+  try {
+    const parsed = parseQueryTemplate(toFragmentTwin(template) ?? template, true)
+
+    return { ...parsed, pairs: { query: parsed.pairs.fragment ?? parsed.pairs.query } }
+  } catch (error) {
+    throw new Error(String(toQueryTwin((error as Error).message)), { cause: error })
+  }
+}
 
 type ThrowCase = {
   value: string
@@ -207,7 +223,7 @@ describe('parseTemplate', () => {
     expect(parseTemplate(value)).toMatchObject(expected)
   })
 
-  it('should read the query parameters the template sets', () => {
+  itBoth('should read the query parameters the template sets', () => {
     const value = 'https://example.com/feed?alt=rss&id={id}&xml'
     const expected: ParsedPairs['params'] = [
       {
@@ -240,7 +256,7 @@ describe('parseTemplate', () => {
     expect(params).toMatchObject(expected)
   })
 
-  it('should read no parameter from an empty pair of the query', () => {
+  itBoth('should read no parameter from an empty pair of the query', () => {
     const value = 'https://example.com/feed?alt=rss&&page=1'
     const expected = ['alt', 'page']
     const names = parseTemplate(value).pairs.query.params.map((param) => param.name)
@@ -273,7 +289,7 @@ describe('parseTemplate', () => {
     expect(throwing).toThrow(expected)
   })
 
-  it('should read an escaped brace pair in a fixed value as fixed text', () => {
+  itBoth('should read an escaped brace pair in a fixed value as fixed text', () => {
     const value = 'https://example.com/search.pl?format=rss&q=su%3A%7BClero%7D'
     const expected: Partial<ParsedTemplate> = {
       names: [],
@@ -282,7 +298,7 @@ describe('parseTemplate', () => {
     expect(parseTemplate(value)).toMatchObject(expected)
   })
 
-  it('should read only the literal braces in a value as a placeholder', () => {
+  itBoth('should read only the literal braces in a value as a placeholder', () => {
     const value = 'https://example.com/graphql?query=%7Buser(name:%22{name}%22)%7Bavatar%7D%7D'
     const expected: Partial<ParsedTemplate> = {
       names: ['name'],
@@ -291,7 +307,7 @@ describe('parseTemplate', () => {
     expect(parseTemplate(value)).toMatchObject(expected)
   })
 
-  it('should throw for a parameter the template names twice', () => {
+  itBoth('should throw for a parameter the template names twice', () => {
     const value = 'https://example.com/search?types=page&types=post'
     const expected = 'Not a URL template: https://example.com/search?types=page&types=post'
     const throwing = () => parseTemplate(value)
@@ -374,13 +390,13 @@ describe('parseTemplate', () => {
     expect(parseTemplate(value).restName).toBeUndefined()
   })
 
-  it('should read a reserved value in front of a query as no rest', () => {
+  itBoth('should read a reserved value in front of a query as no rest', () => {
     const value = 'https://example.com/{+path}{?page}'
 
     expect(parseTemplate(value).restName).toBeUndefined()
   })
 
-  it('should throw for the old spelling of a passed query, naming the new one', () => {
+  itBoth('should throw for the old spelling of a passed query, naming the new one', () => {
     const value = 'https://example.com/search?{query}'
     const expected =
       'The template https://example.com/search?{query} writes ?{query}, which is spelled {?query*}'
@@ -389,7 +405,7 @@ describe('parseTemplate', () => {
     expect(throwing).toThrow(expected)
   })
 
-  it('should read the last query name with an asterisk as the passed query', () => {
+  itBoth('should read the last query name with an asterisk as the passed query', () => {
     const value = 'https://example.com/search{?page,query*}'
     const expected: Partial<ParsedPairs> = {
       passedName: 'query',
@@ -399,7 +415,7 @@ describe('parseTemplate', () => {
     expect(parseTemplate(value).pairs.query).toMatchObject(expected)
   })
 
-  it('should throw for a passed query whose name a placeholder also reads', () => {
+  itBoth('should throw for a passed query whose name a placeholder also reads', () => {
     const value = 'https://example.com/{query}{?query*}'
     const expected = 'Not a URL template: https://example.com/{query}{?query*}'
     const throwing = () => parseTemplate(value)
@@ -671,7 +687,7 @@ describe('defineTable', () => {
       expect(feeds.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should write the query in the template order with its values encoded', () => {
+    itBoth('should write the query in the template order with its values encoded', () => {
       const table = defineTable([
         { key: 'search', main: 'https://example.com/feed?q={query}&alt=rss' },
       ])
@@ -718,7 +734,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('user', value)).toBe(expected)
     })
 
-    it('should leave out an optional value of null', () => {
+    itBoth('should leave out an optional value of null', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/feed{?page}' }])
       const value = { page: null }
       const expected = 'https://example.com/feed'
@@ -727,7 +743,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should leave out a name of a map that holds nothing', () => {
+    itBoth('should leave out a name of a map that holds nothing', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
       const value = {
         query: {
@@ -741,7 +757,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should write a map without a prototype as a map', () => {
+    itBoth('should write a map without a prototype as a map', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search{?query*}' }])
       const value = { query: Object.assign(Object.create(null), { tag: 'news' }) }
       const expected = 'https://example.com/search?tag=news'
@@ -749,7 +765,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('search', value)).toBe(expected)
     })
 
-    it('should write the numbers of a list as their text', () => {
+    itBoth('should write the numbers of a list as their text', () => {
       const table = defineTable([{ key: 'items', main: 'https://example.com/items?ids={ids}' }])
       const value = { ids: [1, 2] }
       const expected = 'https://example.com/items?ids=1,2'
@@ -758,7 +774,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('items', value)).toBe(expected)
     })
 
-    it('should leave out an item of a list that holds nothing', () => {
+    itBoth('should leave out an item of a list that holds nothing', () => {
       const table = defineTable([{ key: 'items', main: 'https://example.com/items?ids={ids}' }])
       const value = { ids: ['1', null, '2'] }
       const expected = 'https://example.com/items?ids=1,2'
@@ -779,7 +795,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('feed', value, { encoding: 'strict' })).toBe(expected)
     })
 
-    it('should escape every semicolon of a value under the semicolon separator mark', () => {
+    itBoth('should escape every semicolon of a value under the semicolon separator mark', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search?q={term}' }], {
         lenient: { semicolonSeparator: true },
       })
@@ -842,7 +858,7 @@ describe('defineTable', () => {
       expect(table.buildUrl('feed', value)).toBe(expected)
     })
 
-    it('should build the first row of the key for a passed name the template takes', () => {
+    itBoth('should build the first row of the key for a passed name the template takes', () => {
       const table = defineTable(
         [
           {
@@ -1030,7 +1046,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should read a host, a scheme and a query value', () => {
+    itBoth('should read a host, a scheme and a query value', () => {
       const table = defineTable([{ key: 'feed', main: '{scheme}://{host}/feed?id={id}' }])
       const value = 'http://example.org/feed?id=7'
       const expected: NonNullable<typeof match>['values'] = {
@@ -1043,7 +1059,7 @@ describe('defineTable', () => {
       expect(match?.values).toEqual(expected)
     })
 
-    it('should read nothing from a URL without a parameter the template sets', () => {
+    itBoth('should read nothing from a URL without a parameter the template sets', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/feed?alt=rss' }])
       const value = 'https://example.com/feed'
 
@@ -1100,14 +1116,17 @@ describe('defineTable', () => {
       },
     )
 
-    it('should keep the query of a URL out of a reserved value in front of a fixed query', () => {
-      const table = defineTable([{ key: 'proxy', main: 'https://example.com/p/{+url}?x=1' }])
-      const value = 'https://example.com/p/a?x=1&y=2'
-      const expected: NonNullable<typeof match>['values'] = { url: 'a' }
-      const match = table.readUrl(value)
+    itBoth(
+      'should keep the query of a URL out of a reserved value in front of a fixed query',
+      () => {
+        const table = defineTable([{ key: 'proxy', main: 'https://example.com/p/{+url}?x=1' }])
+        const value = 'https://example.com/p/a?x=1&y=2'
+        const expected: NonNullable<typeof match>['values'] = { url: 'a' }
+        const match = table.readUrl(value)
 
-      expect(match?.values).toEqual(expected)
-    })
+        expect(match?.values).toEqual(expected)
+      },
+    )
 
     it.each(decodedReadCases)('should read $value decoded once', ({ main, value, expected }) => {
       const table = defineTable([{ key: 'feed', main }])
@@ -1159,7 +1178,7 @@ describe('defineTable', () => {
       expect(match?.isExactMatch).toBe(true)
     })
 
-    it('should read a lone query value past 9,000 characters as written', () => {
+    itBoth('should read a lone query value past 9,000 characters as written', () => {
       const table = defineTable([{ key: 'search', main: 'https://example.com/search?url={url}' }])
       const value = `https://example.com/search?url=${'a'.repeat(9100)}`
       const match = table.readUrl(value)
@@ -1227,7 +1246,7 @@ describe('defineTable', () => {
         expect(url).toBe(expected)
       })
 
-      it('should type a passed query as a map that may be absent', () => {
+      itBoth('should type a passed query as a map that may be absent', () => {
         const value = 'https://find.example.com/?q=feeds&tag=a&tag=b'
         const expected: UrlMap = { tag: ['a', 'b'] }
         const match = table.readUrl(value)
@@ -1257,7 +1276,7 @@ describe('defineTable', () => {
         expect(tail).toBeUndefined()
       })
 
-      it('should type a query name as a value that may be absent', () => {
+      itBoth('should type a query name as a value that may be absent', () => {
         const value = 'https://example.com/search'
         const match = table.readUrl(value)
         const values = match?.key === 'search' ? match.values : undefined
@@ -1266,7 +1285,7 @@ describe('defineTable', () => {
         expect(values).toEqual(expected)
       })
 
-      it('should type each name of a query list as its own value', () => {
+      itBoth('should type each name of a query list as its own value', () => {
         const value = 'https://example.com/feed?alt=rss&page=2'
         const match = table.readUrl(value)
         const values = match?.key === 'feed' ? match.values : undefined
