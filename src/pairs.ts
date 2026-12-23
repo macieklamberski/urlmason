@@ -465,8 +465,8 @@ const splitMarkedQuery = (
 }
 
 // The query and the fragment as the server sees them under the marks: `&amp;` and its kin read as
-// `&` across both, a `#` an entity holds included, and `;` as `&` between the query's pairs. Split
-// once per URL and marks, since every template a URL is tried on asks for it.
+// `&` across both, a `#` an entity holds included, and `;` and a second `?` as `&` in the query.
+// Split once per URL and marks, since every template a URL is tried on asks for it.
 export const readMarkedQuery = (
   tableUrl: TableUrl,
   lenient: Pick<UrlLenient, PairsMark>,
@@ -485,8 +485,8 @@ export const readMarkedQuery = (
 }
 
 // The pairs of a part under the marks. A fragment is split only for a template that reads it as
-// pairs, with `&amp;` and `;` read as `&` under their marks and a leading `?` dropped. A lone name,
-// as `#page`, is a pair with no value, as `?page` is.
+// pairs, with `&amp;`, `;` and `?` read as `&` under their marks and a leading `?` dropped. A lone
+// name, as `#page`, is a pair with no value, as `?page` is.
 const readUrlPairs = (
   settings: PairsSettings,
   tableUrl: TableUrl,
@@ -1334,7 +1334,7 @@ export const createPairs = (settings: PairsSettings): Pairs => {
   }
 }
 
-// The query: pairs whose values decode as form data, under both marks that split them.
+// The query: pairs whose values decode as form data, under the marks that split them.
 export const queryPairs: Pairs = createPairs({
   part: 'query',
   opener: '?',

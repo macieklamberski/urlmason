@@ -14,11 +14,11 @@ export type UrlLenient = {
   ampersandEntity?: boolean | undefined
   // `;` between query pairs read as `&`. A row under it that writes `;` in its own query throws.
   semicolonSeparator?: boolean | undefined
-  // A `?` behind the first pair read as `&`, as a setting glued on with it. A row under it that
-  // writes a second `?` in its own query throws.
+  // A `?` behind the one that opens the query read as `&`, as a setting glued on with it. A row
+  // under it that writes a second `?` in its own query throws.
   questionMarkSeparator?: boolean | undefined
-  // A fragment of only `name=value` pairs, as `#t={t}{&end}`, read and built as a query is, by
-  // name and in any order. Without it a fragment is fixed text.
+  // A fragment of `name=value` pairs, as `#t={t}{&end}`, and flags beside them, read and built as a
+  // query is, by name and in any order. Without it a fragment is fixed text.
   queryLikeFragment?: boolean | undefined
   // `%7C` and `%7c` read as `|` in a `{+x}` or `{#x}` value, as a strict main URL writes `|`.
   pipeEscape?: boolean | undefined
@@ -225,8 +225,8 @@ export type UrlKeyMatch<Key extends string, Row> = {
   // feed. A read under any host or a base never is.
   isExactMatch: boolean
   // Whether a mark was needed for the URL to read as it did: a value the value case mark
-  // lowercased, the other trailing slash, fixed text in another case, `;` or `&amp;` read as `&`,
-  // or `%7C` as `|`.
+  // lowercased, the other trailing slash, fixed text in another case, `;`, `&amp;` or a second `?`
+  // read as `&`, or `%7C` as `|`.
   isLenientMatch: boolean
   // Each value as the URL spells it, for `buildUrl`, which keeps a raw `+` in a path or fragment.
   rawValues?: UrlRawValues
