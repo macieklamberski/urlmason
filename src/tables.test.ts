@@ -8850,6 +8850,12 @@ describe('defineTable', () => {
         'https://video.example.com/s?t=5&r=a%20b&q=o%27n&flag',
       ],
       [
+        'https://video.example.com/s#view=full{&rest*}',
+        'https://old.example.com/s{?rest*}',
+        'https://old.example.com/s?view=full',
+        'https://video.example.com/s#view=full',
+      ],
+      [
         'https://video.example.com/s#{+q}',
         'https://old.example.com/s#q={q}',
         'https://old.example.com/s#q=a/b',
@@ -9284,6 +9290,38 @@ describe('defineTable', () => {
         expect(table.readUrl(`https://ex.com/v#${hash}`)).toMatchObject(expected)
       },
     )
+
+    const unmovedValues: Array<string> = ['https://ex.com/s?a=1&r=2', 'https://ex.com/s?view=other']
+
+    it.each(unmovedValues)(
+      'should return undefined where moved passed pairs would change a value of %s',
+      (value) => {
+        const table = defineTable(
+          [
+            {
+              key: 'clip',
+              main: 'https://ex.com/w#view=full{&rest*}',
+              aliases: ['https://ex.com/s{?a,rest*}'],
+            },
+          ],
+          { lenient: queryLikeFragment },
+        )
+
+        expect(table.getMainUrl(value)).toBeUndefined()
+      },
+    )
+
+    it('should read passed pairs beside an empty marked fragment as exact', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w#{&rest*}', aliases: ['https://ex.com/s{?rest*}'] }],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/s?r=2#?')).toMatchObject({
+        isExactMatch: true,
+        isLenientMatch: false,
+      })
+    })
 
     it('should read a marked fragment the main URL keeps nothing of as exact', () => {
       const table = defineTable(

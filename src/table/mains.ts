@@ -45,6 +45,7 @@ export type KeptPairs = {
   given: Record<PairsPart, Array<Pair>>
   kept: Record<PairsPart, Array<Pair>>
   isMarked: boolean
+  movedPart?: PairsPart
 }
 
 export const readKeptPairs = (
@@ -69,9 +70,9 @@ export const readKeptPairs = (
   // A pair the main URL does not name stays in its part, only when its `{?a,b}` or `{&a,b}`
   // names it where it has one, and never under the part's keep option set to false, as
   // `isQueryKept: false`.
-  const toKeptPairs = (part: PairsPart): Array<Pair> => {
+  const toKeptPairs = (part: PairsPart, mainPart = part): Array<Pair> => {
     const ownPairs = template.pairs[part]
-    const mainPairs = main.pairs[part]
+    const mainPairs = main.pairs[mainPart]
 
     // A main URL that writes the part as text, as a fragment, keeps none of its pairs.
     if (given[part].length === 0 || (!mainPairs && main.hasFragment)) {
@@ -108,41 +109,26 @@ export const readKeptPairs = (
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
       .map((pair) => (mainPairs?.passedName === undefined ? pair : mainPairs.spellPair(pair)))
   }
-  const ownKept = mapPairsParts(toKeptPairs)
+  const ownKept = mapPairsParts((part) => toKeptPairs(part))
   // The part whose passed pairs the main URL writes in the other part, as `{?rest*}` beside
-  // `{&rest*}` of a fragment.
+  // `{&rest*}` of a fragment. Its pairs are kept there as the main URL's own part keeps them.
   const movedPart = pairsPartNames.find((part) => {
     const passedName = template.pairs[part]?.passedName
-    const mainName = main.pairs[toOtherPart(part)]?.passedName
 
-    return passedName !== undefined && passedName === mainName
+    return passedName !== undefined && passedName === main.pairs[toOtherPart(part)]?.passedName
   })
-  const toMovedPairs = (part: PairsPart): Array<Pair> => {
-    const ownPairs = template.pairs[part]
-    const mainPairs = main.pairs[toOtherPart(part)]
-
-    if (!ownPairs || !mainPairs) {
-      return []
-    }
-
-    const ownNames = [...ownPairs.ownNames, ...ownPairs.optionalNames]
-
-    return given[part]
-      .filter((pair) => !isNamed(pair, ownNames) && !ownPairs.isFlagPair(pair, rawRead.values))
-      .map((pair) => mainPairs.spellPair(pair))
-  }
   const kept = mapPairsParts((part) => {
     if (movedPart === undefined) {
       return ownKept[part]
     }
 
-    return part === movedPart ? [] : [...ownKept[part], ...toMovedPairs(movedPart)]
+    return part === movedPart ? [] : [...ownKept[part], ...toKeptPairs(movedPart, part)]
   })
   const isMarked = pairsPartNames.some((part) => {
-    return !template.pairs[part] && reads[part].isMarked === true && kept[part].length > 0
+    return !template.pairs[part] && reads[part].isMarked === true && ownKept[part].length > 0
   })
 
-  return { given, kept, isMarked }
+  return { given, kept, isMarked, movedPart }
 }
 
 // The main URL a table writes for a URL it reads, and the reads that check it.
@@ -200,12 +186,11 @@ export const createMains = <Row extends UrlRow>(
       context.options.isFragmentKept === false
         ? ''
         : readMarkedQuery(tableUrl, context.lenient).hash
-    const { given: givenPairs, kept: keptPairs } = readKeptPairs(
-      context,
-      template,
-      tableUrl,
-      rawRead,
-    )
+    const {
+      given: givenPairs,
+      kept: keptPairs,
+      movedPart,
+    } = readKeptPairs(context, template, tableUrl, rawRead)
     const rawUrl = main.getRawUrl(rawRead, keptPairs)
 
     if (!rawUrl) {
@@ -224,8 +209,8 @@ export const createMains = <Row extends UrlRow>(
 
     // A parameter or a flag the main URL sets, given under another value or twice, is read
     // differently from server to server, in the query and in fragment pairs alike.
-    const isMainPairOther = (part: PairsPart): boolean => {
-      const mainPairs = main.pairs[part]
+    const isMainPairOther = (part: PairsPart, mainPart = part): boolean => {
+      const mainPairs = main.pairs[mainPart]
       const partPairs = givenPairs[part]
 
       if (!mainPairs) {
@@ -262,7 +247,11 @@ export const createMains = <Row extends UrlRow>(
       )
     }
 
-    if (pairsPartNames.some(isMainPairOther)) {
+    if (pairsPartNames.some((part) => isMainPairOther(part))) {
+      return
+    }
+
+    if (movedPart !== undefined && isMainPairOther(movedPart, toOtherPart(movedPart))) {
       return
     }
 
