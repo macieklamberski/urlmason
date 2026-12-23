@@ -149,7 +149,7 @@ export const encodeStrictValue = (value: string): string => {
 }
 
 // The parts of a URL a text is spelled for. A query name is a query value that also escapes `=`,
-// and a fragment pair and its name are the same in a fragment, where a `+` is a plus.
+// and a fragment pair and its name are the same in a fragment.
 export type SpelledPart =
   'path' | 'fragment' | 'query' | 'queryName' | 'fragmentPair' | 'fragmentPairName'
 
@@ -177,7 +177,8 @@ const hashRegex = /#/
 const leadingQuestionMarkRegex = /^\?/
 // The characters with a meaning inside a regex character class.
 const classSyntaxRegex = /[\\\]^-]/g
-const queryParts = ['query', 'queryName']
+// The parts whose raw `+` reads as a space: the query and fragment pairs, which read as a query.
+const spacedParts = ['query', 'queryName', 'fragmentPair', 'fragmentPairName']
 
 const toCharacterSource = (characters: string): string => {
   return `[\\0-\\x20\\x7F${characters.replace(classSyntaxRegex, '\\$&')}]`
@@ -210,8 +211,8 @@ const valueRegexes = {
   fragmentPairName: toCharacterRegexes(valueCharacters.fragmentPairName),
 }
 
-export const isQueryPart = (part: SpelledPart): part is 'query' | 'queryName' => {
-  return queryParts.includes(part)
+export const isSpacedPart = (part: SpelledPart): boolean => {
+  return spacedParts.includes(part)
 }
 
 // Text with each character a regex takes escaped, and every character outside ASCII.
@@ -262,8 +263,8 @@ export const spellValue = (
   return part === 'fragmentPairName' ? spelled.replace(leadingQuestionMarkRegex, '%3F') : spelled
 }
 
-// A value as a URL spells it, a query `+` read as a space. Pretty spells it as `spellValue` does
-// but keeps a raw path or fragment `+`, which servers read as a plus or a space. Strict escapes
+// A value as a URL spells it, a query or pair `+` read as a space. Pretty spells it as `spellValue`
+// does but keeps a raw path or fragment `+`, which servers read as a plus or a space. Strict escapes
 // every character outside the unreserved set but keeps each escape of one.
 export const spellUrlValue = (
   text: string,
@@ -271,10 +272,10 @@ export const spellUrlValue = (
   encoding: UrlEncoding = 'pretty',
 ): string => {
   if (encoding === 'strict') {
-    return encodeDecoded(isQueryPart(part) ? toSpacedText(text) : text, encodeStrictValue)
+    return encodeDecoded(isSpacedPart(part) ? toSpacedText(text) : text, encodeStrictValue)
   }
 
-  if (isQueryPart(part)) {
+  if (isSpacedPart(part)) {
     return spellValue(toSpacedText(text), part)
   }
 
@@ -285,7 +286,7 @@ export const spellUrlValue = (
 }
 
 // A value spelled as the URL it was read from wrote it, so a raw path or fragment `+` stays raw
-// and an escaped `%` stays escaped. A query reads a raw `+` as a space. A spelling that decodes to
+// and an escaped `%` stays escaped. A query or a pair reads a raw `+` as a space. A spelling that decodes to
 // another value and a strict build spell the value as `spellValue` does.
 export const spellWrittenValue = (
   value: string,
@@ -296,7 +297,7 @@ export const spellWrittenValue = (
   const isWritten =
     encoding === 'pretty' &&
     rawValue !== undefined &&
-    decodePercent(isQueryPart(part) ? toSpacedText(rawValue) : rawValue) === value
+    decodePercent(isSpacedPart(part) ? toSpacedText(rawValue) : rawValue) === value
 
   return isWritten ? spellUrlValue(rawValue, part) : spellValue(value, part, encoding)
 }

@@ -8606,7 +8606,7 @@ describe('defineTable', () => {
       ],
       [
         'https://search.example.com/#q=Hyde+Park',
-        { key: 'search', values: { q: 'Hyde+Park' }, ...exact },
+        { key: 'search', values: { q: 'Hyde Park' }, ...exact },
       ],
       ['https://search.example.com/#?q=cats', { key: 'search', values: { q: 'cats' }, ...lenient }],
       [
@@ -8623,7 +8623,7 @@ describe('defineTable', () => {
         { key: 'plus', values: { id: 'abc', t: '30' }, ...exact },
       ],
       [
-        'https://plus.example.com/v/abc#lang=c%2B&t=30',
+        'https://plus.example.com/v/abc#lang=c%20&t=30',
         { key: 'plus', values: { id: 'abc', t: '30' } },
       ],
       [
@@ -8644,7 +8644,7 @@ describe('defineTable', () => {
       'https://video.example.com/v/abc#end=60',
       'https://video.example.com/v/abc#t=30&t=31',
       'https://modes.example.com/v/abc#t=30&mode=other',
-      'https://plus.example.com/v/abc#lang=c%20&t=30',
+      'https://plus.example.com/v/abc#lang=c%2B&t=30',
     ]
     const fixedTextRefusedReads = [
       'https://video.example.com/r/abc#end=60&t=30',
@@ -8671,7 +8671,7 @@ describe('defineTable', () => {
       ],
       ['https://video.example.com/v/abc#t=30&x=1', 'https://video.example.com/v/abc#t=30'],
       ['https://video.example.com/v/abc#?secret=abc&t=30', 'https://video.example.com/v/abc#t=30'],
-      ['https://search.example.com/#q=Hyde+Park', 'https://search.example.com/#q=Hyde+Park'],
+      ['https://search.example.com/#q=Hyde+Park', 'https://search.example.com/#q=Hyde%20Park'],
       ['https://search.example.com/#q=Hyde%2BPark', 'https://search.example.com/#q=Hyde%2BPark'],
       ['https://search.example.com/#?q=cats', 'https://search.example.com/#q=cats'],
       [
@@ -8687,7 +8687,7 @@ describe('defineTable', () => {
         'https://plus.example.com/v/abc#lang=c+&t=30',
       ],
       [
-        'https://plus.example.com/v/abc#lang=c%2B&t=30&t=30',
+        'https://plus.example.com/v/abc#lang=c%20&t=30&t=30',
         'https://plus.example.com/v/abc#lang=c+&t=30',
       ],
       [
@@ -8719,7 +8719,12 @@ describe('defineTable', () => {
       ['clip', { id: 'abc', t: 'a&b#c' }, {}, 'https://video.example.com/v/abc#t=a%26b%23c'],
       ['clip', { id: 'abc', end: '60' }, {}, undefined],
       ['search', { q: 'Hyde+Park' }, {}, 'https://search.example.com/#q=Hyde%2BPark'],
-      ['search', { q: 'Hyde+Park' }, { q: 'Hyde+Park' }, 'https://search.example.com/#q=Hyde+Park'],
+      [
+        'search',
+        { q: 'Hyde Park' },
+        { q: 'Hyde+Park' },
+        'https://search.example.com/#q=Hyde%20Park',
+      ],
       ['plus', { id: 'abc', t: '30' }, {}, 'https://plus.example.com/v/abc#lang=c+&t=30'],
     ]
     const markCases: Array<[value: string, lenient: UrlLenient, expected: string]> = [

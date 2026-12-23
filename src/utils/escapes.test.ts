@@ -5,7 +5,7 @@ import {
   encodeStrictValue,
   escapeValue,
   type FixedSpelling,
-  isQueryPart,
+  isSpacedPart,
   isSpelledAs,
   isUtf8Text,
   spellReserved,
@@ -483,11 +483,23 @@ describe('encodeParserText', () => {
   })
 })
 
-describe('isQueryPart', () => {
-  it('should take a query name as a query part', () => {
+describe('isSpacedPart', () => {
+  it('should take a query name as a spaced part', () => {
     const value = 'queryName'
 
-    expect(isQueryPart(value)).toBe(true)
+    expect(isSpacedPart(value)).toBe(true)
+  })
+
+  it('should take a fragment pair as a spaced part', () => {
+    const value = 'fragmentPair'
+
+    expect(isSpacedPart(value)).toBe(true)
+  })
+
+  it('should not take a fragment as a spaced part', () => {
+    const value = 'fragment'
+
+    expect(isSpacedPart(value)).toBe(false)
   })
 })
 

@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import {
-  createPairs,
-  optionalRegex,
-  type ParsedPairs,
-  queryPairs,
-  readMarkedQuery,
-} from './pairs.js'
+import { optionalRegex, type ParsedPairs, queryPairs, readMarkedQuery } from './pairs.js'
 import { compileTemplate, parseTemplate } from './templates.js'
 import type { UrlLenient, UrlValue } from './types.js'
 import { parseQuery, writeQuery } from './utils/queries.js'
@@ -107,28 +101,6 @@ describe('parse', () => {
     const expected = 'c '
 
     expect(parseText(value).params[0].value).toBe(expected)
-  })
-
-  it('should decode a value by its escapes only under percent decoding', () => {
-    const percentPairs = createPairs({
-      part: 'query',
-      opener: '?',
-      decoding: 'percent',
-      valuePart: 'query',
-      namePart: 'queryName',
-      marks: ['ampersandEntity', 'semicolonSeparator'],
-      keepOption: 'isQueryKept',
-    })
-    const value = '?lang=c+'
-    const expected = 'c+'
-    const parsed = percentPairs.parse({
-      template: names.template,
-      text: value,
-      optional: null,
-      names,
-    })
-
-    expect(parsed.params[0].value).toBe(expected)
   })
 
   it('should throw for a name given twice in any case', () => {

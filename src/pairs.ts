@@ -1,12 +1,4 @@
-import {
-  decodeFormPart,
-  decodePercent,
-  isPlainObject,
-  isPresent,
-  isString,
-  setKey,
-  t,
-} from 'trousse'
+import { decodeFormPart, isPlainObject, isPresent, isString, setKey, t } from 'trousse'
 import locales from './locales.json' with { type: 'json' }
 import type { TemplateNameLists } from './rules.js'
 import type { RawParams } from './table/context.js'
@@ -73,11 +65,10 @@ export type PairsPart = Extract<TemplatePart, 'query' | 'fragment'>
 
 // A part of a URL made of `name=value` pairs: the part it is, the character it opens on, how a
 // value decodes, the parts a value and a name are spelled as, the marks that split its pairs, and
-// the option that keeps the pairs no template names.
+// the option that keeps the pairs no template names. Both parts decode a value as form data.
 export type PairsSettings = {
   part: PairsPart
   opener: '?' | '#'
-  decoding: 'form' | 'percent'
   valuePart: SpelledPart
   namePart: SpelledPart
   marks: Array<PairsMark>
@@ -409,10 +400,6 @@ export const toPairFragment = (
   }
 }
 
-const toDecode = (settings: PairsSettings): MapText => {
-  return settings.decoding === 'form' ? decodeFormPart : decodePercent
-}
-
 const toPartTexts = (settings: PairsSettings): PartTexts => {
   return {
     settings,
@@ -421,7 +408,7 @@ const toPartTexts = (settings: PairsSettings): PartTexts => {
     readText: (text) => {
       const isOpenerKept = settings.opener === '?' || !text.startsWith(settings.opener)
 
-      return parseQuery(isOpenerKept ? text : text.slice(1), toDecode(settings))
+      return parseQuery(isOpenerKept ? text : text.slice(1), decodeFormPart)
     },
     write: (pairs) => writeQuery(pairs, settings.opener),
   }
@@ -472,11 +459,11 @@ const readUrlPairs = (
   const written = query.hash.slice(1)
   const entityRead = isMarkOn('ampersandEntity') ? readFragmentEntities(written) : written
   const text = readSemicolonText(entityRead, isMarkOn('semicolonSeparator'))
-  const pairs = parseQuery(text, toDecode(settings))
+  const pairs = parseQuery(text, decodeFormPart)
 
   return {
     pairs,
-    searchParams: toSearchParams(pairs, toDecode(settings)),
+    searchParams: toSearchParams(pairs, decodeFormPart),
     isMarked: query.isMarked || text !== written || text.startsWith('?'),
   }
 }
@@ -485,8 +472,6 @@ const parsePairs = (
   settings: PairsSettings,
   { template, text, optional, names }: ParseOptions,
 ): ParsedPairs => {
-  const decode = toDecode(settings)
-
   // A fragment has no `?` to open it, so its optional names are always `{&…}`.
   if (settings.part === 'query') {
     validateOptionalPlacement(template, optional?.groups?.operator, text)
@@ -499,7 +484,10 @@ const parsePairs = (
   const pairs = parseQuery(text ?? '').filter((pair) => pair.text)
   // An escaped brace is fixed text in a name as in a value, so no placeholder is read in it.
   const entries = pairs.map((pair): [string, string] => {
-    return [decode(markEscapedBraces(pair.rawName)), decode(markEscapedBraces(pair.rawValue ?? ''))]
+    return [
+      decodeFormPart(markEscapedBraces(pair.rawName)),
+      decodeFormPart(markEscapedBraces(pair.rawValue ?? '')),
+    ]
   })
 
   const isNameFlag = ([name, value]: [string, string]): boolean => {
@@ -555,8 +543,7 @@ const parsePairs = (
 const compilePairs = (settings: PairsSettings, options: CompileOptions): CompiledPairs => {
   const { part, valuePart, namePart } = settings
   const { parsed, lenient, toRegex, getCaptured, readGroups, isSameCopy } = options
-  const decode = toDecode(settings)
-  const toPartPair = (text: string): Pair => toPair(text, decode)
+  const toPartPair = (text: string): Pair => toPair(text, decodeFormPart)
   const { takenNames, optionalNames, passedName } = parsed
   const isMarked = (mark: PairsMark): boolean => {
     return settings.marks.includes(mark) && lenient[mark] === true
@@ -565,13 +552,9 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
   const toPartText: MapText = (text) => {
     return isMarked('semicolonSeparator') ? text.replaceAll(';', '%3B') : text
   }
-  // Decoded text as a pattern's literal, and a value and fixed text as a build writes them. A `+`
-  // a fragment value holds is a plus, written raw.
+  // Decoded text as a pattern's literal, and a value and fixed text as a build writes them.
   const encodeText: MapText = (text) => {
-    const plain = unmarkBraces(text)
-    const pieces = settings.decoding === 'form' ? [plain] : plain.split('+')
-
-    return toPartText(pieces.map((piece) => escapeValue(piece, valuePart)).join('+'))
+    return toPartText(escapeValue(unmarkBraces(text), valuePart))
   }
   // A value and a pair as a URL spells them, written by the rules a build writes them by.
   const spellUrlText: CompiledPairs['spellText'] = (text, isName, encoding) => {
@@ -986,7 +969,7 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
     }
 
     const flagMatch = pair.rawValue ? undefined : readFlagName(pair.name, known)
-    const match = param ? param.regex.exec(decode(pair.rawValue ?? '')) : flagMatch
+    const match = param ? param.regex.exec(decodeFormPart(pair.rawValue ?? '')) : flagMatch
 
     if (!match) {
       return
@@ -1010,16 +993,15 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
     const { readWrittenPart, respellValues, readRawGroups } = options
     const { isCaseFree, isLoose, isFlagFolded = false } = spelling
     // A `+` in a form value is a space, as the decoded read takes it.
-    const pairs =
-      isLoose && settings.decoding === 'form'
-        ? givenPairs.map((pair) => {
-            if (!pair.rawValue?.includes('+')) {
-              return pair
-            }
+    const pairs = isLoose
+      ? givenPairs.map((pair) => {
+          if (!pair.rawValue?.includes('+')) {
+            return pair
+          }
 
-            return toPartPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
-          })
-        : givenPairs
+          return toPartPair(`${pair.rawName}=${toSpacedText(pair.rawValue)}`)
+        })
+      : givenPairs
     // A name and fixed text with each escaped letter past ASCII as the `i` flag folds it.
     const toFolded: MapText = (text) => (isFlagFolded ? toFoldedEscapes(text) : text)
     const toWrittenPart = (text: string): Omit<WrittenPart, 'match' | 'pieces'> => {
@@ -1028,7 +1010,7 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
         text,
         start: 0,
         end: text.length,
-        toOffset: (offset) => toWrittenLength(text, offset, decode),
+        toOffset: (offset) => toWrittenLength(text, offset, decodeFormPart),
         spelling: { ...spelling, isRun: false, isSlashEscapable: true },
       }
     }
@@ -1307,19 +1289,17 @@ export const createPairs = (settings: PairsSettings): Pairs => {
 export const queryPairs: Pairs = createPairs({
   part: 'query',
   opener: '?',
-  decoding: 'form',
   valuePart: 'query',
   namePart: 'queryName',
   marks: ['ampersandEntity', 'semicolonSeparator'],
   keepOption: 'isQueryKept',
 })
 
-// A fragment under the fragment pairs mark: pairs whose values decode as fragment values, so a
-// `+` is a plus, under the marks that split a query, which split it too.
+// A fragment under the fragment pairs mark: pairs read as the query reads them, a raw `+` as a
+// space, under the marks that split a query.
 export const fragmentPairs: Pairs = createPairs({
   part: 'fragment',
   opener: '#',
-  decoding: 'percent',
   valuePart: 'fragmentPair',
   namePart: 'fragmentPairName',
   marks: ['ampersandEntity', 'semicolonSeparator'],
