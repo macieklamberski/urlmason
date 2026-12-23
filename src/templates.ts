@@ -138,8 +138,8 @@ export type ParsedTemplate = {
   // The fragment without its `#`, as `!/video/{id}`, each reserved value written as `{name}`.
   fragment?: string
   fragmentReservedNames: Array<string>
-  // The pairs of each part made of them: the query, and a fragment the fragment pairs mark reads
-  // as pairs.
+  // The pairs of each part made of them: the query, and a fragment the query-like fragment mark
+  // reads as pairs.
   pairs: PartPairs<ParsedPairs>
 }
 

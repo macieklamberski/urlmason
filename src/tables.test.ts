@@ -8505,7 +8505,7 @@ describe('defineTable', () => {
     ]
     type FragmentThrowCase = [main: string, lenient: UrlLenient, message: string]
 
-    const fragmentPairs: UrlLenient = { fragmentPairs: true }
+    const queryLikeFragment: UrlLenient = { queryLikeFragment: true }
     const exact = {
       isExactMatch: true,
       isLenientMatch: false,
@@ -8541,7 +8541,7 @@ describe('defineTable', () => {
           aliases: ['https://alias.example.com/v/{id}#t={t}{&end}'],
         },
       ],
-      { lenient: fragmentPairs },
+      { lenient: queryLikeFragment },
     )
     const fixedText = defineTable([
       { key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' },
@@ -8747,7 +8747,7 @@ describe('defineTable', () => {
     const throwCases: Array<FragmentThrowCase> = [
       [
         'https://video.example.com/v/{id}#t={t}&muted',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v/{id}#t={t}&muted',
       ],
       [
@@ -8762,47 +8762,47 @@ describe('defineTable', () => {
       ],
       [
         'https://video.example.com/#!/v/{id}{&end}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/#!/v/{id}{&end}',
       ],
       [
         'https://video.example.com/v{?end}#t={t}{&end}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v{?end}#t={t}{&end}',
       ],
       [
         'https://video.example.com/v?end=1#t={t}{&end}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v?end=1#t={t}{&end}',
       ],
       [
         'https://video.example.com/v?END=1#t={t}{&end}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v?END=1#t={t}{&end}',
       ],
       [
         'https://video.example.com/v/{id}#t={t}&t={t}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v/{id}#t={t}&t={t}',
       ],
       [
         'https://video.example.com/v/{id}#t={t};s&end={end}',
-        { ...fragmentPairs, semicolonSeparator: true },
+        { ...queryLikeFragment, semicolonSeparator: true },
         'The clip row writes ; in its fragment pairs, which semicolonSeparator reads as a separator',
       ],
       [
         'https://video.example.com/v/{id}{?rest*}#{&rest*}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v/{id}{?rest*}#{&rest*}',
       ],
       [
         'https://video.example.com/v/{id}{?rest*}#rest={rest}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v/{id}{?rest*}#rest={rest}',
       ],
       [
         'https://video.example.com/v/{id}?rest={rest}#{&rest*}',
-        fragmentPairs,
+        queryLikeFragment,
         'Not a URL template: https://video.example.com/v/{id}?rest={rest}#{&rest*}',
       ],
     ]
@@ -8890,7 +8890,7 @@ describe('defineTable', () => {
     ]
     const anchorCases: Array<[value: string, mark: UrlLenient, expected: FragmentMatch]> = [
       ['https://ex.com/v/abc#mode', {}, { key: 'page', values: { slug: 'abc' } }],
-      ['https://ex.com/a#mode', fragmentPairs, { key: 'rest', values: { rest: 'a#mode' } }],
+      ['https://ex.com/a#mode', queryLikeFragment, { key: 'rest', values: { rest: 'a#mode' } }],
       ['https://ex.com/a#mode', {}, { key: 'rest', values: { rest: 'a#mode' } }],
     ]
     const fixedValueCases: Array<[value: string, main: string, aliases: Array<string>]> = [
@@ -8924,14 +8924,14 @@ describe('defineTable', () => {
       ['https://video.example.com/v/{id}?t={t}{&end}', 'https://old.example.com/v/{id}/{t}{/end*}'],
     ]
     const takenCases: Array<[main: string, lenient: UrlLenient]> = [
-      ['https://video.example.com/v{?end}#end=1&t={t}', fragmentPairs],
-      ['https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}', fragmentPairs],
-      ['https://video.example.com/v?t=1#t={t}', fragmentPairs],
+      ['https://video.example.com/v{?end}#end=1&t={t}', queryLikeFragment],
+      ['https://docs.example.com/d/{id}/preview?gid={gid}#gid={tab}', queryLikeFragment],
+      ['https://video.example.com/v?t=1#t={t}', queryLikeFragment],
       ['https://docs.example.com/d/{id}/preview{?gid}#gid={tab}', {}],
       ['https://video.example.com/v/{id}#t={t}&muted', {}],
-      ['https://video.example.com/#!/video/{id}', fragmentPairs],
-      ['https://video.example.com/#!/video/{id}&autoplay=1', fragmentPairs],
-      ['https://video.example.com/v/{id}#t={t}&', fragmentPairs],
+      ['https://video.example.com/#!/video/{id}', queryLikeFragment],
+      ['https://video.example.com/#!/video/{id}&autoplay=1', queryLikeFragment],
+      ['https://video.example.com/v/{id}#t={t}&', queryLikeFragment],
     ]
 
     it.each(readCases)('should read %s', (value, expected) => {
@@ -8967,7 +8967,7 @@ describe('defineTable', () => {
       const table = defineTable(
         [{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}{&end}' }],
         {
-          lenient: { ...fragmentPairs, ...mark },
+          lenient: { ...queryLikeFragment, ...mark },
         },
       )
       const match = table.readUrl(value)
@@ -8978,7 +8978,7 @@ describe('defineTable', () => {
 
     it('should build a ; in a fragment value escaped under the semicolon separator mark', () => {
       const table = defineTable([{ key: 'clip', main: 'https://video.example.com/v/{id}#t={t}' }], {
-        lenient: { ...fragmentPairs, semicolonSeparator: true },
+        lenient: { ...queryLikeFragment, semicolonSeparator: true },
       })
 
       expect(table.buildUrl('clip', { id: 'abc', t: 'a;b' })).toBe(
@@ -8988,7 +8988,7 @@ describe('defineTable', () => {
 
     it('should read a pair behind #? as lenient where ?? reads exact', () => {
       const table = defineTable([{ key: 'feed', main: 'https://example.com/feed#t={t}' }], {
-        lenient: fragmentPairs,
+        lenient: queryLikeFragment,
       })
       const value = 'https://example.com/feed#??x=1&t=1'
 
@@ -9001,7 +9001,7 @@ describe('defineTable', () => {
 
     it('should escape a passed name that opens on ? behind the #', () => {
       const table = defineTable([{ key: 'clip', main: 'https://example.com/v/{id}#{&rest*}' }], {
-        lenient: fragmentPairs,
+        lenient: queryLikeFragment,
       })
       const expected = 'https://example.com/v/a#%3Fx=1'
 
@@ -9017,7 +9017,7 @@ describe('defineTable', () => {
             aliases: ['https://example.com/v/{id}'],
           },
         ],
-        { lenient: fragmentPairs },
+        { lenient: queryLikeFragment },
       )
       const match = table.readUrl('https://example.com/v/1#?t=30')
 
@@ -9037,7 +9037,7 @@ describe('defineTable', () => {
       'should move a value between the parts for %s beside %s, as the query does between names',
       (main, alias, value, expected) => {
         const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
-          lenient: fragmentPairs,
+          lenient: queryLikeFragment,
         })
 
         expect(table.getMainUrl(value)).toBe(expected)
@@ -9047,7 +9047,7 @@ describe('defineTable', () => {
     it.each(reservedCases)(
       'should throw for a reserved value in fragment pairs, as in a query, in %s',
       (main) => {
-        const throwing = () => defineTable([{ key: 'clip', main }], { lenient: fragmentPairs })
+        const throwing = () => defineTable([{ key: 'clip', main }], { lenient: queryLikeFragment })
 
         expect(throwing).toThrow('outside its path')
       },
@@ -9071,7 +9071,7 @@ describe('defineTable', () => {
             ],
           },
         ],
-        { lenient: fragmentPairs },
+        { lenient: queryLikeFragment },
       )
       const fromQuery = table.getMainUrl('https://old.example.com/v/abc?end=5')
       const fromFragment = table.getMainUrl('https://legacy.example.com/v/abc#end=5')
@@ -9082,7 +9082,7 @@ describe('defineTable', () => {
 
     it('should read &amp; behind a # of a fragment under the entity mark', () => {
       const table = defineTable([{ key: 'clip', main: 'https://ex.com/v/{id}#t={t}{&end}' }], {
-        lenient: { ...fragmentPairs, ampersandEntity: true },
+        lenient: { ...queryLikeFragment, ampersandEntity: true },
       })
 
       expect(table.readUrl('https://ex.com/v/abc#t=1#x&amp;end=2')).toMatchObject({
@@ -9095,7 +9095,7 @@ describe('defineTable', () => {
       'should define %s beside %s, which read a name from one part',
       (main, alias, value, expected) => {
         const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
-          lenient: fragmentPairs,
+          lenient: queryLikeFragment,
         })
 
         expect(table.getMainUrl(value)).toBe(expected)
@@ -9131,7 +9131,7 @@ describe('defineTable', () => {
     it.each(fixedValueCases)(
       'should read %s by the alias that sets the value, as a fixed pair is text',
       (value, main, aliases) => {
-        const table = defineTable([{ key: 'clip', main, aliases }], { lenient: fragmentPairs })
+        const table = defineTable([{ key: 'clip', main, aliases }], { lenient: queryLikeFragment })
 
         const match = table.readUrl(value)
 
@@ -9143,7 +9143,7 @@ describe('defineTable', () => {
       'should define %s beside %s, whose passed pairs move no value',
       (main, alias, value, expected) => {
         const table = defineTable([{ key: 'clip', main, aliases: [alias] }], {
-          lenient: fragmentPairs,
+          lenient: queryLikeFragment,
         })
 
         expect(table.getMainUrl(value)).toBe(expected)
@@ -9155,7 +9155,7 @@ describe('defineTable', () => {
       (main, value) => {
         const table = defineTable(
           [{ key: 'feed', main, aliases: ['https://old.example.com/rss.xml'] }],
-          { lenient: fragmentPairs },
+          { lenient: queryLikeFragment },
         )
 
         expect(table.readUrl(value)).toMatchObject({ key: 'feed' })
@@ -9165,7 +9165,9 @@ describe('defineTable', () => {
 
     it.each(listCases)('should throw for %s beside %s, which write a list', (main, alias) => {
       const throwing = () => {
-        return defineTable([{ key: 'clip', main, aliases: [alias] }], { lenient: fragmentPairs })
+        return defineTable([{ key: 'clip', main, aliases: [alias] }], {
+          lenient: queryLikeFragment,
+        })
       }
 
       expect(throwing).toThrow('The clip row writes end as a list')
@@ -9179,7 +9181,7 @@ describe('defineTable', () => {
 
     it('should read a leading ? of a text fragment as written under the mark', () => {
       const table = defineTable([{ key: 'app', main: 'https://ex.com/app#?id={id}' }], {
-        lenient: fragmentPairs,
+        lenient: queryLikeFragment,
       })
 
       expect(table.readUrl('https://ex.com/app#?id=5')).toMatchObject({
@@ -9191,7 +9193,7 @@ describe('defineTable', () => {
 
     it('should keep a leading ? of a fragment the row does not read under the mark', () => {
       const table = defineTable([{ key: 'feed', main: 'https://ex.com/feed' }], {
-        lenient: fragmentPairs,
+        lenient: queryLikeFragment,
       })
 
       expect(table.getMainUrl('https://ex.com/feed#?x')).toBe('https://ex.com/feed#?x')
@@ -9199,7 +9201,7 @@ describe('defineTable', () => {
 
     it('should read a ; of a text fragment as written under the semicolon separator mark', () => {
       const table = defineTable([{ key: 'video', main: 'https://ex.com/#!/video/{id}' }], {
-        lenient: { ...fragmentPairs, semicolonSeparator: true },
+        lenient: { ...queryLikeFragment, semicolonSeparator: true },
       })
 
       expect(table.readUrl('https://ex.com/#!/video/a;b')).toMatchObject({
@@ -9211,7 +9213,7 @@ describe('defineTable', () => {
 
     it('should read a fragment a reserved value takes as written under the mark', () => {
       const table = defineTable([{ key: 'rest', main: 'https://ex.com/{+rest}' }], {
-        lenient: fragmentPairs,
+        lenient: queryLikeFragment,
       })
 
       expect(table.readUrl('https://ex.com/a#?b')).toMatchObject({ key: 'rest', ...exact })
@@ -9223,7 +9225,7 @@ describe('defineTable', () => {
           { key: 'cut', main: 'https://ex.com/v/{id}#t={t}&mode=clip' },
           { key: 'any', main: 'https://ex.com/v/{id}{#hash}' },
         ],
-        { lenient: fragmentPairs },
+        { lenient: queryLikeFragment },
       )
 
       expect(table.readUrl('https://ex.com/v/abc#mode=other')).toMatchObject({
@@ -9238,7 +9240,7 @@ describe('defineTable', () => {
           { key: 'a', main: 'https://ex.com/v/{id}#t={t}', checks: { id: digitsRegex } },
           { key: 'b', main: 'https://ex.com/v/{slug}' },
         ],
-        { lenient: fragmentPairs },
+        { lenient: queryLikeFragment },
       )
 
       expect(table.readUrl('https://ex.com/v/abc#t=1')).toBeUndefined()
@@ -18212,7 +18214,7 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with fragment shapes under the fragment pairs mark', () => {
+  describe('with fragment shapes under the query-like fragment mark', () => {
     type ShapeCall = [method: 'readUrl' | 'getMainUrl' | 'buildUrl' | 'define', ...Array<unknown>]
     type ShapeResult = { defined: true } | { thrown: string } | unknown
     type ShapeCase = {
@@ -21227,7 +21229,7 @@ describe('defineTable', () => {
       }) => {
         const marked = readShape(
           rows,
-          { ...options, lenient: { ...marks, fragmentPairs: true } },
+          { ...options, lenient: { ...marks, queryLikeFragment: true } },
           call,
         )
         const compared = readShape(

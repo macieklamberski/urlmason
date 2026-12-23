@@ -411,7 +411,10 @@ export const createReads = <Row extends UrlRow>(
         const standInRest = hasBase ? rest.slice(basePlaceholder.length) : rest
 
         standIns.push({
-          parsed: parseTemplate(`${standInOrigin}${standInRest}`, context.lenient.fragmentPairs),
+          parsed: parseTemplate(
+            `${standInOrigin}${standInRest}`,
+            context.lenient.queryLikeFragment,
+          ),
           names: { schemeName, hostName },
           hasBase,
           isMain: index === 0,

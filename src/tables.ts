@@ -1121,7 +1121,7 @@ const compileRowTemplate = ({
 // A row's templates, parsed: its main URL, then its aliases.
 const parseRow = (row: UrlRow, lenient: UrlLenient | undefined): Array<ParsedTemplate> => {
   return [row.main, ...(row.aliases ?? [])].map((template) => {
-    return parseTemplate(template, lenient?.fragmentPairs === true)
+    return parseTemplate(template, lenient?.queryLikeFragment === true)
   })
 }
 

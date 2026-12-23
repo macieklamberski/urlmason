@@ -359,7 +359,8 @@ export const validateSemicolons = (
   }
 }
 
-// A fragment the fragment pairs mark reads as pairs: its pairs and the optional names behind them.
+// A fragment the query-like fragment mark reads as pairs: its pairs and the optional names behind
+// them.
 export type PairFragment = {
   text: string
   optional: RegExpExecArray | null
@@ -1295,8 +1296,8 @@ export const queryPairs: Pairs = createPairs({
   keepOption: 'isQueryKept',
 })
 
-// A fragment under the fragment pairs mark: pairs read as the query reads them, a raw `+` as a
-// space, under the marks that split a query.
+// A fragment under the query-like fragment mark: pairs read as the query reads them, a raw `+` as
+// a space, under the marks that split a query.
 export const fragmentPairs: Pairs = createPairs({
   part: 'fragment',
   opener: '#',

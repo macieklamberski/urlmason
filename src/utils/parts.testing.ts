@@ -160,7 +160,7 @@ const toTwinTable = <Table extends object>(
 }
 
 // The table of the rows, which in the fragment part answers as its twin: each template with its
-// query moved behind `#` under the fragment pairs mark, its results written back as the query.
+// query moved behind `#` under the query-like fragment mark, its results written back as the query.
 export const defineTable: typeof defineQueryTable = (rows, options) => {
   const query = defineQueryTable(rows, options)
   const fragmentRows = toFragmentRows(rows)
@@ -172,7 +172,7 @@ export const defineTable: typeof defineQueryTable = (rows, options) => {
   )
   const fragmentOptions: UrlTableOptions = {
     ...options,
-    lenient: { ...options?.lenient, fragmentPairs: true },
+    lenient: { ...options?.lenient, queryLikeFragment: true },
   }
   let fragment: object | undefined
   const toFragment = (): object => {
