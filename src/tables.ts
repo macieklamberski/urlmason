@@ -900,8 +900,15 @@ const compileRowTemplate = ({
   const getRawUrl: RowTemplate['getRawUrl'] = (rawRead, keptPairs) => {
     const rawParams = rawRead.params
     // Fragment pairs read a raw `+` as a space and fragment text as a plus, so a fragment value
-    // read in one and written in the other is spelled anew.
-    const isFragmentAlike = (rawRead.pairs.fragment === undefined) === !compiled.pairs.fragment
+    // read in one and written in the other spells its `+` as the other reads it.
+    const isPairsRead = rawRead.pairs.fragment !== undefined
+    const toFragmentSpelling = (text: string): string => {
+      if (isPairsRead === Boolean(compiled.pairs.fragment)) {
+        return text
+      }
+
+      return text.replaceAll('+', isPairsRead ? '%20' : '%2B')
+    }
     let isFilled = true
     // A value moved to another part of the URL is written as a pretty build writes it there. A
     // host takes only a value every part reads the same way.
@@ -919,7 +926,14 @@ const compileRowTemplate = ({
         return rawParam.value
       }
 
-      if (rawParam.part === part && (part !== 'fragment' || isFragmentAlike)) {
+      if (rawParam.part === part && part === 'fragment') {
+        return toMainSpelling(name, {
+          ...rawParam,
+          value: toFragmentSpelling(rawParam.value),
+        })
+      }
+
+      if (rawParam.part === part) {
         return toMainSpelling(name, rawParam)
       }
 

@@ -8837,6 +8837,12 @@ describe('defineTable', () => {
         'https://old.example.com/s#Hyde+Park',
         'https://video.example.com/s#q=Hyde%2BPark',
       ],
+      [
+        'https://video.example.com/s#{+q}',
+        'https://old.example.com/s#q={q}',
+        'https://old.example.com/s#q=a/b',
+        'https://video.example.com/s#a/b',
+      ],
     ]
     const reservedCases: Array<string> = [
       'https://video.example.com/v/{id}#t={+t}',
