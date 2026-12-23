@@ -9,13 +9,7 @@ import {
   toAsciiHost,
 } from './templates.js'
 import type { UrlMap, UrlValues } from './types.js'
-import {
-  defineTable,
-  isFragmentPart,
-  itBoth,
-  toFragmentTwin,
-  toQueryTwin,
-} from './utils/parts.testing.js'
+import { defineTable, isFragmentPart, itBoth, toFragmentTwin, toQueryTwin } from './utils/tests.js'
 
 // The template parsed, which in the fragment part is its twin, with its fragment pairs as the query.
 const parseTemplate = (template: string, isFragmentPairs?: boolean): ParsedTemplate => {
