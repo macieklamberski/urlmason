@@ -8746,11 +8746,6 @@ describe('defineTable', () => {
     ]
     const throwCases: Array<FragmentThrowCase> = [
       [
-        'https://video.example.com/v/{id}#t={t}&muted',
-        queryLikeFragment,
-        'Not a URL template: https://video.example.com/v/{id}#t={t}&muted',
-      ],
-      [
         'https://video.example.com/v/{id}#t={t}{&end}',
         {},
         'Not a URL template: https://video.example.com/v/{id}#t={t}{&end}',
@@ -9274,6 +9269,25 @@ describe('defineTable', () => {
       )
 
       expect(table.readUrl('https://ex.com/v/abc?t=1#t=2')).toBeUndefined()
+    })
+
+    const bareNameHashes: Array<string> = ['t=1&muted', 'muted&t=1']
+
+    it.each(bareNameHashes)('should read a bare name beside fragment pairs in %s', (hash) => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v#t={t}&muted' }], {
+        lenient: queryLikeFragment,
+      })
+      const expected = 'https://ex.com/v#t=1&muted'
+
+      expect(table.getMainUrl(`https://ex.com/v#${hash}`)).toBe(expected)
+    })
+
+    it('should return undefined without the bare name a fragment writes beside its pairs', () => {
+      const table = defineTable([{ key: 'clip', main: 'https://ex.com/v#t={t}&muted' }], {
+        lenient: queryLikeFragment,
+      })
+
+      expect(table.readUrl('https://ex.com/v#t=1')).toBeUndefined()
     })
 
     const valuedFlagHashes: Array<string> = ['p2&t=1', 't=1&p2', 't=1&p2&e=1']
@@ -19456,7 +19470,7 @@ describe('defineTable', () => {
         options: {},
         rows: [{ key: 'doc', main: 'https://ex.com/doc#intro&t={t}' }],
         call: ['define'],
-        expected: { thrown: 'Not a URL template: https://ex.com/doc#intro&t={t}' },
+        expected: { defined: true },
         comparison: 'the table without the mark',
         comparedOptions: {},
         comparedRows: [{ key: 'doc', main: 'https://ex.com/doc#intro&t={t}' }],

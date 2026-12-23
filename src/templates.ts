@@ -692,7 +692,7 @@ export const parseTemplate = (template: string, isFragmentPairs = false): Parsed
   validateExpressions(template)
 
   const [body, givenFragment] = cutFragment(template)
-  const pairFragment = isFragmentPairs ? toPairFragment(template, givenFragment) : undefined
+  const pairFragment = isFragmentPairs ? toPairFragment(givenFragment) : undefined
 
   // Optional names alone leave no text to check, as `{&a,b}`.
   validateFragment(template, body, pairFragment ? pairFragment.text || undefined : givenFragment)

@@ -246,13 +246,12 @@ export const optionalRegex = /\{(?<operator>[?&])(?<names>[\w-]+(?:,[\w-]+)*\*?)
 
 // The optional names of a fragment, as `{&end}`, and passed pairs, as `{&rest*}`.
 const fragmentOptionalRegex = /\{&[\w-]+(?:,[\w-]+)*\*?\}$/
-// A pair of a fragment, as `t={t}` or `muted=`, and a name with no `=`, as `muted`. A name holds no
-// slash or `?`, so `/watch?v={id}` stays fixed text. `t={+t}` is a pair too, which the query's
-// rule on a reserved value then refuses.
+// A pair of a fragment, as `t={t}` or `muted=`. A name holds no slash or `?`, so `/watch?v={id}`
+// stays fixed text. `t={+t}` is a pair too, which the query's rule on a reserved value then
+// refuses.
 const fragmentPairRegex = /^[^=&{}#/?]+=(?:[^&{}#]|\{\+?[\w-]+\})*$/
-// A flag of a fragment, whose name may hold a value, as `article{id}`.
+// A flag of a fragment, as `muted`, whose name may hold a value, as `article{id}`.
 const fragmentFlagRegex = /^(?:[^=&{}#/?]|\{[\w-]+\})+$/
-const bareNameRegex = /^[^=&{}#/?]+$/
 
 const encodings: Array<UrlEncoding> = ['pretty', 'strict']
 
@@ -370,13 +369,9 @@ export type PairFragment = {
   optional: RegExpExecArray | null
 }
 
-// A fragment of pairs and flags that hold a value, as `t={t}&article{id}`, reads as pairs, an empty
-// part left out. A name with no `=` and no value beside pairs, as `muted` of `t={t}&muted`, would
-// read as fixed text, so it throws.
-export const toPairFragment = (
-  template: string,
-  fragment: string | undefined,
-): PairFragment | undefined => {
+// A fragment of pairs and flags, as `t={t}&muted`, reads as pairs, an empty part left out. One with
+// no pair in it, as `muted`, stays fixed text.
+export const toPairFragment = (fragment: string | undefined): PairFragment | undefined => {
   if (fragment === undefined) {
     return
   }
@@ -384,27 +379,21 @@ export const toPairFragment = (
   const optional = fragmentOptionalRegex.test(fragment) ? optionalRegex.exec(fragment) : null
   const text = fragment.slice(0, optional?.index)
   const parts = text.split('&').filter((part) => part)
-  const isPair = (part: string): boolean => fragmentPairRegex.test(part)
-  const pairCount = parts.filter(isPair).length
 
   // Optional names alone, as `{&a,b}`, are pairs too, built as `#a=1&b=2`.
-  if (pairCount === 0) {
-    if (!optional || text) {
-      return
-    }
-
+  if (optional && !text) {
     return { text, optional }
   }
 
-  if (!parts.every((part) => isPair(part) || fragmentFlagRegex.test(part))) {
+  const isPair = (part: string): boolean => fragmentPairRegex.test(part)
+
+  if (!parts.some(isPair)) {
     return
   }
 
-  if (parts.some((part) => bareNameRegex.test(part))) {
-    throwInvalidTemplate(template)
+  if (parts.every((part) => isPair(part) || fragmentFlagRegex.test(part))) {
+    return { text, optional }
   }
-
-  return { text, optional }
 }
 
 const toPartTexts = (settings: PairsSettings): PartTexts => {

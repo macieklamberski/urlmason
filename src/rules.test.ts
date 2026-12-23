@@ -561,7 +561,6 @@ describe('validateFragment', () => {
 })
 
 describe('toPairFragment', () => {
-  const template = 'https://example.com/watch'
   const pairFragments = [
     't={t}',
     't={t}&end={end}',
@@ -569,6 +568,9 @@ describe('toPairFragment', () => {
     '!v={id}&feature=related',
     't=',
     't={t}&muted=',
+    't={t}&muted',
+    't={t}&&muted',
+    't={t}&p{part}',
     't={t}&',
     '&t={t}',
     't={t}&&end={end}',
@@ -587,29 +589,19 @@ describe('toPairFragment', () => {
     '&{&end}',
     't={t}{&end}&x=1',
   ]
-  const bareNameFragments = ['t={t}&muted', 't={t}&&muted']
 
   it.each(pairFragments)('should read %s as pairs', (value) => {
-    expect(toPairFragment(template, value)).toBeDefined()
+    expect(toPairFragment(value)).toBeDefined()
   })
 
   it.each(otherFragments)('should return undefined for %s', (value) => {
-    expect(toPairFragment(template, value)).toBeUndefined()
+    expect(toPairFragment(value)).toBeUndefined()
   })
-
-  it.each(bareNameFragments)(
-    'should throw for a name with no = beside the pairs of %s',
-    (value) => {
-      const throwing = () => toPairFragment(template, value)
-
-      expect(throwing).toThrow('Not a URL template: https://example.com/watch')
-    },
-  )
 
   it('should cut the optional names behind the pairs', () => {
     const value = 't={t}{&end}'
     const expected = 't={t}'
-    const pairFragment = toPairFragment(template, value)
+    const pairFragment = toPairFragment(value)
 
     expect(pairFragment?.text).toBe(expected)
   })
