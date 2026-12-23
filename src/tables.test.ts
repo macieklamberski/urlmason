@@ -9376,6 +9376,40 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    it('should keep a query pair the main URL names beside pairs that move in', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://ex.com/w{?page,rest*}',
+            aliases: ['https://ex.com/s#{&rest*}'],
+          },
+        ],
+        { lenient: queryLikeFragment, isQueryKept: false },
+      )
+      const value = 'https://ex.com/s?page=2&x=1#r=1'
+      const expected = 'https://ex.com/w?page=2&r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should keep a fragment pair the main URL names beside pairs that move in', () => {
+      const table = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://ex.com/w#{&t,rest*}',
+            aliases: ['https://ex.com/s{?rest*}'],
+          },
+        ],
+        { lenient: queryLikeFragment, isFragmentKept: false },
+      )
+      const value = 'https://ex.com/s?r=1#t=5&x=1'
+      const expected = 'https://ex.com/w#t=5&r=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should drop an unread query beside pairs that move in under isQueryKept: false', () => {
       const table = defineTable(
         [{ key: 'clip', main: 'https://ex.com/w{?rest*}', aliases: ['https://ex.com/s#{&rest*}'] }],

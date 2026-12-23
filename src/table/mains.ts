@@ -117,19 +117,27 @@ export const readKeptPairs = (
 
     return passedName !== undefined && passedName === main.pairs[toOtherPart(part)]?.passedName
   })
-  const ownKept = mapPairsParts((part) => (movedParts.includes(part) ? [] : toKeptPairs(part)))
+  const ownKept = mapPairsParts((part) => {
+    if (movedParts.includes(part)) {
+      return []
+    }
+
+    const pairs = toKeptPairs(part)
+
+    // A pair no template names would join the passed pairs that move in, so it goes where the part
+    // keeps none.
+    if (movedParts.includes(toOtherPart(part)) && isKeptOff(part)) {
+      return pairs.filter((pair) => isNamed(pair, main.pairs[part]?.optionalNames ?? []))
+    }
+
+    return pairs
+  })
   const kept = mapPairsParts((part) => {
     const other = toOtherPart(part)
 
-    if (!movedParts.includes(other)) {
-      return ownKept[part]
-    }
-
-    // A pair no template reads would join the passed pairs that move in, so it goes where the
-    // part keeps none.
-    return isKeptOff(part)
-      ? toKeptPairs(other, part)
-      : [...ownKept[part], ...toKeptPairs(other, part)]
+    return movedParts.includes(other)
+      ? [...ownKept[part], ...toKeptPairs(other, part)]
+      : ownKept[part]
   })
   const isMarked = pairsPartNames.some((part) => {
     return !template.pairs[part] && reads[part].isMarked === true && ownKept[part].length > 0
