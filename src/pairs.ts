@@ -42,6 +42,7 @@ import {
   isEntityText,
   isNamed,
   isNameOf,
+  type MarkedQuery,
   type Pair,
   parseQuery,
   readAmpersandEntities,
@@ -199,7 +200,8 @@ export type CompiledPairs = ParsedPairs &
     // The pairs in the order the template writes them, and every other pair behind them as given.
     orderPairs: (pairs: Array<Pair>, values: Record<string, UrlValue>) => Array<Pair>
     // The values the template reads from a pair it sets itself or a flag of it, or undefined where
-    // the pair holds another value than the template takes, or spells or escapes the name otherwise.
+    // the pair holds another value than the template takes, or spells or escapes the name
+    // otherwise.
     readOwnPair: (
       pair: Pair,
       values: Record<string, UrlValue>,
@@ -211,8 +213,8 @@ export type CompiledPairs = ParsedPairs &
     readRaw: (options: RawReadOptions) => Array<Pair> | undefined
     // The pairs a template writes from raw values, each value filled by the template.
     writeRaw: (options: RawWriteOptions) => Array<Pair>
-    // A value as a pretty build writes it, and text and a pair as a URL spells them, in the spelling
-    // a build writes.
+    // A value as a pretty build writes it, and text and a pair as a URL spells them, in the
+    // spelling a build writes.
     encodeValue: MapText
     spellText: (text: string, isName: boolean, encoding?: UrlEncoding) => string
     spellPair: (pair: Pair, encoding?: UrlEncoding) => Pair
@@ -248,6 +250,8 @@ const fragmentOptionalRegex = /\{&[\w-]+(?:,[\w-]+)*\*?\}$/
 // slash or `?`, so `/watch?v={id}` stays fixed text. `t={+t}` is a pair too, which the query's
 // rule on a reserved value then refuses.
 const fragmentPairRegex = /^[^=&{}#/?]+=(?:[^&{}#]|\{\+?[\w-]+\})*$/
+// A flag of a fragment, whose name may hold a value, as `article{id}`.
+const fragmentFlagRegex = /^(?:[^=&{}#/?]|\{[\w-]+\})+$/
 const bareNameRegex = /^[^=&{}#/?]+$/
 
 const encodings: Array<UrlEncoding> = ['pretty', 'strict']
@@ -310,8 +314,6 @@ export const validateParamNames = (template: string, paramNames: Array<string>):
   }
 }
 
-// Behind another pair a name that starts with `amp;` is written `&amp;`, which a table under the
-// mark reads as `&`.
 // A name the query takes and the fragment may carry would read one value from either part, and so
 // would passed pairs of one part beside any name of the other. A fragment may fix a pair the query
 // may carry, as `{?end}#end=1`.
@@ -329,6 +331,8 @@ export const validatePartNames = (
   validateParamNames(template, [...queryPassed, ...(fragment?.takenNames ?? [])])
 }
 
+// Behind another pair a name that starts with `amp;` is written `&amp;`, which a table under the
+// mark reads as `&`.
 export const validateEntityNames = (
   key: string,
   parsed: Pick<ParsedPairs, 'params' | 'nameFlags'>,
@@ -366,9 +370,9 @@ export type PairFragment = {
   optional: RegExpExecArray | null
 }
 
-// A fragment whose every part between `&` is a pair, an empty part left out, reads as pairs. A
-// name with no `=` beside pairs, as `muted` of `t={t}&muted`, would read as fixed text, so it
-// throws.
+// A fragment of pairs and flags that hold a value, as `t={t}&article{id}`, reads as pairs, an empty
+// part left out. A name with no `=` and no value beside pairs, as `muted` of `t={t}&muted`, would
+// read as fixed text, so it throws.
 export const toPairFragment = (
   template: string,
   fragment: string | undefined,
@@ -392,13 +396,15 @@ export const toPairFragment = (
     return { text, optional }
   }
 
-  if (pairCount === parts.length) {
-    return { text, optional }
+  if (!parts.every((part) => isPair(part) || fragmentFlagRegex.test(part))) {
+    return
   }
 
-  if (parts.every((part) => isPair(part) || bareNameRegex.test(part))) {
+  if (parts.some((part) => bareNameRegex.test(part))) {
     throwInvalidTemplate(template)
   }
+
+  return { text, optional }
 }
 
 const toPartTexts = (settings: PairsSettings): PartTexts => {
@@ -420,12 +426,10 @@ const readSemicolonText = (text: string, isMarkOn: boolean): string => {
   return isMarkOn ? text.replaceAll(';', '&') : text
 }
 
-// The query and the fragment as the server sees them under the marks: `&amp;` and its kin read as
-// `&` across both, a `#` an entity holds included, and `;` as `&` between the query's pairs.
-export const readMarkedQuery = (
+const splitMarkedQuery = (
   tableUrl: TableUrl,
   lenient: Pick<UrlLenient, PairsMark>,
-): UrlQuery & { isMarked: boolean } => {
+): MarkedQuery => {
   const { search, hash } = cutHref(tableUrl.url)
   const written = `${search}${hash}`
   // The `#` of `&#038;` would start a fragment, so the entities are read before it is cut.
@@ -438,6 +442,26 @@ export const readMarkedQuery = (
   }
 
   return { ...toUrlQuery(parseQuery(text), read.slice(entityQuery.length)), isMarked: true }
+}
+
+// The query and the fragment as the server sees them under the marks: `&amp;` and its kin read as
+// `&` across both, a `#` an entity holds included, and `;` as `&` between the query's pairs. Split
+// once per URL and marks, since every template a URL is tried on asks for it.
+export const readMarkedQuery = (
+  tableUrl: TableUrl,
+  lenient: Pick<UrlLenient, PairsMark>,
+): MarkedQuery => {
+  const key = `${lenient.ampersandEntity === true} ${lenient.semicolonSeparator === true}`
+  const known = tableUrl.markedQueries?.[key]
+
+  if (known) {
+    return known
+  }
+
+  const query = splitMarkedQuery(tableUrl, lenient)
+  tableUrl.markedQueries = { ...tableUrl.markedQueries, [key]: query }
+
+  return query
 }
 
 // The pairs of a part under the marks. A fragment is split only for a template that reads it as

@@ -8838,6 +8838,18 @@ describe('defineTable', () => {
         'https://video.example.com/s#q=Hyde%2BPark',
       ],
       [
+        'https://video.example.com/s#t={t}{&rest*}',
+        'https://old.example.com/s?t={t}{&rest*}',
+        "https://old.example.com/s?r=a+b&t=5&q=o'n&flag",
+        "https://video.example.com/s#t=5&r=a%20b&q=o'n&flag",
+      ],
+      [
+        'https://video.example.com/s?t={t}{&rest*}',
+        'https://old.example.com/s#t={t}{&rest*}',
+        "https://old.example.com/s#r=a+b&t=5&q=o'n&flag",
+        'https://video.example.com/s?t=5&r=a%20b&q=o%27n&flag',
+      ],
+      [
         'https://video.example.com/s#{+q}',
         'https://old.example.com/s#q={q}',
         'https://old.example.com/s#q=a/b',
@@ -9245,6 +9257,55 @@ describe('defineTable', () => {
 
       expect(table.readUrl('https://ex.com/v/abc#t=1')).toBeUndefined()
     })
+
+    it('should return undefined for a query pair a checked row reads beside a fragment row', () => {
+      const table = defineTable(
+        [
+          { key: 'a', main: 'https://ex.com/v/{id}?t={t}', checks: { id: digitsRegex } },
+          { key: 'b', main: 'https://ex.com/v/{slug}#t={t}' },
+        ],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/v/abc?t=1#t=2')).toBeUndefined()
+    })
+
+    const valuedFlagHashes: Array<string> = ['p2&t=1', 't=1&p2', 't=1&p2&e=1']
+
+    it.each(valuedFlagHashes)(
+      'should read a flag that holds a value beside fragment pairs in %s',
+      (hash) => {
+        const table = defineTable([{ key: 'clip', main: 'https://ex.com/v#t={t}&p{part}' }], {
+          lenient: queryLikeFragment,
+        })
+
+        const expected = { values: { t: '1', part: '2' } }
+
+        expect(table.readUrl(`https://ex.com/v#${hash}`)).toMatchObject(expected)
+      },
+    )
+
+    it('should read a marked fragment the main URL keeps nothing of as exact', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://ex.com/w/{id}#{&t}', aliases: ['https://ex.com/v/{id}'] }],
+        { lenient: queryLikeFragment },
+      )
+
+      expect(table.readUrl('https://ex.com/v/1#?x=1')).toMatchObject({
+        isExactMatch: true,
+        isLenientMatch: false,
+      })
+    })
+  })
+
+  it('should split a query by the marks of each table that reads the URL', () => {
+    const rows = [{ key: 'clip', main: 'https://ex.com/v?id={id}{&t}' }]
+    const marked = defineTable(rows, { lenient: { ampersandEntity: true } })
+    const plain = defineTable(rows)
+    const value = 'https://ex.com/v?id=1&amp;t=2'
+
+    expect(marked.readUrl(value)).toMatchObject({ values: { id: '1', t: '2' } })
+    expect(plain.readUrl(value)).toHaveProperty('values', { id: '1' })
   })
 
   describe('with kept parameters', () => {

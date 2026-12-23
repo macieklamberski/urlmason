@@ -226,6 +226,7 @@ const validateRowTemplate = ({
   const parsed = toOwnTemplate(built)
 
   validateListSplit(key, parsed.listSplit, [...Object.keys(checks), ...Object.keys(rowChecks)])
+
   for (const pairs of Object.values(parsed.pairs)) {
     validateEntityNames(key, pairs, lenient?.ampersandEntity === true)
     validateSemicolons(key, pairs, lenient)

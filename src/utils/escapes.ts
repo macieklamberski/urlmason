@@ -264,8 +264,8 @@ export const spellValue = (
 }
 
 // A value as a URL spells it, a query or pair `+` read as a space. Pretty spells it as `spellValue`
-// does but keeps a raw path or fragment `+`, which servers read as a plus or a space. Strict escapes
-// every character outside the unreserved set but keeps each escape of one.
+// does but keeps a raw path or fragment `+`, which servers read as a plus or a space. Strict
+// escapes every character outside the unreserved set but keeps each escape of one.
 export const spellUrlValue = (
   text: string,
   part: SpelledPart,
@@ -286,8 +286,8 @@ export const spellUrlValue = (
 }
 
 // A value spelled as the URL it was read from wrote it, so a raw path or fragment `+` stays raw
-// and an escaped `%` stays escaped. A query or a pair reads a raw `+` as a space. A spelling that decodes to
-// another value and a strict build spell the value as `spellValue` does.
+// and an escaped `%` stays escaped. A query or a pair reads a raw `+` as a space. A spelling that
+// decodes to another value and a strict build spell the value as `spellValue` does.
 export const spellWrittenValue = (
   value: string,
   part: SpelledPart,

@@ -27,6 +27,9 @@ export type UrlQuery = {
   hash: string
 }
 
+// The query as the marks split it, and whether they split it otherwise than as written.
+export type MarkedQuery = UrlQuery & { isMarked: boolean }
+
 // What follows `&` where HTML spells it as a character reference: `amp;`, `#38;` and `#x26;` with
 // any zeros, `#38;` with its `#` percent-encoded, and a run of them in any order, as a URL
 // HTML-escaped more than once spells `&` as `&amp;amp;` or `&amp;#038;`.

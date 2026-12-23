@@ -684,8 +684,8 @@ export const toAsciiHost = (host: string): string => {
   return host.split('.').map(toAsciiLabel).join('.')
 }
 
-// A template as its scheme, host, path, query parameters and fragment. Under the fragment pairs
-// mark, a fragment of pairs is read as a query is.
+// A template as its scheme, host, path, query parameters and fragment. Under the query-like
+// fragment mark, a fragment of pairs is read as a query is.
 export const parseTemplate = (template: string, isFragmentPairs = false): ParsedTemplate => {
   validateOldSpellings(template)
   validateBraces(template)

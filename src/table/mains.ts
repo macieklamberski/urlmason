@@ -21,6 +21,10 @@ import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } fr
 
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 
+const toOtherPart = (part: PairsPart): PairsPart => {
+  return part === 'query' ? 'fragment' : 'query'
+}
+
 // The pairs of a part a main URL takes from a URL: as the template reads them, or as the main
 // URL's pairs read them where the template reads none. Only a fragment can be written as text,
 // which holds no pairs.
@@ -70,7 +74,7 @@ export const readKeptPairs = (
     const mainPairs = main.pairs[part]
 
     // A main URL that writes the part as text, as a fragment, keeps none of its pairs.
-    if (!mainPairs && main.hasFragment) {
+    if (given[part].length === 0 || (!mainPairs && main.hasFragment)) {
       return []
     }
 
@@ -104,7 +108,36 @@ export const readKeptPairs = (
       .filter((pair) => !isNamed(pair, ownNames) && !isOwnFlag(pair) && isKept(pair))
       .map((pair) => (mainPairs?.passedName === undefined ? pair : mainPairs.spellPair(pair)))
   }
-  const kept = mapPairsParts(toKeptPairs)
+  const ownKept = mapPairsParts(toKeptPairs)
+  // The part whose passed pairs the main URL writes in the other part, as `{?rest*}` beside
+  // `{&rest*}` of a fragment.
+  const movedPart = pairsPartNames.find((part) => {
+    const passedName = template.pairs[part]?.passedName
+    const mainName = main.pairs[toOtherPart(part)]?.passedName
+
+    return passedName !== undefined && passedName === mainName
+  })
+  const toMovedPairs = (part: PairsPart): Array<Pair> => {
+    const ownPairs = template.pairs[part]
+    const mainPairs = main.pairs[toOtherPart(part)]
+
+    if (!ownPairs || !mainPairs) {
+      return []
+    }
+
+    const ownNames = [...ownPairs.ownNames, ...ownPairs.optionalNames]
+
+    return given[part]
+      .filter((pair) => !isNamed(pair, ownNames) && !ownPairs.isFlagPair(pair, rawRead.values))
+      .map((pair) => mainPairs.spellPair(pair))
+  }
+  const kept = mapPairsParts((part) => {
+    if (movedPart === undefined) {
+      return ownKept[part]
+    }
+
+    return part === movedPart ? [] : [...ownKept[part], ...toMovedPairs(movedPart)]
+  })
   const isMarked = pairsPartNames.some((part) => {
     return !template.pairs[part] && reads[part].isMarked === true && kept[part].length > 0
   })
@@ -228,6 +261,7 @@ export const createMains = <Row extends UrlRow>(
         })
       )
     }
+
     if (pairsPartNames.some(isMainPairOther)) {
       return
     }
