@@ -7187,6 +7187,36 @@ describe('defineTable', () => {
       expect(escapedSemicolons.buildUrl('board', value)).toBe(expected)
     })
 
+    const glued = defineTable([{ key: 'video', main: 'https://example.com/video/{id}{?h,t}' }], {
+      lenient: { questionMarkSeparator: true },
+    })
+    const gluedMainUrlCases: Array<[value: string, expected: string]> = [
+      ['https://example.com/video/7?h=ab?autoplay=1', 'https://example.com/video/7?h=ab'],
+      ['https://example.com/video/7?h=ab?t=5&x=1', 'https://example.com/video/7?h=ab&t=5'],
+      ['https://example.com/video/7?h=ab??t=5?', 'https://example.com/video/7?h=ab&t=5'],
+      ['https://example.com/video/7?h=a%3Fb', 'https://example.com/video/7?h=a%3Fb'],
+    ]
+
+    for (const [value, expected] of gluedMainUrlCases) {
+      itBoth(`should split a query at a second ? under the mark in ${value}`, () => {
+        expect(glued.getMainUrl(value)).toBe(expected)
+      })
+    }
+
+    itBoth('should build a ? in a value escaped, so the mark reads it back as one value', () => {
+      const expected = 'https://example.com/video/7?h=a%3Fb'
+
+      expect(glued.buildUrl('video', { id: '7', h: 'a?b' })).toBe(expected)
+    })
+
+    itBoth('should keep a second ? in its value without the mark', () => {
+      const table = defineTable([{ key: 'frame', main: 'https://example.com/plugin?href={href}' }])
+      const value = 'https://example.com/plugin?href=https://example.com/watch?v=1'
+      const expected = { values: { href: 'https://example.com/watch?v=1' } }
+
+      expect(table.readUrl(value)).toMatchObject(expected)
+    })
+
     itBoth('should return undefined for ; on a row without the mark', () => {
       const value = 'https://example.com/story.php?storyId=5;ft=nprml'
 

@@ -7,7 +7,7 @@ import {
   validatePairPlaceholders,
   validatePairValueNames,
   validateParamNames,
-  validateSemicolons,
+  validateSeparators,
 } from './pairs.js'
 import {
   type CheckNames,
@@ -1124,7 +1124,7 @@ describe('validateEntityNames', () => {
   })
 })
 
-describe('validateSemicolons', () => {
+describe('validateSeparators', () => {
   const semicolonQuery: Pick<ParsedPairs, 'part' | 'text'> = {
     part: 'query',
     text: '?alt=rss;atom',
@@ -1132,15 +1132,31 @@ describe('validateSemicolons', () => {
 
   it('should throw for a `;` in the query under the mark', () => {
     const options: UrlLenient = { semicolonSeparator: true }
-    const throwing = () => validateSemicolons('feed', semicolonQuery, options)
+    const throwing = () => validateSeparators('feed', semicolonQuery, options)
 
     expect(throwing).toThrow(
       'The feed row writes ; in its query, which semicolonSeparator reads as a separator',
     )
   })
 
+  it('should throw for a second `?` in the query under its mark', () => {
+    const value: Pick<ParsedPairs, 'part' | 'text'> = { part: 'query', text: '?alt=rss?v=2' }
+    const throwing = () => validateSeparators('feed', value, { questionMarkSeparator: true })
+
+    expect(throwing).toThrow(
+      'The feed row writes ? in its query, which questionMarkSeparator reads as a separator',
+    )
+  })
+
+  it('should take the `?` that opens the query under the question mark separator', () => {
+    const value: Pick<ParsedPairs, 'part' | 'text'> = { part: 'query', text: '?alt=rss' }
+    const throwing = () => validateSeparators('feed', value, { questionMarkSeparator: true })
+
+    expect(throwing).not.toThrow()
+  })
+
   it('should take a `;` in the query without the mark', () => {
-    const throwing = () => validateSemicolons('feed', semicolonQuery, undefined)
+    const throwing = () => validateSeparators('feed', semicolonQuery, undefined)
 
     expect(throwing).not.toThrow()
   })

@@ -16,7 +16,7 @@ import {
   mapPartPairs,
   pairsPartNames,
   validateEntityNames,
-  validateSemicolons,
+  validateSeparators,
 } from './pairs.js'
 import {
   type CheckNames,
@@ -229,7 +229,7 @@ const validateRowTemplate = ({
 
   for (const pairs of Object.values(parsed.pairs)) {
     validateEntityNames(key, pairs, lenient?.ampersandEntity === true)
-    validateSemicolons(key, pairs, lenient)
+    validateSeparators(key, pairs, lenient)
   }
 
   validateTenantHost(key, parsed.jobs.parentName, options.hosts?.tenant?.length ?? 0)

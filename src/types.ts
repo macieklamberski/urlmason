@@ -14,6 +14,9 @@ export type UrlLenient = {
   ampersandEntity?: boolean | undefined
   // `;` between query pairs read as `&`. A row under it that writes `;` in its own query throws.
   semicolonSeparator?: boolean | undefined
+  // A `?` behind the first pair read as `&`, as a setting glued on with it. A row under it that
+  // writes a second `?` in its own query throws.
+  questionMarkSeparator?: boolean | undefined
   // A fragment of only `name=value` pairs, as `#t={t}{&end}`, read and built as a query is, by
   // name and in any order. Without it a fragment is fixed text.
   queryLikeFragment?: boolean | undefined

@@ -8,6 +8,7 @@ export const lenientMarks: Array<keyof Configuration> = [
   'valueCase',
   'trailingSlash',
   'semicolonSeparator',
+  'questionMarkSeparator',
   'ampersandEntity',
   'pipeEscape',
   'hostWww',
@@ -69,6 +70,8 @@ export const fragmentSplitRegex = /#(.*)/s
 export const querySplitRegex = /\?(.*)/s
 // The escape of `|` the pipe escape mark reads.
 export const pipeEscapeRegex = /%7c/i
+// A `?` behind the one that opens the query, raw or escaped.
+export const valueQuestionMarkRegex = /\?.*\?|%3f/i
 
 // The marks that rewrite the query.
-export const queryMarks = ['semicolonSeparator', 'ampersandEntity']
+export const queryMarks = ['semicolonSeparator', 'questionMarkSeparator', 'ampersandEntity']

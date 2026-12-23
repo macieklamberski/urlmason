@@ -59,7 +59,13 @@ import { readQuery, type TableUrl } from './utils/urls.js'
 import { encodeSlot, toMapEntries } from './utils/values.js'
 
 // The marks that split the pairs of a part another way than at `&`.
-export type PairsMark = 'ampersandEntity' | 'semicolonSeparator'
+export type PairsMark = 'ampersandEntity' | 'semicolonSeparator' | 'questionMarkSeparator'
+
+type PairSeparator = {
+  mark: PairsMark
+  character: string
+  escaped: string
+}
 
 // The parts of a URL that can be made of pairs.
 export type PairsPart = Extract<TemplatePart, 'query' | 'fragment'>
@@ -245,6 +251,17 @@ export type UrlPairs = Pick<UrlQuery, 'pairs' | 'searchParams'> & { isMarked?: b
 // hyphen, as the platforms write them. The last may be passed pairs, as `{?page,rest*}`.
 export const optionalRegex = /\{(?<operator>[?&])(?<names>[\w-]+(?:,[\w-]+)*\*?)\}$/
 
+const leadingQuestionMarkRegex = /^\?/
+const pairsMarks: Array<PairsMark> = [
+  'ampersandEntity',
+  'semicolonSeparator',
+  'questionMarkSeparator',
+]
+// The characters a mark reads as `&` between pairs, and the escape a value is written with there.
+const pairSeparators: Array<PairSeparator> = [
+  { mark: 'semicolonSeparator', character: ';', escaped: '%3B' },
+  { mark: 'questionMarkSeparator', character: '?', escaped: '%3F' },
+]
 // The optional names of a fragment, as `{&end}`, and passed pairs, as `{&rest*}`.
 const fragmentOptionalRegex = /\{&[\w-]+(?:,[\w-]+)*\*?\}$/
 // A pair of a fragment, as `t={t}` or `muted=`. A name holds no slash or `?`, so `/watch?v={id}`
@@ -350,16 +367,23 @@ export const validateEntityNames = (
   }
 }
 
-// A `;` the row writes in its own pairs is a separator to a table under the mark.
-export const validateSemicolons = (
+// A character the row writes in its own pairs is a separator to a table under its mark, behind the
+// `?` that opens a query.
+export const validateSeparators = (
   key: string,
   parsed: Pick<ParsedPairs, 'part' | 'text'>,
   lenient: UrlLenient | undefined,
 ): void => {
-  if (lenient?.semicolonSeparator === true && parsed.text?.includes(';')) {
-    const part = locales.pairParts[parsed.part]
+  const text = parsed.text?.replace(leadingQuestionMarkRegex, '') ?? ''
+  const written = pairSeparators.find(({ mark, character }) => {
+    return lenient?.[mark] === true && text.includes(character)
+  })
 
-    throw new Error(t(locales.errors.semicolonInPairs, { key, part }))
+  if (written) {
+    const part = locales.pairParts[parsed.part]
+    const { mark, character } = written
+
+    throw new Error(t(locales.errors.separatorInPairs, { key, part, mark, character }))
   }
 }
 
@@ -411,9 +435,15 @@ const toPartTexts = (settings: PairsSettings): PartTexts => {
   }
 }
 
-// A part's text with `;` read as `&` under the semicolon mark, as some servers split pairs.
-const readSemicolonText = (text: string, isMarkOn: boolean): string => {
-  return isMarkOn ? text.replaceAll(';', '&') : text
+// A part's text with each character a mark reads as a separator read as `&`. The `?` that opens a
+// query is no separator.
+const readSeparators = (text: string, lenient: Pick<UrlLenient, PairsMark>): string => {
+  const opener = text.startsWith('?') ? '?' : ''
+  const pairsText: string = pairSeparators.reduce((read, { mark, character }) => {
+    return lenient[mark] === true ? read.replaceAll(character, '&') : read
+  }, text.slice(opener.length))
+
+  return `${opener}${pairsText}`
 }
 
 const splitMarkedQuery = (
@@ -425,7 +455,7 @@ const splitMarkedQuery = (
   // The `#` of `&#038;` would start a fragment, so the entities are read before it is cut.
   const read = lenient.ampersandEntity === true ? readAmpersandEntities(written) : written
   const [entityQuery] = read.split('#', 1)
-  const text = readSemicolonText(entityQuery, lenient.semicolonSeparator === true)
+  const text = readSeparators(entityQuery, lenient)
 
   if (read === written && text === entityQuery) {
     return { ...readQuery(tableUrl), isMarked: false }
@@ -441,7 +471,7 @@ export const readMarkedQuery = (
   tableUrl: TableUrl,
   lenient: Pick<UrlLenient, PairsMark>,
 ): MarkedQuery => {
-  const key = `${lenient.ampersandEntity === true} ${lenient.semicolonSeparator === true}`
+  const key = pairsMarks.filter((mark) => lenient[mark] === true).join(' ')
   const known = tableUrl.markedQueries?.[key]
 
   if (known) {
@@ -473,7 +503,7 @@ const readUrlPairs = (
   }
   const written = query.hash.slice(1)
   const entityRead = isMarkOn('ampersandEntity') ? readFragmentEntities(written) : written
-  const text = readSemicolonText(entityRead, isMarkOn('semicolonSeparator'))
+  const text = readSeparators(entityRead, lenient)
   const pairs = parseQuery(text, decodeFormPart)
 
   return {
@@ -563,9 +593,12 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
   const isMarked = (mark: PairsMark): boolean => {
     return settings.marks.includes(mark) && lenient[mark] === true
   }
-  // A `;` would split a pair under the semicolon separator mark.
+  // A `;` or a `?` would split a pair under its separator mark.
+  const markedSeparators = pairSeparators.filter(({ mark }) => isMarked(mark))
   const toPartText: MapText = (text) => {
-    return isMarked('semicolonSeparator') ? text.replaceAll(';', '%3B') : text
+    return markedSeparators.reduce((written, { character, escaped }) => {
+      return written.replaceAll(character, escaped)
+    }, text)
   }
   // Decoded text as a pattern's literal, and a value and fixed text as a build writes them.
   const encodeText: MapText = (text) => {
@@ -1307,7 +1340,7 @@ export const queryPairs: Pairs = createPairs({
   opener: '?',
   valuePart: 'query',
   namePart: 'queryName',
-  marks: ['ampersandEntity', 'semicolonSeparator'],
+  marks: pairsMarks,
   keepOption: 'isQueryKept',
 })
 
@@ -1318,7 +1351,7 @@ export const fragmentPairs: Pairs = createPairs({
   opener: '#',
   valuePart: 'fragmentPair',
   namePart: 'fragmentPairName',
-  marks: ['ampersandEntity', 'semicolonSeparator'],
+  marks: pairsMarks,
   keepOption: 'isFragmentKept',
 })
 
