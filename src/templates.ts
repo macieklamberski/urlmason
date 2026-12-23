@@ -251,8 +251,8 @@ type CompileOptions = {
   splitPatterns?: Record<string, string>
   casedSplitPatterns?: Record<string, string>
   // The marks a table reads a query under, where a `;`, a `?` or a leading `amp;` written in a name
-  // or a value would split its pair, the names whose copies read in any letter case, and the fixed case
-  // mark a pair's name reads under.
+  // or a value would split its pair, the names whose copies read in any letter case, and the fixed
+  // case mark a pair's name reads under.
   lenient?: Pick<UrlLenient, PairsMark | 'valueCase' | 'textCase'>
   // Whether the checks pass a value a flag's name holds, beside the values read so far.
   isFlagValueChecked?: FlagValueCheck
