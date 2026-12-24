@@ -1449,8 +1449,12 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
+    const isOtherRow = readBack.template.rowIndex !== found.template.rowIndex
+    const isAliasRewrite = found.template.isAlias && !readBack.template.isAlias
+
     // Another row of the key reads the main URL first, so the main URL is the one that row writes.
-    if (readBack.template.rowIndex !== found.template.rowIndex) {
+    // A pair an alias keeps can repeat an optional name of the main URL or spell it in another case.
+    if (isOtherRow || isAliasRewrite) {
       return writeOwnMainUrl(mainUrl, writeOptions, origin)
     }
 

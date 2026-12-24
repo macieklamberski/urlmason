@@ -9376,6 +9376,31 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    itBoth('should write an optional name once where an alias keeps its pair', () => {
+      const table = defineTable([
+        {
+          key: 'clip',
+          main: 'https://example.com/w{?page}',
+          aliases: ['https://example.com/s/{page}'],
+        },
+      ])
+      const value = 'https://example.com/s/1?page=1'
+      const expected = 'https://example.com/w?page=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    itBoth('should write a pair an alias keeps under the name of the main URL', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://example.com/w{?page}', aliases: ['https://example.com/s'] }],
+        { lenient: { textCase: true } },
+      )
+      const value = 'https://example.com/s?Page=1'
+      const expected = 'https://example.com/w?page=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should keep a query pair the main URL names beside pairs that move in', () => {
       const table = defineTable(
         [
