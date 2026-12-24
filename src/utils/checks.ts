@@ -1,9 +1,4 @@
-import { isFunction, isPlainObject, isString, setKey } from 'trousse'
-import {
-  validateCheckRegexAnchors,
-  validateCheckRegexFlags,
-  validatePatternGroups,
-} from '../rules.js'
+import { isPlainObject, isString, setKey } from 'trousse'
 import type { UrlValue } from '../types.js'
 import { toAsciiLowerCaseText } from './texts.js'
 import { toCheckParams } from './values.js'
@@ -17,7 +12,6 @@ export type CheckFunction<Rest extends Array<unknown> = []> = (
 export type RowCheckFunction = CheckFunction<[params: Record<string, string | undefined>]>
 
 const escapedPipeRegex = /%7c/gi
-const portRegex = /:\d+$/
 
 // Text with `%7C` and `%7c` as the `|` the pipe escape mark reads them as.
 export const toPipeText = (text: string): string => {
@@ -99,49 +93,4 @@ export const lowercaseMarked = (
   }
 
   return { values: namedValues, names }
-}
-
-// Every check as a function. A host is read with its port, which names no other host, so the check
-// of a name that holds a whole host sees the host alone.
-export const toCheckFunctions = <Rest extends Array<unknown>>(
-  checks: Record<string, CheckFunction<Rest> | RegExp | undefined> = {},
-  hostNames: Array<string> = [],
-): Record<string, CheckFunction<Rest>> => {
-  const functions: Record<string, CheckFunction<Rest>> = {}
-
-  for (const [name, check] of Object.entries(checks)) {
-    if (!check) {
-      continue
-    }
-
-    if (isFunction(check)) {
-      setKey(functions, name, check)
-
-      continue
-    }
-
-    validateCheckRegexFlags(name, check)
-    validateCheckRegexAnchors(name, check)
-    validatePatternGroups(name, check)
-
-    // The anchors bind the whole pattern only where no `|` sits outside a group, as in `^\d+|x$`,
-    // and only without the `m` flag, which ends a value at its first line break.
-    const wholeRegex = new RegExp(`^(?:${check.source})$`, check.flags.replace('m', ''))
-
-    setKey(functions, name, (value, ..._rest) => {
-      return wholeRegex.test(value)
-    })
-  }
-
-  for (const name of hostNames) {
-    const hostCheck = functions[name]
-
-    if (hostCheck) {
-      setKey(functions, name, (value, ...rest) => {
-        return hostCheck(value.replace(portRegex, ''), ...rest)
-      })
-    }
-  }
-
-  return functions
 }

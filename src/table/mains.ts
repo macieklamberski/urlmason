@@ -15,9 +15,9 @@ import type { UrlRow, UrlValue } from '../types.js'
 import { toPipedText } from '../utils/checks.js'
 import { openTailName } from '../utils/placeholders.js'
 import { cutHref, isNamed, isNameOf, type Pair, writeBase, writeQuery } from '../utils/queries.js'
-import { readWrittenRest, type TableUrl } from '../utils/urls.js'
+import { type ReadOrigin, readWrittenRest, type TableUrl } from '../utils/urls.js'
 import { isSameValue } from '../utils/values.js'
-import type { FoundTemplate, RawRead, ReadOrigin, RowTemplate, TableContext } from './context.js'
+import type { FoundTemplate, RawRead, RowTemplate, TableContext } from './context.js'
 
 const originRegex = /^[^:/?#]+:\/\/[^/?#]*/
 

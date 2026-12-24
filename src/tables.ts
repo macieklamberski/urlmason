@@ -10,6 +10,7 @@ import {
   setKey,
   trimObject,
 } from 'trousse'
+import { toCheckFunctions } from './checks.js'
 import {
   type CompiledPairs,
   fragmentPairs,
@@ -33,10 +34,8 @@ import { createBuilds } from './table/builds.js'
 import type {
   BuiltUrl,
   HostHint,
-  OriginNames,
   RawParams,
   RawRead,
-  ReadOrigin,
   RowTemplate,
   TableContext,
   TableInput,
@@ -77,12 +76,7 @@ import type {
   UrlValues,
   UrlWriteOptions,
 } from './types.js'
-import {
-  type CheckFunction,
-  lowercaseMarked,
-  type RowCheckFunction,
-  toCheckFunctions,
-} from './utils/checks.js'
+import { type CheckFunction, lowercaseMarked, type RowCheckFunction } from './utils/checks.js'
 import { isUtf8Text, reservedEndRegex, spellReserved, toLowerCaseValue } from './utils/escapes.js'
 import {
   dropWww,
@@ -113,6 +107,8 @@ import { copyRow } from './utils/rows.js'
 import { type MapText, toAsciiLowerCaseText } from './utils/texts.js'
 import {
   joinRegexes,
+  type OriginNames,
+  type ReadOrigin,
   readTableUrl,
   readWrittenRest,
   type SiteOrigin,
