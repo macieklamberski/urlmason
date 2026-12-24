@@ -876,9 +876,19 @@ const compileRowTemplate = ({
         continue
       }
 
+      // Grouped once, since a filter for each name takes quadratic time in the count of names.
+      const rawTexts = new Map<string, Array<string>>()
+
+      for (const pair of rawRead.pairs[part] ?? []) {
+        const name = pair.name.toLowerCase()
+        const texts = rawTexts.get(name) ?? []
+
+        texts.push(pair.rawValue ?? '')
+        rawTexts.set(name, texts)
+      }
+
       const toRawItems = (name: string): string | Array<string> => {
-        const items = (rawRead.pairs[part] ?? []).filter((pair) => isNamed(pair, name))
-        const texts = items.map((pair) => pair.rawValue ?? '')
+        const texts = rawTexts.get(name.toLowerCase()) ?? []
 
         return texts.length === 1 ? texts[0] : texts
       }
