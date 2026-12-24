@@ -11972,94 +11972,6 @@ describe('defineTable', () => {
     })
   })
 
-  describe('with a value moved into a reserved value', () => {
-    const files = defineTable([
-      {
-        key: 'files',
-        main: 'https://sourceforge.net/projects/{project}/files/{+path}/',
-        aliases: ['https://sourceforge.net/projects/{project}/rss?path=/{path}'],
-      },
-      {
-        key: 'link',
-        main: 'https://example.com/go/{+target}',
-        aliases: ['https://example.com/out?url={target}'],
-      },
-      {
-        key: 'reader',
-        main: 'https://example.com/reader#!/{+target}',
-        aliases: ['https://example.com/read?url={target}'],
-      },
-    ])
-    const movedCases: Array<[value: string, expected: string]> = [
-      [
-        'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/1.044',
-        'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
-      ],
-      [
-        'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2%2F1.044',
-        'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
-      ],
-      ['https://example.com/out?url=news/feed%3Fpage=2', 'https://example.com/go/news/feed?page=2'],
-      ['https://example.com/out?url=news/feed%23top', 'https://example.com/go/news/feed#top'],
-      ['https://example.com/read?url=news/feed', 'https://example.com/reader#!/news/feed'],
-      [
-        'https://example.com/read?url=news/feed%3Fpage=2',
-        'https://example.com/reader#!/news/feed?page=2',
-      ],
-      [
-        'https://example.com/read?url=news/feed%23top',
-        'https://example.com/reader#!/news/feed#top',
-      ],
-    ]
-    const cutPathValues: Array<string> = [
-      'https://example.com/rss?path=news%3Fpage=2',
-      'https://example.com/rss?path=news%23top',
-    ]
-    const mainUrls: Array<string> = [
-      'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
-      'https://example.com/go/news/feed?page=2',
-      'https://example.com/reader#!/news/feed?page=2',
-    ]
-    // Written into the reserved value, each would read back as another value or another path.
-    const refusedCases: Array<string> = [
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%3Fb',
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%23b',
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%20b',
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/../a',
-      'https://example.com/read?url=news/a%20b',
-    ]
-
-    describe.each(['pretty', 'strict'] as const)('in %s encoding', (encoding) => {
-      it.each(cutPathValues)(
-        'should return undefined for %s beside a row of the key that reads the cut path',
-        (value) => {
-          const table = defineTable([
-            {
-              key: 'files',
-              main: 'https://example.com/files/{+path}/',
-              aliases: ['https://example.com/rss?path={path}'],
-            },
-            { key: 'files', main: 'https://example.com/files/{name}' },
-          ])
-
-          expect(table.getMainUrl(value, { encoding })).toBeUndefined()
-        },
-      )
-
-      it.each(movedCases)('should write the main URL of %s', (value, expected) => {
-        expect(files.getMainUrl(value, { encoding })).toBe(expected)
-      })
-
-      it.each(mainUrls)('should give %s as its own main URL', (value) => {
-        expect(files.getMainUrl(value, { encoding })).toBe(value)
-      })
-
-      it.each(refusedCases)('should return undefined for %s', (value) => {
-        expect(files.getMainUrl(value, { encoding })).toBeUndefined()
-      })
-    })
-  })
-
   describe('with a value moved to another part of the URL', () => {
     const moves = defineTable([
       {
@@ -12208,6 +12120,94 @@ describe('defineTable', () => {
         expect(moves.getMainUrl(value)).toBeUndefined()
       },
     )
+  })
+
+  describe('with a value moved into a reserved value', () => {
+    const files = defineTable([
+      {
+        key: 'files',
+        main: 'https://sourceforge.net/projects/{project}/files/{+path}/',
+        aliases: ['https://sourceforge.net/projects/{project}/rss?path=/{path}'],
+      },
+      {
+        key: 'link',
+        main: 'https://example.com/go/{+target}',
+        aliases: ['https://example.com/out?url={target}'],
+      },
+      {
+        key: 'reader',
+        main: 'https://example.com/reader#!/{+target}',
+        aliases: ['https://example.com/read?url={target}'],
+      },
+    ])
+    const movedCases: Array<[value: string, expected: string]> = [
+      [
+        'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/1.044',
+        'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
+      ],
+      [
+        'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2%2F1.044',
+        'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
+      ],
+      ['https://example.com/out?url=news/feed%3Fpage=2', 'https://example.com/go/news/feed?page=2'],
+      ['https://example.com/out?url=news/feed%23top', 'https://example.com/go/news/feed#top'],
+      ['https://example.com/read?url=news/feed', 'https://example.com/reader#!/news/feed'],
+      [
+        'https://example.com/read?url=news/feed%3Fpage=2',
+        'https://example.com/reader#!/news/feed?page=2',
+      ],
+      [
+        'https://example.com/read?url=news/feed%23top',
+        'https://example.com/reader#!/news/feed#top',
+      ],
+    ]
+    const cutPathValues: Array<string> = [
+      'https://example.com/rss?path=news%3Fpage=2',
+      'https://example.com/rss?path=news%23top',
+    ]
+    const mainUrls: Array<string> = [
+      'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
+      'https://example.com/go/news/feed?page=2',
+      'https://example.com/reader#!/news/feed?page=2',
+    ]
+    // Written into the reserved value, each would read back as another value or another path.
+    const refusedCases: Array<string> = [
+      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%3Fb',
+      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%23b',
+      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%20b',
+      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/../a',
+      'https://example.com/read?url=news/a%20b',
+    ]
+
+    describe.each(['pretty', 'strict'] as const)('in %s encoding', (encoding) => {
+      it.each(cutPathValues)(
+        'should return undefined for %s beside a row of the key that reads the cut path',
+        (value) => {
+          const table = defineTable([
+            {
+              key: 'files',
+              main: 'https://example.com/files/{+path}/',
+              aliases: ['https://example.com/rss?path={path}'],
+            },
+            { key: 'files', main: 'https://example.com/files/{name}' },
+          ])
+
+          expect(table.getMainUrl(value, { encoding })).toBeUndefined()
+        },
+      )
+
+      it.each(movedCases)('should write the main URL of %s', (value, expected) => {
+        expect(files.getMainUrl(value, { encoding })).toBe(expected)
+      })
+
+      it.each(mainUrls)('should give %s as its own main URL', (value) => {
+        expect(files.getMainUrl(value, { encoding })).toBe(value)
+      })
+
+      it.each(refusedCases)('should return undefined for %s', (value) => {
+        expect(files.getMainUrl(value, { encoding })).toBeUndefined()
+      })
+    })
   })
 
   describe('with two lists in a path', () => {
