@@ -9390,6 +9390,20 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    it('should write strictly a value an alias repeats in another spelling', () => {
+      const table = defineTable([
+        {
+          key: 'clip',
+          main: 'https://example.com/w{?page}',
+          aliases: ['https://example.com/s/{page}'],
+        },
+      ])
+      const value = 'https://example.com/s/a:b?page=a%3Ab'
+      const expected = 'https://example.com/w?page=a%3Ab'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
     itBoth('should write a pair an alias keeps under the name of the main URL', () => {
       const table = defineTable(
         [{ key: 'clip', main: 'https://example.com/w{?page}', aliases: ['https://example.com/s'] }],

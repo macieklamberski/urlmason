@@ -1449,13 +1449,19 @@ const createTable = <const Row extends UrlRow>({
       return
     }
 
-    const isOtherRow = readBack.template.rowIndex !== found.template.rowIndex
-    const isAliasRewrite = found.template.isAlias && !readBack.template.isAlias
-
     // Another row of the key reads the main URL first, so the main URL is the one that row writes.
-    // A pair an alias keeps can repeat an optional name of the main URL or spell it in another case.
-    if (isOtherRow || isAliasRewrite) {
+    if (readBack.template.rowIndex !== found.template.rowIndex) {
       return writeOwnMainUrl(mainUrl, writeOptions, origin)
+    }
+
+    // A pair an alias keeps can repeat an optional name of the main URL or spell it in another case.
+    if (found.template.isAlias && !readBack.template.isAlias) {
+      const ownMainUrl = writeOwnMainUrl(mainUrl, writeOptions, origin)
+
+      // Two spellings of one value, as `a:b` and `a%3Ab`, have no main URL of their own.
+      if (ownMainUrl) {
+        return ownMainUrl
+      }
     }
 
     // A strict build writes `caf%E9` and `caf%25E9` alike as `caf%25E9`, both read as one value. A
