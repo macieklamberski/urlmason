@@ -12011,6 +12011,10 @@ describe('defineTable', () => {
         'https://example.com/reader#!/news/feed#top',
       ],
     ]
+    const cutPathValues: Array<string> = [
+      'https://example.com/rss?path=news%3Fpage=2',
+      'https://example.com/rss?path=news%23top',
+    ]
     const mainUrls: Array<string> = [
       'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
       'https://example.com/go/news/feed?page=2',
@@ -12026,6 +12030,22 @@ describe('defineTable', () => {
     ]
 
     describe.each(['pretty', 'strict'] as const)('in %s encoding', (encoding) => {
+      it.each(cutPathValues)(
+        'should return undefined for %s beside a row of the key that reads the cut path',
+        (value) => {
+          const table = defineTable([
+            {
+              key: 'files',
+              main: 'https://example.com/files/{+path}/',
+              aliases: ['https://example.com/rss?path={path}'],
+            },
+            { key: 'files', main: 'https://example.com/files/{name}' },
+          ])
+
+          expect(table.getMainUrl(value, { encoding })).toBeUndefined()
+        },
+      )
+
       it.each(movedCases)('should write the main URL of %s', (value, expected) => {
         expect(files.getMainUrl(value, { encoding })).toBe(expected)
       })

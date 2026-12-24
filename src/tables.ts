@@ -83,7 +83,7 @@ import {
   type RowCheckFunction,
   toCheckFunctions,
 } from './utils/checks.js'
-import { isUtf8Text, spellReserved, toLowerCaseValue } from './utils/escapes.js'
+import { isUtf8Text, reservedEndRegex, spellReserved, toLowerCaseValue } from './utils/escapes.js'
 import {
   dropWww,
   getListedDomain,
@@ -944,12 +944,19 @@ const compileRowTemplate = ({
         return ''
       }
 
-      // A reserved value reads as written, so its `/` stays a `/`.
-      if (everyReservedName.includes(name)) {
-        return spellReserved(value, part)
+      if (!everyReservedName.includes(name)) {
+        return compiled.encodeValue(value, part)
       }
 
-      return compiled.encodeValue(value, part)
+      // A `?` or `#` ends the path, so only a value that takes the rest of the URL can hold one.
+      if (part === 'path' && name !== parsed.restName && reservedEndRegex.test(value)) {
+        isFilled = false
+
+        return ''
+      }
+
+      // A reserved value reads as written, so its `/` stays a `/`.
+      return spellReserved(value, part)
     }
     const fill = (text: string, part: TemplatePart, mapLiteral?: MapText): string => {
       const fillPlaceholder = (placeholder: string): string => {
