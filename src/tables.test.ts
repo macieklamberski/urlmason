@@ -11972,6 +11972,84 @@ describe('defineTable', () => {
     })
   })
 
+  describe('with a parameter name a strict build escapes', () => {
+    const widgets = defineTable(
+      [
+        {
+          key: 'widget',
+          main: 'https://www.reverbnation.com/widget_code/html_widget/{artist}?widget_id=55&pwc[song_ids]={songs}',
+        },
+        { key: 'player', main: 'https://example.com/player#track[id]={id}' },
+        {
+          key: 'list',
+          main: 'https://example.com/list?sort[by]=new',
+          aliases: ['https://old.example.com/list'],
+        },
+        { key: 'flag', main: 'https://example.com/flags?show[all]' },
+      ],
+      { lenient: { queryLikeFragment: true } },
+    )
+    const spellingCases: Array<[value: string, pretty: string, strict: string]> = [
+      [
+        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
+        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc[song_ids]=26294825',
+        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
+      ],
+      [
+        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5bsong_ids%5d=26294825',
+        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc[song_ids]=26294825',
+        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
+      ],
+      [
+        'https://example.com/player#track%5Bid%5D=7',
+        'https://example.com/player#track[id]=7',
+        'https://example.com/player#track%5Bid%5D=7',
+      ],
+      [
+        'https://old.example.com/list?sort%5Bby%5D=new',
+        'https://example.com/list?sort[by]=new',
+        'https://example.com/list?sort%5Bby%5D=new',
+      ],
+      [
+        'https://example.com/flags?show%5Ball%5D',
+        'https://example.com/flags?show[all]',
+        'https://example.com/flags?show%5Ball%5D',
+      ],
+    ]
+    const otherEscapes: Array<string> = [
+      'https://example.com/list?%73ort[by]=new',
+      'https://example.com/list?%73ort%5Bby%5D=new',
+      'https://example.com/list?sort%255Bby%255D=new',
+    ]
+
+    it.each(spellingCases)('should write the main URL of %s', (value, pretty) => {
+      expect(widgets.getMainUrl(value)).toBe(pretty)
+    })
+
+    it.each(spellingCases)(
+      'should write the strict main URL of %s',
+      (value, _pretty, strictUrl) => {
+        expect(widgets.getMainUrl(value, strict)).toBe(strictUrl)
+      },
+    )
+
+    it('should read the name as exact, with the raw value', () => {
+      const value =
+        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825'
+      const expected = {
+        key: 'widget',
+        isExactMatch: true,
+        rawValues: { artist: 'artist_5429630', songs: '26294825' },
+      }
+
+      expect(widgets.readUrl(value)).toMatchObject(expected)
+    })
+
+    it.each(otherEscapes)('should return undefined for the escapes of %s', (value) => {
+      expect(widgets.getMainUrl(value)).toBeUndefined()
+    })
+  })
+
   describe('with a value moved to another part of the URL', () => {
     const moves = defineTable([
       {

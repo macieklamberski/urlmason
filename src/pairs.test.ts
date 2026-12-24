@@ -273,6 +273,16 @@ describe('readOwnPair', () => {
     expect(caseFree.pairs.query.readOwnPair(value, {})).toEqual(expected)
   })
 
+  it('should read the values of a name escaped as a strict build writes it', () => {
+    const bracketed = compileTemplate({
+      parsed: parseTemplate('https://example.com/feed?sort[by]={sort}'),
+    })
+    const value = parseQuery('sort%5Bby%5D=new')[0]
+    const expected: Array<[string, string]> = [['sort', 'new']]
+
+    expect(bracketed.pairs.query.readOwnPair(value, {})).toEqual(expected)
+  })
+
   it('should read nothing of a name escaped where the template writes it otherwise', () => {
     const value = parseQuery('%74ype=post')[0]
 
