@@ -77,8 +77,7 @@ export const readKeptPairs = (
     const ownPairs = template.pairs[part]
     const mainPairs = main.pairs[mainPart]
 
-    // A main URL that writes the part as text, as a fragment, keeps none of its pairs.
-    if (given[part].length === 0 || (!mainPairs && main.hasFragment)) {
+    if (given[part].length === 0) {
       return []
     }
 
