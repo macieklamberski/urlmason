@@ -17,6 +17,8 @@ import { basePlaceholder, openTailName, placeholderRegex } from '../utils/placeh
 import { isEntityText } from '../utils/queries.js'
 import { copyRow } from '../utils/rows.js'
 import {
+  type OriginNames,
+  type ReadOrigin,
   type RootedUrl,
   readRootedUrl,
   readTableUrl,
@@ -28,9 +30,7 @@ import {
 import { isSameValue } from '../utils/values.js'
 import type {
   FoundTemplate,
-  OriginNames,
   RawRead,
-  ReadOrigin,
   RowTemplate,
   TableContext,
   TableParts,

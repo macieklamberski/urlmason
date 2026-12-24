@@ -1,12 +1,6 @@
 import type { CompiledPairs, PairsPart, PartPairs } from '../pairs.js'
 import type { CheckNames } from '../rules.js'
-import type {
-  ParsedTemplate,
-  ReadMatches,
-  TemplateJobs,
-  TemplatePart,
-  TemplateRead,
-} from '../templates.js'
+import type { ParsedTemplate, ReadMatches, TemplatePart, TemplateRead } from '../templates.js'
 import type {
   UrlEncoding,
   UrlHiddenRow,
@@ -22,7 +16,7 @@ import type {
 } from '../types.js'
 import type { CheckFunction, RowCheckFunction } from '../utils/checks.js'
 import type { Pair } from '../utils/queries.js'
-import type { SiteOrigin, TableUrl } from '../utils/urls.js'
+import type { OriginNames, ReadOrigin, SiteOrigin, TableUrl } from '../utils/urls.js'
 
 // One URL of a row: its main one or an alias.
 export type RowTemplate = {
@@ -173,13 +167,6 @@ export type RawUrl = {
   hash?: string
 }
 
-// The scheme, host and base an any-host read takes a URL under.
-export type ReadOrigin = SiteOrigin & {
-  base?: Array<string>
-  // The base as the URL spells it.
-  writtenBase?: Array<string>
-}
-
 // A template that takes a URL, without values where it refuses the URL.
 export type TakenTemplate = {
   template: RowTemplate
@@ -198,9 +185,6 @@ export type TakenTemplate = {
   checkRefused?: RowTemplate
 }
 export type FoundTemplate = Required<Omit<TakenTemplate, 'checkRefused'>>
-
-// The names the template a stand-in row was made from gives its scheme and its host.
-export type OriginNames = Pick<TemplateJobs, 'schemeName' | 'hostName'>
 
 // A table, and the read its any-host reads use: on the stand-in host, under the scheme, host and
 // base the URL is read under.

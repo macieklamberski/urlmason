@@ -1,6 +1,4 @@
 import { decodePath, decodePercent, getHostname, parseHttpUrl, setKey } from 'trousse'
-import type { ReadOrigin } from '../table/context.js'
-import type { TemplateJobs } from '../templates.js'
 import { encodeParserText } from './escapes.js'
 import { toWrittenOffset, trailingSlashRegex } from './paths.js'
 import { cutHref, type MarkedQuery, parseQuery, toUrlQuery, type UrlQuery } from './queries.js'
@@ -26,6 +24,19 @@ export type SiteOrigin = {
   scheme: string
   host: string
   parent?: string
+}
+
+// The scheme, host and base an any-host read takes a URL under.
+export type ReadOrigin = SiteOrigin & {
+  base?: Array<string>
+  // The base as the URL spells it.
+  writtenBase?: Array<string>
+}
+
+// The names a template gives its scheme and its host.
+export type OriginNames = {
+  schemeName?: string
+  hostName?: string
 }
 
 type ReadTableUrl = { url: string; tableUrl: TableUrl | undefined }
@@ -85,10 +96,7 @@ export const readQuery = (tableUrl: TableUrl): UrlQuery => {
 
 // A URL's host and scheme under the names a template holds them in. A host is read with its port,
 // as `forSite` fills it.
-export const toUrlJobValues = (
-  jobs: Pick<TemplateJobs, 'hostName' | 'schemeName'>,
-  url: URL,
-): Record<string, string> => {
+export const toUrlJobValues = (jobs: OriginNames, url: URL): Record<string, string> => {
   const values: Record<string, string> = {}
 
   if (jobs.hostName !== undefined) {
