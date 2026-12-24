@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test'
-import type { ReadOrigin } from '../table/context.js'
 import { placeholderRegex } from './placeholders.js'
 import {
   joinRegexes,
+  type ReadOrigin,
   type RootedUrl,
   readQuery,
   readRootedUrl,
