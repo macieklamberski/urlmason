@@ -83,7 +83,7 @@ import {
   type RowCheckFunction,
   toCheckFunctions,
 } from './utils/checks.js'
-import { isUtf8Text, toLowerCaseValue } from './utils/escapes.js'
+import { isUtf8Text, spellReserved, toLowerCaseValue } from './utils/escapes.js'
 import {
   dropWww,
   getListedDomain,
@@ -942,6 +942,11 @@ const compileRowTemplate = ({
         isFilled = false
 
         return ''
+      }
+
+      // A reserved value reads as written, so its `/` stays a `/`.
+      if (everyReservedName.includes(name)) {
+        return spellReserved(value, part)
       }
 
       return compiled.encodeValue(value, part)
