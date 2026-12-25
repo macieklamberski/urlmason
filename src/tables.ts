@@ -32,6 +32,7 @@ import {
 import { createBuilds } from './table/builds.js'
 import type {
   BuiltUrl,
+  FoundTemplate,
   HostHint,
   OriginNames,
   RawParams,
@@ -1407,9 +1408,8 @@ const createTable = <const Row extends UrlRow>({
     url: string,
     writeOptions: UrlWriteOptions | undefined,
     origin?: ReadOrigin,
+    found: FoundTemplate | undefined = readTemplate(url, origin),
   ): string | undefined => {
-    const found = readTemplate(url, origin)
-
     if (!found) {
       return
     }
@@ -1451,12 +1451,12 @@ const createTable = <const Row extends UrlRow>({
 
     // Another row of the key reads the main URL first, so the main URL is the one that row writes.
     if (readBack.template.rowIndex !== found.template.rowIndex) {
-      return writeOwnMainUrl(mainUrl, writeOptions, origin)
+      return writeOwnMainUrl(mainUrl, writeOptions, origin, readBack)
     }
 
     // A pair an alias keeps can repeat an optional name of the main URL or spell it in another case.
     if (found.template.isAlias && !readBack.template.isAlias) {
-      const ownMainUrl = writeOwnMainUrl(mainUrl, writeOptions, origin)
+      const ownMainUrl = writeOwnMainUrl(mainUrl, writeOptions, origin, readBack)
 
       // Two spellings of one value, as `a:b` and `a%3Ab`, have no main URL of their own.
       if (ownMainUrl) {
