@@ -9376,6 +9376,72 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    itBoth('should write an optional name once where an alias keeps its pair', () => {
+      const table = defineTable([
+        {
+          key: 'clip',
+          main: 'https://example.com/w{?page}',
+          aliases: ['https://example.com/s/{page}'],
+        },
+      ])
+      const value = 'https://example.com/s/1?page=1'
+      const expected = 'https://example.com/w?page=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should write strictly a value an alias repeats in another spelling', () => {
+      const table = defineTable([
+        {
+          key: 'clip',
+          main: 'https://example.com/w{?page}',
+          aliases: ['https://example.com/s/{page}'],
+        },
+      ])
+      const value = 'https://example.com/s/a:b?page=a%3Ab'
+      const expected = 'https://example.com/w?page=a%3Ab'
+
+      expect(table.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
+    })
+
+    itBoth('should write a pair an alias keeps under the name of the main URL', () => {
+      const table = defineTable(
+        [{ key: 'clip', main: 'https://example.com/w{?page}', aliases: ['https://example.com/s'] }],
+        { lenient: { textCase: true } },
+      )
+      const value = 'https://example.com/s?Page=1'
+      const expected = 'https://example.com/w?page=1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should run a check once for an alias URL and once for its main URL', () => {
+      let checkCount = 0
+      const table = defineTable(
+        [
+          {
+            key: 'clip',
+            main: 'https://example.com/w/{page}',
+            aliases: ['https://example.com/s/{page}'],
+          },
+        ],
+        {
+          checks: {
+            page: () => {
+              checkCount += 1
+
+              return true
+            },
+          },
+        },
+      )
+      const value = 'https://example.com/s/1'
+      const expected = 'https://example.com/w/1'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+      expect(checkCount).toBe(2)
+    })
+
     it('should keep a query pair the main URL names beside pairs that move in', () => {
       const table = defineTable(
         [
