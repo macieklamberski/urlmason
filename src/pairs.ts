@@ -1001,12 +1001,12 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
   const readOwnPair: CompiledPairs['readOwnPair'] = (pair, known) => {
     const param = params.find((own) => isNamed(pair, own.name))
 
-    // A name escaped where the template writes it otherwise, as `%74ype` for `type`, is read
-    // differently from server to server.
+    // A name escaped where no build writes it so, as `%74ype` for `type`, is read differently from
+    // server to server.
     if (
       param &&
       singleEscapeRegex.test(pair.rawName) &&
-      !isNameOf(toUpperCaseEscapes(pair.rawName), param.writtenName)
+      !isNameOf(toUpperCaseEscapes(pair.rawName), [param.writtenName, param.strictPair.rawName])
     ) {
       return
     }
@@ -1115,8 +1115,11 @@ const compilePairs = (settings: PairsSettings, options: CompileOptions): Compile
     }
 
     for (const param of params) {
-      // The author's own spelling of the name counts, as `a%b` beside its written `a%25b`.
-      if (!isGivenOnce(param.name, [param.writtenName, param.rawName])) {
+      // The author's own spelling of the name counts, as `a%b` beside its written `a%25b`, and so
+      // does the one a strict build writes, as `a%5Bb%5D` for `a[b]`.
+      const spellings = [param.writtenName, param.rawName, param.strictPair.rawName]
+
+      if (!isGivenOnce(param.name, spellings)) {
         return
       }
 
