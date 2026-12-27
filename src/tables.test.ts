@@ -25,6 +25,7 @@ type PlayerRow = UrlRow & { ratio?: string }
 const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
 const noUnderscoreRegex = /^[^_&]+$/
+const capitalsOrSlashesRegex = /^[A-Z/]+$/
 const nodeIdRegex = /^\d+:\d+$/
 const hexRegex = /^[0-9a-f]+$/i
 const exampleHostRegex = /^example\.(?:com|org)$/
@@ -8067,6 +8068,23 @@ describe('defineTable', () => {
       const match = table.readUrl(value)
 
       expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a later row where a checked value could start inside a run', () => {
+      const table = defineTable(
+        [
+          { key: 'size', main: 'https://example.com/{unit}x{height}/{+rest}' },
+          { key: 'file', main: 'https://example.com//{+file}' },
+        ],
+        {
+          checks: { unit: capitalsOrSlashesRegex, height: noUnderscoreRegex },
+          lenient: { slashRun: true },
+        },
+      )
+      const value = 'https://example.com//xxx/feed'
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe('file')
     })
 
     it('should read a lone slash between two reserved values as one slash', () => {
