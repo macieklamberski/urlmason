@@ -2965,6 +2965,15 @@ describe('defineTable', () => {
       expect(owned.isOwnHost(value)).toBe(false)
     })
 
+    it('should return false for a host of 200,000 www labels under the www mark', () => {
+      const value = `https://${'www.'.repeat(200000)}example.com/feed`
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
+        lenient: { hostWww: true },
+      })
+
+      expect(table.isOwnHost(value)).toBe(false)
+    })
+
     it('should return false for any host of a table without hosts', () => {
       const value = 'https://example.org/rss'
       const table = defineTable([{ key: 'site', main: '{scheme}://{host}/rss' }])
