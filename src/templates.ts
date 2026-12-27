@@ -565,7 +565,10 @@ export const toRegexSource = ({
       return `${closing}${toLiteral(rest)}`
     }
 
-    const head = toLiteral(rest.slice(0, slash + 1))
+    // A run is taken whole, so its slashes are never tried as the start of the segment. A value that
+    // reads as written takes the slashes behind the first ones itself.
+    const runEnd = isSlashRun && !shortNames.includes(pieces[index + 1]) ? '(?!/)' : ''
+    const head = `${toLiteral(rest.slice(0, slash + 1))}${runEnd}`
     const tail = toLiteral(rest.slice(slash + 1))
     const guard = toLengthGuard(capture.segmentMaxLength, '/')
 

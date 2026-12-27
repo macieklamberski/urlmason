@@ -24,6 +24,7 @@ type PlayerRow = UrlRow & { ratio?: string }
 
 const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
+const noUnderscoreRegex = /^[^_&]+$/
 const nodeIdRegex = /^\d+:\d+$/
 const hexRegex = /^[0-9a-f]+$/i
 const exampleHostRegex = /^example\.(?:com|org)$/
@@ -8045,6 +8046,27 @@ describe('defineTable', () => {
       const value = `https://example.com/x/q-r${'/'.repeat(400000)}q`
 
       expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read nothing from 200 kB of slashes in front of one value where the segment holds two', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/video/{id}_{slug}' }], {
+        checks: { id: noUnderscoreRegex },
+        lenient: { slashRun: true },
+      })
+      const value = `https://example.com/video${'/'.repeat(200000)}x7`
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read a reserved value behind a fixed doubled slash in front of another value', () => {
+      const table = defineTable([{ key: 'diff', main: 'https://example.com//{+from}-{to}' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com//main-next'
+      const expected: ReadValues<typeof table> = { from: 'main', to: 'next' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
     })
 
     it('should read a lone slash between two reserved values as one slash', () => {
