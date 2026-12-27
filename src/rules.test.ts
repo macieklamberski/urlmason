@@ -256,9 +256,9 @@ describe('validateAdjacentValues', () => {
         'The template https://example.com/search?q={first}{second} writes {first}{second}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
-      value: 'https://example.com/spip.php?article{id}{slug}',
+      value: 'https://example.com/page.php?article{id}{slug}',
       expected:
-        'The template https://example.com/spip.php?article{id}{slug} writes {id}{slug}, two values with no fixed text between them, so the two are split by a guess',
+        'The template https://example.com/page.php?article{id}{slug} writes {id}{slug}, two values with no fixed text between them, so the two are split by a guess',
     },
     {
       value: 'https://example.com/feed#{first}{second}',
@@ -730,12 +730,12 @@ describe('validatePairPlaceholders', () => {
   })
 
   it('should throw for a flag written escaped', () => {
-    const value = 'https://example.com/spip.php?article%7Bid%7D'
+    const value = 'https://example.com/page.php?article%7Bid%7D'
     const throwing = () => {
       return validatePairPlaceholders(value, ['article{id}'], [], '?article%7Bid%7D')
     }
 
-    expect(throwing).toThrow('Not a URL template: https://example.com/spip.php?article%7Bid%7D')
+    expect(throwing).toThrow('Not a URL template: https://example.com/page.php?article%7Bid%7D')
   })
 
   it('should throw for an escaped placeholder beside the same placeholder', () => {
@@ -769,7 +769,7 @@ describe('validatePairPlaceholders', () => {
   })
 
   it('should take a placeholder in the name of a flag', () => {
-    const value = 'https://example.com/spip.php?article{id}'
+    const value = 'https://example.com/page.php?article{id}'
     const throwing = () => validatePairPlaceholders(value, ['article{id}'], [], '?article{id}')
 
     expect(throwing).not.toThrow()

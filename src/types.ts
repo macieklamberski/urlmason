@@ -81,7 +81,7 @@ export type UrlHosts = {
   exact?: Array<string | RegExp | UrlHostCheck> | undefined
   // The domains tenants live under: the last label of a host of several stands for one, and a host
   // of one placeholder for every one-label tenant under one. A pattern is anchored at both ends,
-  // as `/^blogspot\.(?:com|com\.[a-z]{2})$/`, and a function stands for the domains it accepts.
+  // as `/^example\.(?:com|com\.[a-z]{2})$/`, and a function stands for the domains it accepts.
   tenant?: Array<string | RegExp | UrlHostCheck> | undefined
   // The domains a host of one placeholder stands for together with every host under them, at any
   // depth, as `example.com` for `example.com`, `blog.example.com` and `a.b.example.com`. A pattern
