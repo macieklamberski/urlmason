@@ -2966,8 +2966,8 @@ describe('defineTable', () => {
       expect(owned.isOwnHost(value)).toBe(false)
     })
 
-    it('should return false for a host of 200,000 www labels under the www mark', () => {
-      const value = `https://${'www.'.repeat(200000)}example.com/feed`
+    it('should return false for a host of 500,000 www labels under the www mark', () => {
+      const value = `https://${'www.'.repeat(500000)}example.com/feed`
       const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
         lenient: { hostWww: true },
       })
