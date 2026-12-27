@@ -328,8 +328,10 @@ const toEndingGuard = (
 
   // Under the slash run mark the path takes a run behind its ending too.
   const trailingRun = isSlashRun ? '/*' : ''
+  // A run in front of the ending is tried from its first slash alone.
+  const runStart = isSlashRun && ending.startsWith('/') ? '(?<!/)' : ''
 
-  return `(?=[^]*${toRunSource(ending, toFixedSource, isSlashRun)}${trailingRun}$)`
+  return `(?=[^]*${runStart}${toRunSource(ending, toFixedSource, isSlashRun)}${trailingRun}$)`
 }
 
 // A text split at its placeholders holds one between each two pieces of fixed text.

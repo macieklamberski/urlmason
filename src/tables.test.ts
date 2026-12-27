@@ -8038,6 +8038,15 @@ describe('defineTable', () => {
       expect(table.getMainUrl(value)).toBe(expected)
     })
 
+    it('should read nothing from 400 kB of slashes where the fixed ending is missing', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/x/{a}-{b}/feed' }], {
+        lenient: { slashRun: true },
+      })
+      const value = `https://example.com/x/q-r${'/'.repeat(400000)}q`
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
     it('should read a lone slash between two reserved values as one slash', () => {
       const table = defineTable(
         [{ key: 'diff', main: 'https://example.com/compare/{+from}/{+to}' }],
