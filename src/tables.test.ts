@@ -8019,6 +8019,16 @@ describe('defineTable', () => {
       expect(match?.key).toBe('page')
     })
 
+    it('should write the main URL of 200 kB of slashes in front of a path without its trailing slash', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed/' }], {
+        lenient: { slashRun: true, trailingSlash: true },
+      })
+      const value = `https://example.com${'/'.repeat(200000)}feed`
+      const expected = 'https://example.com/feed/'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
     it('should read a lone slash between two reserved values as one slash', () => {
       const table = defineTable(
         [{ key: 'diff', main: 'https://example.com/compare/{+from}/{+to}' }],
