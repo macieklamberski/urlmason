@@ -6005,6 +6005,14 @@ describe('defineTable', () => {
       expect(match?.key).toBe('search')
     })
 
+    itBoth('should read 40,000 names of a passed query', () => {
+      const pairs = Array.from({ length: 40000 }, (_, index) => `p${index}=1`)
+      const value = `https://example.com/search?${pairs.join('&')}`
+      const match = passedQueries.readUrl(value)
+
+      expect(match?.key).toBe('search')
+    })
+
     itBoth('should build a URL read with a passed query back the same', () => {
       const value = 'https://example.com/search?q=feeds&tag=a&tag=b'
       const values = passedQueries.readUrl(value)?.values
