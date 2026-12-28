@@ -24,6 +24,8 @@ type PlayerRow = UrlRow & { ratio?: string }
 
 const regionLocaleRegex = /^[a-z]{2}-[A-Z]{2}$/
 const digitsRegex = /^\d+$/
+const noUnderscoreRegex = /^[^_&]+$/
+const capitalsOrSlashesRegex = /^[A-Z/]+$/
 const nodeIdRegex = /^\d+:\d+$/
 const hexRegex = /^[0-9a-f]+$/i
 const exampleHostRegex = /^example\.(?:com|org)$/
@@ -2963,6 +2965,15 @@ describe('defineTable', () => {
       const value = 'https://other.com/about'
 
       expect(owned.isOwnHost(value)).toBe(false)
+    })
+
+    it('should return false for a host of 500,000 www labels under the www mark', () => {
+      const value = `https://${'www.'.repeat(500000)}example.com/feed`
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed' }], {
+        lenient: { hostWww: true },
+      })
+
+      expect(table.isOwnHost(value)).toBe(false)
     })
 
     it('should return false for any host of a table without hosts', () => {
@@ -8017,6 +8028,107 @@ describe('defineTable', () => {
       const match = pages.readUrl(value, anyHostOptions)
 
       expect(match?.key).toBe('page')
+    })
+
+    it('should write the main URL of 200 kB of slashes in front of a path without its trailing slash', () => {
+      const table = defineTable([{ key: 'feed', main: 'https://example.com/feed/' }], {
+        lenient: { slashRun: true, trailingSlash: true },
+      })
+      const value = `https://example.com${'/'.repeat(200000)}feed`
+      const expected = 'https://example.com/feed/'
+
+      expect(table.getMainUrl(value)).toBe(expected)
+    })
+
+    it('should read nothing from 400 kB of slashes where the fixed ending is missing', () => {
+      const table = defineTable([{ key: 'item', main: 'https://example.com/x/{a}-{b}/feed' }], {
+        lenient: { slashRun: true },
+      })
+      const value = `https://example.com/x/q-r${'/'.repeat(400000)}q`
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read nothing from 200 kB of slashes in front of one value where the segment holds two', () => {
+      const table = defineTable([{ key: 'video', main: 'https://example.com/video/{id}_{slug}' }], {
+        checks: { id: noUnderscoreRegex },
+        lenient: { slashRun: true },
+      })
+      const value = `https://example.com/video${'/'.repeat(200000)}x7`
+
+      expect(table.readUrl(value)).toBeUndefined()
+    })
+
+    it('should read nothing from 100 URLs of 400 kB of slashes in front of a segment that opens on digits', () => {
+      const table = defineTable([{ key: 'forum', main: 'https://example.com/{id}-{slug}' }], {
+        checks: { id: digitsRegex },
+        lenient: { slashRun: true },
+      })
+      const values = Array.from({ length: 100 }, (_item, index) => {
+        return `https://example.com${'/'.repeat(400000)}q${index}`
+      })
+
+      expect(values.filter((value) => table.readUrl(value))).toHaveLength(0)
+    })
+
+    it('should read nothing from 60 URLs of 60 kB of segments behind a segment of two values', () => {
+      const table = defineTable(
+        [{ key: 'post', main: 'https://example.com/{id}_{slug}{/tags*}' }],
+        {
+          checks: { slug: unspacedRegex },
+        },
+      )
+      const values = Array.from({ length: 60 }, (_item, index) => {
+        return `https://example.com/x_x${'/x'.repeat(30000)}/${index}//`
+      })
+
+      expect(values.filter((value) => table.readUrl(value))).toHaveLength(0)
+    })
+
+    it('should read a list of two items behind a value whose check takes a slash', () => {
+      const table = defineTable(
+        [{ key: 'post', main: 'https://example.com/{id}_{slug}{/tags*}' }],
+        {
+          checks: { slug: unspacedRegex },
+        },
+      )
+      const value = 'https://example.com/12_hello/news/sport'
+      const expected: ReadValues<typeof table> = {
+        id: '12',
+        slug: 'hello',
+        tags: ['news', 'sport'],
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a reserved value behind a fixed doubled slash in front of another value', () => {
+      const table = defineTable([{ key: 'diff', main: 'https://example.com//{+from}-{to}' }], {
+        lenient: { slashRun: true },
+      })
+      const value = 'https://example.com//main-next'
+      const expected: ReadValues<typeof table> = { from: 'main', to: 'next' }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
+    it('should read a later row where a checked value could start inside a run', () => {
+      const table = defineTable(
+        [
+          { key: 'size', main: 'https://example.com/{unit}x{height}/{+rest}' },
+          { key: 'file', main: 'https://example.com//{+file}' },
+        ],
+        {
+          checks: { unit: capitalsOrSlashesRegex, height: noUnderscoreRegex },
+          lenient: { slashRun: true },
+        },
+      )
+      const value = 'https://example.com//xxx/feed'
+      const match = table.readUrl(value)
+
+      expect(match?.key).toBe('file')
     })
 
     it('should read a lone slash between two reserved values as one slash', () => {
@@ -13484,6 +13596,17 @@ describe('defineTable', () => {
         const value = 'https://www.alice.example.com/bob/feed'
 
         expect(tenantMarked.isOwnHost(value)).toBe(true)
+      })
+
+      it('should drop two www in front of a www host under a www tenant domain and both www marks', () => {
+        const table = defineTable([{ key: 'feed', main: 'https://www.example.com/feed' }], {
+          hosts: { tenant: ['www.example.com'] },
+          lenient: { hostWww: true, tenantWww: true },
+        })
+        const value = 'https://www.www.www.example.com/feed'
+        const expected = 'https://www.example.com/feed'
+
+        expect(table.getMainUrl(value)).toBe(expected)
       })
 
       it('should not read two www in front of a tenant under both www marks', () => {

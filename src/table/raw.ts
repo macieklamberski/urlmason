@@ -66,7 +66,7 @@ export type RawReads = {
 }
 
 const slashRunRegex = /\/{2,}/g
-const trailingSlashesRegex = /\/+$/
+const trailingSlashesRegex = /(?<!\/)\/+$/
 
 export const createRawReads = (context: RawContext): RawReads => {
   const { parsed, compiled, isSlashRun, isSlashFree, hasSlash, pathEndName, pipeNames } = context

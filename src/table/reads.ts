@@ -97,17 +97,19 @@ export const createReads = <Row extends UrlRow>(
     // A parsed host is lowercase and every suffix was lowercased when the table was defined.
     return context.hostSuffixes.some((suffix) => hostname.endsWith(suffix))
   }
-  // A rewrite only drops a `www` label in front, so a host no row takes, with or without one, is
-  // none of the rows, and its URL is never rewritten.
+  // A rewrite only drops one `www` label in front, so a host no row takes, as given or with a label
+  // dropped for each rewrite, is none of the rows, and its URL is never rewritten.
   const canTakeRewrittenHost = (hostname: string): boolean => {
     let host = hostname
+    let droppedCount = 0
 
     while (!canTakeHost(host)) {
-      if (!host.startsWith('www.')) {
+      if (droppedCount === hostRewrites.length || !host.startsWith('www.')) {
         return false
       }
 
       host = host.slice('www.'.length)
+      droppedCount += 1
     }
 
     return true
