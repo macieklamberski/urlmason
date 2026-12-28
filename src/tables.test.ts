@@ -13554,6 +13554,17 @@ describe('defineTable', () => {
         expect(tenantMarked.isOwnHost(value)).toBe(true)
       })
 
+      it('should drop two www in front of a www host under a www tenant domain and both www marks', () => {
+        const table = defineTable([{ key: 'feed', main: 'https://www.example.com/feed' }], {
+          hosts: { tenant: ['www.example.com'] },
+          lenient: { hostWww: true, tenantWww: true },
+        })
+        const value = 'https://www.www.www.example.com/feed'
+        const expected = 'https://www.example.com/feed'
+
+        expect(table.getMainUrl(value)).toBe(expected)
+      })
+
       it('should not read two www in front of a tenant under both www marks', () => {
         const table = defineTable(tenantRows, {
           hosts: { tenant: ['example.com'] },
