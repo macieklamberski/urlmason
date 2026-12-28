@@ -8071,6 +8071,38 @@ describe('defineTable', () => {
       expect(values.filter((value) => table.readUrl(value))).toHaveLength(0)
     })
 
+    it('should read nothing from 60 URLs of 60 kB of segments behind a segment of two values', () => {
+      const table = defineTable(
+        [{ key: 'post', main: 'https://example.com/{id}_{slug}{/tags*}' }],
+        {
+          checks: { slug: unspacedRegex },
+        },
+      )
+      const values = Array.from({ length: 60 }, (_item, index) => {
+        return `https://example.com/x_x${'/x'.repeat(30000)}/${index}//`
+      })
+
+      expect(values.filter((value) => table.readUrl(value))).toHaveLength(0)
+    })
+
+    it('should read a list of two items behind a value whose check takes a slash', () => {
+      const table = defineTable(
+        [{ key: 'post', main: 'https://example.com/{id}_{slug}{/tags*}' }],
+        {
+          checks: { slug: unspacedRegex },
+        },
+      )
+      const value = 'https://example.com/12_hello/news/sport'
+      const expected: ReadValues<typeof table> = {
+        id: '12',
+        slug: 'hello',
+        tags: ['news', 'sport'],
+      }
+      const match = table.readUrl(value)
+
+      expect(match?.values).toEqual(expected)
+    })
+
     it('should read a reserved value behind a fixed doubled slash in front of another value', () => {
       const table = defineTable([{ key: 'diff', main: 'https://example.com//{+from}-{to}' }], {
         lenient: { slashRun: true },

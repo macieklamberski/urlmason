@@ -518,18 +518,18 @@ export const toRegexSource = ({
     .split(placeholderRegex)
     .map((piece, index) => (index % 2 === 1 ? piece : mapLiteral(piece)))
 
-  // The values of the segment that starts in a piece of fixed text, up to the next slash or list.
-  const countSegmentValues = (index: number): number => {
+  // The segment that starts in a piece of fixed text, up to the next slash or list.
+  const getSegment = (index: number): Array<string> => {
     const end = pieces.findIndex((piece, later) => {
       return later > index && (later % 2 === 0 ? piece.includes('/') : isMultiSegment(piece))
     })
 
-    return countValues(pieces.slice(index, end === -1 ? undefined : end))
+    return pieces.slice(index, end === -1 ? undefined : end)
   }
 
   // A segment of several values is read once, in a lookahead, so a failing part behind it retries
   // none of its splits. A slash count keeps a pattern that takes a slash inside the segment, so a
-  // segment holding or behind a list or a reserved value, where the count is unknown, stays open.
+  // segment holding a reserved value, or behind one or a list, has no known count and stays open.
   // Under the slash run mark each slash the template writes reads a run, so the runs are counted.
   let isSegmentOpen = false
   let isCountKnown = true
@@ -541,14 +541,8 @@ export const toRegexSource = ({
 
     return `(?=/|$)(?<=^[^/]*(?:${slashSource}){${openCount}}))[^/]*`
   }
-  const hasCapture = (index: number): boolean => {
-    const end = pieces.findIndex((piece, later) => {
-      return later > index && later % 2 === 0 && piece.includes('/')
-    })
-
-    return pieces.slice(index, end === -1 ? undefined : end).some((piece, offset) => {
-      return offset % 2 === 1 && captures[piece] !== undefined
-    })
+  const hasCapture = (segment: Array<string>): boolean => {
+    return segment.some((piece, offset) => offset % 2 === 1 && captures[piece] !== undefined)
   }
 
   // The fixed text up to a segment of several values. A value whose pattern takes a slash can start
@@ -571,11 +565,12 @@ export const toRegexSource = ({
     const closing = isClosing ? `${toLiteral(piece.slice(0, firstSlash))}${closeSegment()}` : ''
     const rest = isClosing ? piece.slice(firstSlash) : piece
     const slash = rest.lastIndexOf('/')
+    const segment = getSegment(index)
 
     slashCount += piece.split(isSlashRun ? slashesRegex : '/').length - 1
 
     // A text that opens on its values opens a segment too, as a fragment of `#{a}{b}` does.
-    if (!capture.segmentMaxLength || (slash === -1 && index > 0) || countSegmentValues(index) < 2) {
+    if (!capture.segmentMaxLength || (slash === -1 && index > 0) || countValues(segment) < 2) {
       return `${closing}${toLiteral(rest)}`
     }
 
@@ -583,7 +578,7 @@ export const toRegexSource = ({
     const tail = toLiteral(rest.slice(slash + 1))
     const guard = toLengthGuard(capture.segmentMaxLength, '/')
 
-    isSegmentOpen = isCountKnown && !hasCapture(index)
+    isSegmentOpen = isCountKnown && !hasCapture(segment)
     openCount = slashCount
 
     return `${closing}${head}${guard}${isSegmentOpen ? '(?=' : ''}${tail}`
@@ -647,8 +642,11 @@ export const toRegexSource = ({
 
       const isJoined = isSlashRun && pieces[index - 1].endsWith('/')
       const slash = isJoined ? '' : toLiteral('/')
+      // The slash of the list ends a segment still open, as a slash of the fixed text does.
+      const closing = isSegmentOpen ? closeSegment() : ''
+      const list = `${slash}${captureSource}`
 
-      return isEmptyList(piece) ? `(?:${slash}${captureSource})?` : `${slash}${captureSource}`
+      return `${closing}${isEmptyList(piece) ? `(?:${list})?` : list}`
     })
     .join('')
 
