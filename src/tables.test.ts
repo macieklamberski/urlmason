@@ -672,7 +672,7 @@ describe('defineTable', () => {
   ])
 
   const ampersandFlags = defineTable(
-    [{ key: 'thread', main: 'https://example.com/showthread.php?a=1&{id}-{slug}' }],
+    [{ key: 'thread', main: 'https://example.com/thread.php?a=1&{id}-{slug}' }],
     { lenient: { ampersandEntity: true } },
   )
 
@@ -694,12 +694,12 @@ describe('defineTable', () => {
     [
       {
         key: 'article',
-        main: 'https://example.com/spip.php?article{id}',
+        main: 'https://example.com/page.php?article{id}',
         aliases: ['https://old.example.com/articles/{id}'],
       },
-      { key: 'section', main: 'https://example.com/spip.php?rubrique{id}' },
-      { key: 'feed', main: 'https://example.com/spip.php?page=backend&id_article={id}' },
-      { key: 'thread', main: 'https://forum.example.com/showthread.php?{id}-{slug}' },
+      { key: 'section', main: 'https://example.com/page.php?section{id}' },
+      { key: 'feed', main: 'https://example.com/page.php?page=backend&id_article={id}' },
+      { key: 'thread', main: 'https://forum.example.com/thread.php?{id}-{slug}' },
       { key: 'clip', main: 'https://video.example.com/watch/?{id}/' },
       { key: 'page', main: 'https://page.example.com/{id}?article{id}' },
     ],
@@ -707,8 +707,8 @@ describe('defineTable', () => {
   )
 
   const uncheckedNameFlags = defineTable([
-    { key: 'article', main: 'https://example.com/spip.php?article{id}' },
-    { key: 'home', main: 'https://example.com/spip.php' },
+    { key: 'article', main: 'https://example.com/page.php?article{id}' },
+    { key: 'home', main: 'https://example.com/page.php' },
     { key: 'compare', main: 'https://example.com/compare.php?item{first}&item{second}' },
   ])
 
@@ -736,7 +736,7 @@ describe('defineTable', () => {
     },
     { key: 'feed', main: 'https://example.com/feed?alt=rss{&query*}' },
     { key: 'comments', main: 'https://example.com/feed?type=comments' },
-    { key: 'article', main: 'https://example.com/spip.php?article{id}{&query*}' },
+    { key: 'article', main: 'https://example.com/page.php?article{id}{&query*}' },
   ])
 
   const casedPassedQueries = defineTable(
@@ -1234,7 +1234,7 @@ describe('defineTable', () => {
     [
       {
         key: 'topic',
-        main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}',
+        main: '{scheme}://{host}{/base*}/topic.php?t={topicId}',
         aliases: ['{scheme}://{host}{/base*}/topic/{topicId}'],
       },
       { key: 'tag', main: '{scheme}://{host}{/base*}/tag{/tail*}' },
@@ -1247,14 +1247,14 @@ describe('defineTable', () => {
   type BoardMatch = NonNullable<ReturnType<typeof boards.readUrl>>
 
   const topicBoards = defineTable(
-    [{ key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}' }],
+    [{ key: 'topic', main: '{scheme}://{host}{/base*}/topic.php?t={topicId}' }],
     {
       checks: { topicId: digitsRegex },
     },
   )
 
   const openBoards = defineTable([
-    { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}' },
+    { key: 'topic', main: '{scheme}://{host}{/base*}/topic.php?t={topicId}' },
     { key: 'page', main: '{scheme}://{host}{/base*}{/tail*}' },
   ])
 
@@ -1264,7 +1264,7 @@ describe('defineTable', () => {
       main: 'https://example.com/boards/{board}',
       aliases: ['{scheme}://{host}{/base*}/board/{board}'],
     },
-    { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}' },
+    { key: 'topic', main: '{scheme}://{host}{/base*}/topic.php?t={topicId}' },
   ])
 
   const fileFeeds = defineTable([{ key: 'file', main: '{scheme}://{host}{/base*}{/path*}.atom' }])
@@ -3784,14 +3784,14 @@ describe('defineTable', () => {
       const apps = defineTable(rows)
 
       it('should drop a tail of one segment', () => {
-        const value = 'https://store.example.com/app/10/Counter_Strike'
+        const value = 'https://store.example.com/app/10/Some_Title'
         const expected = 'https://store.example.com/app/10'
 
         expect(apps.getMainUrl(value)).toBe(expected)
       })
 
       it('should drop a tail of two segments', () => {
-        const value = 'https://store.example.com/app/10/Counter_Strike/reviews'
+        const value = 'https://store.example.com/app/10/Some_Title/reviews'
         const expected = 'https://store.example.com/app/10'
 
         expect(apps.getMainUrl(value)).toBe(expected)
@@ -3805,7 +3805,7 @@ describe('defineTable', () => {
       })
 
       it('should keep a query behind the tail', () => {
-        const value = 'https://store.example.com/app/10/Counter_Strike?l=english'
+        const value = 'https://store.example.com/app/10/Some_Title?l=english'
         const expected = 'https://store.example.com/app/10?l=english'
 
         expect(apps.getMainUrl(value)).toBe(expected)
@@ -3813,14 +3813,14 @@ describe('defineTable', () => {
 
       it('should drop a query behind the tail under isQueryKept false', () => {
         const table = defineTable(rows, { isQueryKept: false })
-        const value = 'https://store.example.com/app/10/Counter_Strike?l=english'
+        const value = 'https://store.example.com/app/10/Some_Title?l=english'
         const expected = 'https://store.example.com/app/10'
 
         expect(table.getMainUrl(value)).toBe(expected)
       })
 
       it('should drop the tail in a strict build', () => {
-        const value = 'https://store.example.com/app/10/Counter_Strike'
+        const value = 'https://store.example.com/app/10/Some_Title'
         const expected = 'https://store.example.com/app/10'
 
         expect(apps.getMainUrl(value, { encoding: 'strict' })).toBe(expected)
@@ -3834,7 +3834,7 @@ describe('defineTable', () => {
             aliases: ['https://store.example.com/games/{id}{/tail*}'],
           },
         ])
-        const value = 'https://store.example.com/games/10/Counter_Strike'
+        const value = 'https://store.example.com/games/10/Some_Title'
 
         expect(table.getMainUrl(value)).toBeUndefined()
       })
@@ -4060,10 +4060,10 @@ describe('defineTable', () => {
 
     it('should write a flag with a value given twice in one spelling once', () => {
       const table = defineTable([
-        { key: 'article', main: 'https://example.com/spip.php?article{id}' },
+        { key: 'article', main: 'https://example.com/page.php?article{id}' },
       ])
-      const value = 'https://example.com/spip.php?article12&article12'
-      const expected = 'https://example.com/spip.php?article12'
+      const value = 'https://example.com/page.php?article12&article12'
+      const expected = 'https://example.com/page.php?article12'
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
@@ -5796,7 +5796,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should leave a flag whose name holds a value out of the passed query', () => {
-      const value = 'https://example.com/spip.php?article12&lang=fr'
+      const value = 'https://example.com/page.php?article12&lang=fr'
       const expected: UrlValues = {
         id: '12',
         query: {
@@ -5854,10 +5854,10 @@ describe('defineTable', () => {
 
     itBoth('should read a pair the check of a flag refuses into the passed query', () => {
       const table = defineTable(
-        [{ key: 'article', main: 'https://example.com/spip.php?article{id}{&query*}' }],
+        [{ key: 'article', main: 'https://example.com/page.php?article{id}{&query*}' }],
         { checks: { id: digitsRegex } },
       )
-      const value = 'https://example.com/spip.php?article12&articles'
+      const value = 'https://example.com/page.php?article12&articles'
       const expected: ReadValues<typeof table> = {
         id: '12',
         query: {
@@ -5876,7 +5876,7 @@ describe('defineTable', () => {
           article12: 'x',
         },
       }
-      const expected = 'https://example.com/spip.php?article5&article12=x'
+      const expected = 'https://example.com/page.php?article5&article12=x'
 
       expect(passedQueries.buildUrl('article', value)).toBe(expected)
     })
@@ -5956,7 +5956,7 @@ describe('defineTable', () => {
             article5: '',
           },
         }
-        const expected = 'https://example.com/spip.php?article12&article5='
+        const expected = 'https://example.com/page.php?article12&article5='
 
         expect(passedQueries.buildUrl('article', value)).toBe(expected)
       },
@@ -6169,7 +6169,7 @@ describe('defineTable', () => {
     })
 
     it('should read the value from the name of a flag', () => {
-      const value = 'https://example.com/spip.php?article12'
+      const value = 'https://example.com/page.php?article12'
       const expected: ReadValues<typeof nameFlags> = {
         id: '12',
       }
@@ -6179,7 +6179,7 @@ describe('defineTable', () => {
     })
 
     it('should read the row whose fixed text of the name the flag holds', () => {
-      const value = 'https://example.com/spip.php?rubrique3'
+      const value = 'https://example.com/page.php?section3'
       const expected = 'section'
       const match = nameFlags.readUrl(value)
 
@@ -6187,7 +6187,7 @@ describe('defineTable', () => {
     })
 
     it('should not mark a flag written with an equals sign and no value as exact', () => {
-      const value = 'https://example.com/spip.php?article12='
+      const value = 'https://example.com/page.php?article12='
       const match = nameFlags.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
@@ -6195,7 +6195,7 @@ describe('defineTable', () => {
 
     it('should write the main URL of an alias given the flag of the main URL with an equals sign', () => {
       const value = 'https://old.example.com/articles/12?article12='
-      const expected = 'https://example.com/spip.php?article12'
+      const expected = 'https://example.com/page.php?article12'
 
       expect(nameFlags.getMainUrl(value)).toBe(expected)
     })
@@ -6207,7 +6207,7 @@ describe('defineTable', () => {
     })
 
     it('should read a flag beside a pair the row does not name', () => {
-      const value = 'https://example.com/spip.php?lang=fr&article12'
+      const value = 'https://example.com/page.php?lang=fr&article12'
       const expected: ReadValues<typeof nameFlags> = {
         id: '12',
       }
@@ -6224,7 +6224,7 @@ describe('defineTable', () => {
     })
 
     it('should read two values in the name split by the check of the first', () => {
-      const value = 'https://forum.example.com/showthread.php?123-My-Topic'
+      const value = 'https://forum.example.com/thread.php?123-My-Topic'
       const expected: ReadValues<typeof nameFlags> = {
         id: '123',
         slug: 'My-Topic',
@@ -6245,7 +6245,7 @@ describe('defineTable', () => {
     })
 
     it('should return undefined for fixed text of the name in another case', () => {
-      const value = 'https://example.com/spip.php?ARTICLE12'
+      const value = 'https://example.com/page.php?ARTICLE12'
 
       expect(nameFlags.readUrl(value)).toBeUndefined()
     })
@@ -6257,13 +6257,13 @@ describe('defineTable', () => {
     })
 
     it('should return undefined for a name whose value fails its check', () => {
-      const value = 'https://example.com/spip.php?articlex'
+      const value = 'https://example.com/page.php?articlex'
 
       expect(nameFlags.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a pair with a value under the name', () => {
-      const value = 'https://example.com/spip.php?article12=1'
+      const value = 'https://example.com/page.php?article12=1'
 
       expect(nameFlags.readUrl(value)).toBeUndefined()
     })
@@ -6272,7 +6272,7 @@ describe('defineTable', () => {
       const value = {
         id: '12',
       }
-      const expected = 'https://example.com/spip.php?article12'
+      const expected = 'https://example.com/page.php?article12'
 
       expect(nameFlags.buildUrl('article', value)).toBe(expected)
     })
@@ -6282,7 +6282,7 @@ describe('defineTable', () => {
         id: '1',
         slug: 'a b&c=d',
       }
-      const expected = 'https://forum.example.com/showthread.php?1-a%20b%26c%3Dd'
+      const expected = 'https://forum.example.com/thread.php?1-a%20b%26c%3Dd'
 
       expect(nameFlags.buildUrl('thread', value)).toBe(expected)
     })
@@ -6292,34 +6292,34 @@ describe('defineTable', () => {
         id: '1',
         slug: "it's",
       }
-      const expected = 'https://forum.example.com/showthread.php?1-it%27s'
+      const expected = 'https://forum.example.com/thread.php?1-it%27s'
 
       expect(nameFlags.buildUrl('thread', value, strict)).toBe(expected)
     })
 
     it('should rewrite a flag written with an equals sign without it', () => {
-      const value = 'https://example.com/spip.php?article12='
-      const expected = 'https://example.com/spip.php?article12'
+      const value = 'https://example.com/page.php?article12='
+      const expected = 'https://example.com/page.php?article12'
 
       expect(nameFlags.getMainUrl(value)).toBe(expected)
     })
 
     it('should rewrite an alias to the main URL with the value in the name', () => {
       const value = 'http://old.example.com/articles/12'
-      const expected = 'https://example.com/spip.php?article12'
+      const expected = 'https://example.com/page.php?article12'
 
       expect(nameFlags.getMainUrl(value)).toBe(expected)
     })
 
     it('should keep a pair the row does not name beside the flag', () => {
-      const value = 'http://example.com/spip.php?lang=fr&article12'
-      const expected = 'https://example.com/spip.php?article12&lang=fr'
+      const value = 'http://example.com/page.php?lang=fr&article12'
+      const expected = 'https://example.com/page.php?article12&lang=fr'
 
       expect(nameFlags.getMainUrl(value)).toBe(expected)
     })
 
     it('should read a row with a flag written before a row without one', () => {
-      const value = 'https://example.com/spip.php?article12'
+      const value = 'https://example.com/page.php?article12'
       const expected = 'article'
       const match = uncheckedNameFlags.readUrl(value)
 
@@ -6327,19 +6327,19 @@ describe('defineTable', () => {
     })
 
     it('should return undefined for a flag given twice under another value', () => {
-      const value = 'https://example.com/spip.php?article12&article13'
+      const value = 'https://example.com/page.php?article12&article13'
 
       expect(nameFlags.readUrl(value)).toBeUndefined()
     })
 
     it('should return undefined for a flag given twice under another value in another case', () => {
-      const value = 'https://example.com/spip.php?ARTICLE13&article12'
+      const value = 'https://example.com/page.php?ARTICLE13&article12'
 
       expect(nameFlags.readUrl(value)).toBeUndefined()
     })
 
     it('should return no main URL for a flag whose fixed name is escaped', () => {
-      const value = 'https://example.com/spip.php?%61rticle12'
+      const value = 'https://example.com/page.php?%61rticle12'
 
       expect(nameFlags.getMainUrl(value)).toBeUndefined()
     })
@@ -6360,13 +6360,13 @@ describe('defineTable', () => {
     })
 
     it('should return no main URL for a flag whose value is escaped', () => {
-      const value = 'https://example.com/spip.php?article%312'
+      const value = 'https://example.com/page.php?article%312'
 
       expect(nameFlags.getMainUrl(value)).toBeUndefined()
     })
 
     it('should read a flag whose value is escaped as not exact', () => {
-      const value = 'https://example.com/spip.php?article%312'
+      const value = 'https://example.com/page.php?article%312'
       const match = nameFlags.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
@@ -6396,14 +6396,14 @@ describe('defineTable', () => {
     })
 
     it('should read a flag whose fixed name is escaped as not exact', () => {
-      const value = 'https://example.com/spip.php?%61rticle12'
+      const value = 'https://example.com/page.php?%61rticle12'
       const match = nameFlags.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
     })
 
     it('should read a flag given twice under one value as not exact', () => {
-      const value = 'https://example.com/spip.php?article12&%61rticle12'
+      const value = 'https://example.com/page.php?article12&%61rticle12'
       const match = nameFlags.readUrl(value)
 
       expect(match?.isExactMatch).toBe(false)
@@ -6565,15 +6565,15 @@ describe('defineTable', () => {
     })
 
     it('should write the flag once in a strict main URL', () => {
-      const value = 'http://example.com/spip.php?article12'
-      const expected = 'https://example.com/spip.php?article12'
+      const value = 'http://example.com/page.php?article12'
+      const expected = 'https://example.com/page.php?article12'
 
       expect(nameFlags.getMainUrl(value, strict)).toBe(expected)
     })
 
     it('should write the flag once in a strict main URL of an alias', () => {
       const value = 'http://old.example.com/articles/12'
-      const expected = 'https://example.com/spip.php?article12'
+      const expected = 'https://example.com/page.php?article12'
 
       expect(nameFlags.getMainUrl(value, strict)).toBe(expected)
     })
@@ -6586,11 +6586,11 @@ describe('defineTable', () => {
 
     it('should keep the flag in a main URL of a table that keeps no parameter', () => {
       const table = defineTable(
-        [{ key: 'article', main: 'https://example.com/spip.php?article{id}' }],
+        [{ key: 'article', main: 'https://example.com/page.php?article{id}' }],
         { checks: { id: digitsRegex }, isQueryKept: false },
       )
-      const value = 'http://example.com/spip.php?lang=fr&article12'
-      const expected = 'https://example.com/spip.php?article12'
+      const value = 'http://example.com/page.php?lang=fr&article12'
+      const expected = 'https://example.com/page.php?article12'
 
       expect(table.getMainUrl(value)).toBe(expected)
     })
@@ -6620,7 +6620,7 @@ describe('defineTable', () => {
     })
 
     it('should read a lone value in the name of a flag past 1,000 characters', () => {
-      const value = `https://example.com/spip.php?article${'1'.repeat(1001)}`
+      const value = `https://example.com/page.php?article${'1'.repeat(1001)}`
       const expected = 'article'
       const match = uncheckedNameFlags.readUrl(value)
 
@@ -6631,7 +6631,7 @@ describe('defineTable', () => {
       const value = {
         id: 'news/12',
       }
-      const expected = 'https://example.com/spip.php?articlenews/12'
+      const expected = 'https://example.com/page.php?articlenews/12'
 
       expect(uncheckedNameFlags.buildUrl('article', value)).toBe(expected)
     })
@@ -6640,7 +6640,7 @@ describe('defineTable', () => {
       const value = {
         id: 'news%2F12',
       }
-      const expected = 'https://example.com/spip.php?articlenews/12'
+      const expected = 'https://example.com/page.php?articlenews/12'
 
       expect(uncheckedNameFlags.buildUrl('article', value)).toBe(expected)
     })
@@ -6649,7 +6649,7 @@ describe('defineTable', () => {
       const value = {
         id: 'news/12',
       }
-      const expected = 'https://example.com/spip.php?articlenews%2F12'
+      const expected = 'https://example.com/page.php?articlenews%2F12'
 
       expect(uncheckedNameFlags.buildUrl('article', value, strict)).toBe(expected)
     })
@@ -7275,7 +7275,7 @@ describe('defineTable', () => {
         id: 'amp;12',
         slug: 'hello',
       }
-      const expected = 'https://example.com/showthread.php?a=1&amp%3B12-hello'
+      const expected = 'https://example.com/thread.php?a=1&amp%3B12-hello'
 
       expect(ampersandFlags.buildUrl('thread', value)).toBe(expected)
     })
@@ -8618,10 +8618,10 @@ describe('defineTable', () => {
       'should read a base behind a run of slashes into raw values without the empty segment',
       () => {
         const table = defineTable(
-          [{ key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' }],
+          [{ key: 'topic', main: '{scheme}://{host}{/base*}/topic.php{?t}' }],
           { lenient: { slashRun: true } },
         )
-        const value = 'https://example.org/community//forum/viewtopic.php?t=5'
+        const value = 'https://example.org/community//forum/topic.php?t=5'
         const options: UrlReadOptions = { isAnyHost: true }
         const expected = ['community', 'forum']
         const rawValues = table.readUrl(value, options)?.rawValues
@@ -8631,10 +8631,10 @@ describe('defineTable', () => {
     )
 
     itBoth('should read a run of slashes in front of the path under an empty base', () => {
-      const table = defineTable([{ key: 'topic', main: '{scheme}://{host}/viewtopic.php{?t}' }], {
+      const table = defineTable([{ key: 'topic', main: '{scheme}://{host}/topic.php{?t}' }], {
         lenient: { slashRun: true },
       })
-      const value = 'https://example.org//viewtopic.php?t=5'
+      const value = 'https://example.org//topic.php?t=5'
       const options: UrlReadOptions = { base: [] }
       const expected = 'topic'
       const match = table.readUrl(value, options)
@@ -10162,7 +10162,7 @@ describe('defineTable', () => {
         { key: 'by', main: 'https://example.com/by?q=by:{user}' },
         { key: 'find', main: 'https://example.com/find{?term}' },
         { key: 'extra', main: 'https://example.com/extra{?params*}' },
-        { key: 'article', main: 'https://example.com/spip.php?article{ref}' },
+        { key: 'article', main: 'https://example.com/page.php?article{ref}' },
       ],
       { checks: { id: digitsRegex } },
     )
@@ -10302,7 +10302,7 @@ describe('defineTable', () => {
       expect(rawValues).toEqual(expected)
     })
     itBoth('should read a value in a flag name', () => {
-      const value = 'https://example.com/spip.php?articlea%2Bb'
+      const value = 'https://example.com/page.php?articlea%2Bb'
       const expected = { ref: 'a%2Bb' }
       const rawValues = pages.readUrl(value)?.rawValues
 
@@ -12163,7 +12163,7 @@ describe('defineTable', () => {
       [
         {
           key: 'widget',
-          main: 'https://www.reverbnation.com/widget_code/html_widget/{artist}?widget_id=55&pwc[song_ids]={songs}',
+          main: 'https://www.example.com/widget_code/html_widget/{artist}?widget_id=55&pwc[song_ids]={songs}',
         },
         { key: 'player', main: 'https://example.com/player#track[id]={id}' },
         {
@@ -12177,14 +12177,14 @@ describe('defineTable', () => {
     )
     const spellingCases: Array<[value: string, pretty: string, strict: string]> = [
       [
-        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
-        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc[song_ids]=26294825',
-        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
+        'https://www.example.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
+        'https://www.example.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc[song_ids]=26294825',
+        'https://www.example.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
       ],
       [
-        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5bsong_ids%5d=26294825',
-        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc[song_ids]=26294825',
-        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
+        'https://www.example.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5bsong_ids%5d=26294825',
+        'https://www.example.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc[song_ids]=26294825',
+        'https://www.example.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825',
       ],
       [
         'https://example.com/player#track%5Bid%5D=7',
@@ -12221,7 +12221,7 @@ describe('defineTable', () => {
 
     it('should read the name as exact, with the raw value', () => {
       const value =
-        'https://www.reverbnation.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825'
+        'https://www.example.com/widget_code/html_widget/artist_5429630?widget_id=55&pwc%5Bsong_ids%5D=26294825'
       const expected = {
         key: 'widget',
         isExactMatch: true,
@@ -12390,8 +12390,8 @@ describe('defineTable', () => {
     const files = defineTable([
       {
         key: 'files',
-        main: 'https://sourceforge.net/projects/{project}/files/{+path}/',
-        aliases: ['https://sourceforge.net/projects/{project}/rss?path=/{path}'],
+        main: 'https://example.net/projects/{project}/files/{+path}/',
+        aliases: ['https://example.net/projects/{project}/rss?path=/{path}'],
       },
       {
         key: 'link',
@@ -12406,12 +12406,12 @@ describe('defineTable', () => {
     ])
     const movedCases: Array<[value: string, expected: string]> = [
       [
-        'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/1.044',
-        'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
+        'https://example.net/projects/my-project/rss?path=/Docs/1.044',
+        'https://example.net/projects/my-project/files/Docs/1.044/',
       ],
       [
-        'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2%2F1.044',
-        'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
+        'https://example.net/projects/my-project/rss?path=/Docs%2F1.044',
+        'https://example.net/projects/my-project/files/Docs/1.044/',
       ],
       ['https://example.com/out?url=news/feed%3Fpage=2', 'https://example.com/go/news/feed?page=2'],
       ['https://example.com/out?url=news/feed%23top', 'https://example.com/go/news/feed#top'],
@@ -12430,16 +12430,16 @@ describe('defineTable', () => {
       'https://example.com/rss?path=news%23top',
     ]
     const mainUrls: Array<string> = [
-      'https://sourceforge.net/projects/gtk2-perl/files/Gnome2/1.044/',
+      'https://example.net/projects/my-project/files/Docs/1.044/',
       'https://example.com/go/news/feed?page=2',
       'https://example.com/reader#!/news/feed?page=2',
     ]
     // Written into the reserved value, each would read back as another value or another path.
     const refusedCases: Array<string> = [
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%3Fb',
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%23b',
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/a%20b',
-      'https://sourceforge.net/projects/gtk2-perl/rss?path=/Gnome2/../a',
+      'https://example.net/projects/my-project/rss?path=/Docs/a%3Fb',
+      'https://example.net/projects/my-project/rss?path=/Docs/a%23b',
+      'https://example.net/projects/my-project/rss?path=/Docs/a%20b',
+      'https://example.net/projects/my-project/rss?path=/Docs/../a',
       'https://example.com/read?url=news/a%20b',
     ]
 
@@ -14450,10 +14450,10 @@ describe('defineTable', () => {
 
     it('should return undefined for a pattern in a flag name that reads across a slash', () => {
       const table = defineTable(
-        [{ key: 'thread', main: 'https://forum.example.com/showthread.php?{id}-{slug}' }],
+        [{ key: 'thread', main: 'https://forum.example.com/thread.php?{id}-{slug}' }],
         { checks: { id: hyphenFreeRegex } },
       )
-      const value = 'https://forum.example.com/showthread.php?1/2-hello'
+      const value = 'https://forum.example.com/thread.php?1/2-hello'
 
       expect(table.readUrl(value)).toBeUndefined()
     })
@@ -16504,7 +16504,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should read a URL under a base with no base path', () => {
-      const value = 'https://example.org/viewtopic.php?t=5'
+      const value = 'https://example.org/topic.php?t=5'
       const options = { base: [] }
       const expected: BoardMatch = {
         key: 'topic',
@@ -16516,7 +16516,7 @@ describe('defineTable', () => {
         rawValues: { host: 'example.org', scheme: 'https', topicId: '5' },
         row: {
           key: 'topic',
-          main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}',
+          main: '{scheme}://{host}{/base*}/topic.php?t={topicId}',
           aliases: ['{scheme}://{host}{/base*}/topic/{topicId}'],
         },
         isAliasMatch: false,
@@ -16552,7 +16552,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should read a query value under a base', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=5'
+      const value = 'https://example.org/community/topic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
         scheme: 'https',
@@ -16634,7 +16634,7 @@ describe('defineTable', () => {
 
     itBoth('should build a URL under the root from the values read', () => {
       const value = 'https://example.org/community/topic/5'
-      const expected = 'https://example.org/community/viewtopic.php?t=5'
+      const expected = 'https://example.org/community/topic.php?t=5'
       const match = boards.readUrl(value, communityBase)
       const topicUrl = boards.forSite(value)?.buildUrl('topic', match?.values)
 
@@ -16655,19 +16655,19 @@ describe('defineTable', () => {
     })
 
     itBoth('should return undefined for a base segment that differs by a space', () => {
-      const value = 'https://example.org/community%20/viewtopic.php?t=5'
+      const value = 'https://example.org/community%20/topic.php?t=5'
 
       expect(boards.readUrl(value, communityBase)).toBeUndefined()
     })
 
     itBoth('should return undefined for a value its check refuses under a base', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=latest'
+      const value = 'https://example.org/community/topic.php?t=latest'
 
       expect(boards.readUrl(value, communityBase)).toBeUndefined()
     })
 
     itBoth('should read under the base given and not under the one the URL shows', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=5'
+      const value = 'https://example.org/community/topic.php?t=5'
       const options = {
         base: [],
         isAnyHost: true,
@@ -16721,10 +16721,8 @@ describe('defineTable', () => {
     })
 
     itBoth('should return undefined for a base given with SS for the ß the URL writes', () => {
-      const table = defineTable([
-        { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
-      ])
-      const value = 'https://example.org/Stra%C3%9Fe/viewtopic.php?t=5'
+      const table = defineTable([{ key: 'topic', main: '{scheme}://{host}{/base*}/topic.php{?t}' }])
+      const value = 'https://example.org/Stra%C3%9Fe/topic.php?t=5'
       const options: UrlReadOptions = { base: '/STRASSE' }
 
       expect(table.readUrl(value, options)).toBeUndefined()
@@ -16743,7 +16741,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should return undefined for a URL that is not http', () => {
-      const value = 'ftp://example.org/viewtopic.php?t=5'
+      const value = 'ftp://example.org/topic.php?t=5'
 
       expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
@@ -16801,7 +16799,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should find a base with no base path', () => {
-      const value = 'https://example.org/viewtopic.php?t=5'
+      const value = 'https://example.org/topic.php?t=5'
       const expected: BoardMatch = {
         key: 'topic',
         values: {
@@ -16812,7 +16810,7 @@ describe('defineTable', () => {
         rawValues: { host: 'example.org', scheme: 'https', topicId: '5' },
         row: {
           key: 'topic',
-          main: '{scheme}://{host}{/base*}/viewtopic.php?t={topicId}',
+          main: '{scheme}://{host}{/base*}/topic.php?t={topicId}',
           aliases: ['{scheme}://{host}{/base*}/topic/{topicId}'],
         },
         isAliasMatch: false,
@@ -16824,7 +16822,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should find a base with one segment of base path', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=5'
+      const value = 'https://example.org/community/topic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
         scheme: 'https',
@@ -16837,7 +16835,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should find a base with two segments of base path', () => {
-      const value = 'https://example.org/sites/community/viewtopic.php?t=5'
+      const value = 'https://example.org/sites/community/topic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
         scheme: 'https',
@@ -16850,7 +16848,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should find a base with eight segments of base path', () => {
-      const value = 'https://example.org/a/b/c/d/e/f/g/h/viewtopic.php?t=5'
+      const value = 'https://example.org/a/b/c/d/e/f/g/h/topic.php?t=5'
       const expected: ReadValues<typeof topicBoards> = {
         topicId: '5',
         scheme: 'https',
@@ -16863,13 +16861,13 @@ describe('defineTable', () => {
     })
 
     itBoth('should return undefined for a base of nine segments', () => {
-      const value = 'https://example.org/a/b/c/d/e/f/g/h/i/viewtopic.php?t=5'
+      const value = 'https://example.org/a/b/c/d/e/f/g/h/i/topic.php?t=5'
 
       expect(topicBoards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
 
     itBoth('should find a base with a port', () => {
-      const value = 'https://example.org:8080/community/viewtopic.php?t=5'
+      const value = 'https://example.org:8080/community/topic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
         scheme: 'https',
@@ -16882,7 +16880,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should return a base path with an escape as the URL writes it', () => {
-      const value = 'https://example.org/%7Ealice/viewtopic.php?t=5'
+      const value = 'https://example.org/%7Ealice/topic.php?t=5'
       const expected: ReadValues<typeof boards> = {
         topicId: '5',
         scheme: 'https',
@@ -16928,7 +16926,7 @@ describe('defineTable', () => {
     itBoth(
       'should read a row with fixed text under a longer root written before a row of an open tail alone',
       () => {
-        const value = 'https://example.org/community/viewtopic.php?t=5'
+        const value = 'https://example.org/community/topic.php?t=5'
         const expected = 'topic'
         const match = openBoards.readUrl(value, anyHostOptions)
 
@@ -17026,7 +17024,7 @@ describe('defineTable', () => {
 
     itBoth('should build a URL under the base it finds from the values read', () => {
       const value = 'https://example.org/community/topic/5'
-      const expected = 'https://example.org/community/viewtopic.php?t=5'
+      const expected = 'https://example.org/community/topic.php?t=5'
       const match = boards.readUrl(value, anyHostOptions)
       const topicUrl = boards.forSite(value)?.buildUrl('topic', match?.values)
 
@@ -17034,7 +17032,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should return undefined for a value its check refuses under every base', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=latest'
+      const value = 'https://example.org/community/topic.php?t=latest'
 
       expect(topicBoards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
@@ -17058,13 +17056,13 @@ describe('defineTable', () => {
     })
 
     itBoth('should return undefined on a table without hosts read with no option', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=5'
+      const value = 'https://example.org/community/topic.php?t=5'
 
       expect(boards.readUrl(value)).toBeUndefined()
     })
 
     itBoth('should return undefined on a table without hosts read with the option off', () => {
-      const value = 'https://example.org/community/viewtopic.php?t=5'
+      const value = 'https://example.org/community/topic.php?t=5'
       const options = { isAnyHost: false }
 
       expect(boards.readUrl(value, options)).toBeUndefined()
@@ -17094,7 +17092,7 @@ describe('defineTable', () => {
     })
 
     itBoth('should try the bases of a path of 20,000 segments', () => {
-      const value = `https://example.org${'/segment'.repeat(20000)}/viewtopic.php?t=5`
+      const value = `https://example.org${'/segment'.repeat(20000)}/topic.php?t=5`
 
       expect(boards.readUrl(value, anyHostOptions)).toBeUndefined()
     })
@@ -17112,10 +17110,8 @@ describe('defineTable', () => {
     })
 
     itBoth('should read a raw base as the URL spells it', () => {
-      const table = defineTable([
-        { key: 'topic', main: 'https://{host}{/base*}/viewtopic.php?t={id}' },
-      ])
-      const value = 'https://forum.example.com/My%20Forum/viewtopic.php?t=1'
+      const table = defineTable([{ key: 'topic', main: 'https://{host}{/base*}/topic.php?t={id}' }])
+      const value = 'https://forum.example.com/My%20Forum/topic.php?t=1'
       const expected: UrlRawValues = { host: 'forum.example.com', base: ['My%20Forum'], id: '1' }
       const match = table.readUrl(value, anyHostOptions)
 
@@ -17123,10 +17119,8 @@ describe('defineTable', () => {
     })
 
     itBoth('should read no base for a URL whose path has none', () => {
-      const table = defineTable([
-        { key: 'topic', main: 'https://{host}{/base*}/viewtopic.php?t={id}' },
-      ])
-      const value = 'https://forum.example.com/viewtopic.php?t=1'
+      const table = defineTable([{ key: 'topic', main: 'https://{host}{/base*}/topic.php?t={id}' }])
+      const value = 'https://forum.example.com/topic.php?t=1'
       const expected = ['host', 'id']
       const match = table.readUrl(value, anyHostOptions)
       const names = Object.keys(match?.values ?? {}).sort((left, right) =>
@@ -17138,10 +17132,10 @@ describe('defineTable', () => {
 
     itBoth('should read a URL without a base as no lenient match under the slash run mark', () => {
       const table = defineTable(
-        [{ key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={id}' }],
+        [{ key: 'topic', main: '{scheme}://{host}{/base*}/topic.php?t={id}' }],
         { lenient: { slashRun: true } },
       )
-      const value = 'https://forum.example.com/viewtopic.php?t=1'
+      const value = 'https://forum.example.com/topic.php?t=1'
       const match = table.readUrl(value, anyHostOptions)
 
       expect(match?.isLenientMatch).toBe(false)
@@ -17160,10 +17154,10 @@ describe('defineTable', () => {
 
     it('should read fixed text behind a value of a row without a base before a base', () => {
       const table = defineTable([
-        { key: 'section', main: '{scheme}://{host}/{section}/viewtopic.php' },
-        { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php' },
+        { key: 'section', main: '{scheme}://{host}/{section}/topic.php' },
+        { key: 'topic', main: '{scheme}://{host}{/base*}/topic.php' },
       ])
-      const value = 'https://example.org/forum/viewtopic.php'
+      const value = 'https://example.org/forum/topic.php'
       const expected = 'section'
       const match = table.readUrl(value, anyHostOptions)
 
@@ -17172,13 +17166,13 @@ describe('defineTable', () => {
 
     it('should read a row of values alone with no base where only a row without a base writes the text', () => {
       const table = defineTable([
-        { key: 'topic', main: '{scheme}://{host}/viewtopic.php' },
+        { key: 'topic', main: '{scheme}://{host}/topic.php' },
         { key: 'page', main: '{scheme}://{host}{/base*}{/path*}' },
       ])
-      const value = 'https://example.org/forum/viewtopic.php'
+      const value = 'https://example.org/forum/topic.php'
       const values = table.readUrl(value, anyHostOptions)?.values
       const expected: typeof values = {
-        path: ['forum', 'viewtopic.php'],
+        path: ['forum', 'topic.php'],
         scheme: 'https',
         host: 'example.org',
       }
@@ -17187,10 +17181,8 @@ describe('defineTable', () => {
     })
 
     itBoth('should read a base into raw values as the URL writes it', () => {
-      const table = defineTable([
-        { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
-      ])
-      const value = 'https://example.org/caf%C3%A9/viewtopic.php?t=5'
+      const table = defineTable([{ key: 'topic', main: '{scheme}://{host}{/base*}/topic.php{?t}' }])
+      const value = 'https://example.org/caf%C3%A9/topic.php?t=5'
       const expected = ['caf%C3%A9']
       const rawValues = table.readUrl(value, anyHostOptions)?.rawValues
 
@@ -17199,12 +17191,12 @@ describe('defineTable', () => {
 
     itBoth('should keep the base of a match apart from the next table reading the same URL', () => {
       const topics = defineTable([
-        { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
+        { key: 'topic', main: '{scheme}://{host}{/base*}/topic.php{?t}' },
       ])
       const threads = defineTable([
-        { key: 'thread', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
+        { key: 'thread', main: '{scheme}://{host}{/base*}/topic.php{?t}' },
       ])
-      const value = 'https://example.org/forum/viewtopic.php?t=5'
+      const value = 'https://example.org/forum/topic.php?t=5'
       const expected = ['forum']
       const topicMatch = topics.readUrl(value, anyHostOptions)
       const topicBase = topicMatch?.values.base as Array<string>
@@ -17222,10 +17214,8 @@ describe('defineTable', () => {
     })
 
     itBoth('should keep the base of a match apart from the next read of the same URL', () => {
-      const table = defineTable([
-        { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php{?t}' },
-      ])
-      const value = 'https://example.org/forum/viewtopic.php?t=5'
+      const table = defineTable([{ key: 'topic', main: '{scheme}://{host}{/base*}/topic.php{?t}' }])
+      const value = 'https://example.org/forum/topic.php?t=5'
       const expected = ['forum']
       const firstMatch = table.readUrl(value, anyHostOptions)
       const firstBase = firstMatch?.values.base as Array<string>
@@ -17289,22 +17279,22 @@ describe('defineTable', () => {
     const forums = defineTable([
       {
         key: 'topic',
-        main: '{scheme}://{host}{/base*}/viewtopic.php?t={topic}',
+        main: '{scheme}://{host}{/base*}/topic.php?t={topic}',
         aliases: ['{scheme}://{host}{/base*}/index.php?topic={topic}'],
       },
     ])
     const communityBase: UrlMainOptions = { base: '/community' }
 
     it('should write an alias as the main URL on its own host', () => {
-      const value = 'https://mastodon.social/users/alice'
-      const expected = 'https://mastodon.social/@alice'
+      const value = 'https://social.example.org/users/alice'
+      const expected = 'https://social.example.org/@alice'
 
       expect(profiles.getMainUrl(value, anyHostOptions)).toBe(expected)
     })
 
     it('should write the scheme the main URL writes', () => {
-      const value = 'http://mastodon.social/@alice'
-      const expected = 'https://mastodon.social/@alice'
+      const value = 'http://social.example.org/@alice'
+      const expected = 'https://social.example.org/@alice'
 
       expect(profiles.getMainUrl(value, anyHostOptions)).toBe(expected)
     })
@@ -17317,21 +17307,21 @@ describe('defineTable', () => {
     })
 
     it('should return a main URL as itself', () => {
-      const value = 'https://mastodon.social/@alice'
+      const value = 'https://social.example.org/@alice'
 
       expect(profiles.getMainUrl(value, anyHostOptions)).toBe(value)
     })
 
     itBoth('should keep the base as the URL spells it', () => {
       const value = 'https://example.org/Community/index.php?topic=42'
-      const expected = 'https://example.org/Community/viewtopic.php?t=42'
+      const expected = 'https://example.org/Community/topic.php?t=42'
 
       expect(forums.getMainUrl(value, communityBase)).toBe(expected)
     })
 
     itBoth('should keep the scheme of the URL where the main URL writes it', () => {
       const value = 'http://example.org/community/index.php?topic=42'
-      const expected = 'http://example.org/community/viewtopic.php?t=42'
+      const expected = 'http://example.org/community/topic.php?t=42'
 
       expect(forums.getMainUrl(value, anyHostOptions)).toBe(expected)
     })
@@ -17346,7 +17336,7 @@ describe('defineTable', () => {
     itBoth('should write the main URL strictly under a base', () => {
       const value = 'https://example.org/Community/index.php?topic=a:b'
       const options: UrlMainOptions = { ...communityBase, ...strict }
-      const expected = 'https://example.org/Community/viewtopic.php?t=a%3Ab'
+      const expected = 'https://example.org/Community/topic.php?t=a%3Ab'
 
       expect(forums.getMainUrl(value, options)).toBe(expected)
     })
@@ -17369,9 +17359,9 @@ describe('defineTable', () => {
     it('should return undefined for a main URL on a host of its own', () => {
       const table = defineTable([
         {
-          key: 'subreddit',
-          main: 'https://www.reddit.com/r/{subreddit}',
-          aliases: ['https://{host}/r/{subreddit}'],
+          key: 'section',
+          main: 'https://www.example.org/r/{section}',
+          aliases: ['https://{host}/r/{section}'],
         },
       ])
       const value = 'https://old.example.com/r/news'
@@ -17403,13 +17393,13 @@ describe('defineTable', () => {
     })
 
     it('should return undefined for a URL with credentials', () => {
-      const value = 'https://user:secret@mastodon.social/users/alice'
+      const value = 'https://user:secret@social.example.org/users/alice'
 
       expect(profiles.getMainUrl(value, anyHostOptions)).toBeUndefined()
     })
 
     it('should return undefined without the option', () => {
-      const value = 'https://mastodon.social/users/alice'
+      const value = 'https://social.example.org/users/alice'
 
       expect(profiles.getMainUrl(value)).toBeUndefined()
     })

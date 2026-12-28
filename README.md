@@ -128,11 +128,11 @@ A row whose host is one placeholder can read software that runs on many sites, s
 
 ```typescript
 const forums = defineTable([
-  { key: 'topic', main: '{scheme}://{host}{/base*}/viewtopic.php?t={topic}' },
+  { key: 'topic', main: '{scheme}://{host}{/base*}/topic.php?t={topic}' },
   { key: 'forum', main: '{scheme}://{host}{/base*}/feed.php' },
 ])
 
-forums.readUrl('https://example.org/community/viewtopic.php?t=42', { isAnyHost: true })
+forums.readUrl('https://example.org/community/topic.php?t=42', { isAnyHost: true })
 // {
 //   key: 'topic',
 //   values: {
@@ -147,8 +147,8 @@ forums.readUrl('https://example.org/community/viewtopic.php?t=42', { isAnyHost: 
 //   isLenientMatch: false,
 // }
 
-forums.getMainUrl('https://example.org/community/viewtopic.php?t=%34%32', { isAnyHost: true })
-// 'https://example.org/community/viewtopic.php?t=42'
+forums.getMainUrl('https://example.org/community/topic.php?t=%34%32', { isAnyHost: true })
+// 'https://example.org/community/topic.php?t=42'
 
 const site = forums.forSite('https://example.org/community/')
 
@@ -211,7 +211,7 @@ A template is a full URL written in the [RFC 6570](https://www.rfc-editor.org/rf
 | `{/name*}` | One or more path segments | `https://example.com/docs{/path*}` |
 | `{?a,b}` | Query names a URL may carry, on a URL with no query | `https://example.com/feed{?page,limit}` |
 | `{&a,b}` | The same, behind a query the template writes | `https://example.com/feed?alt=rss{&page}` |
-| `?name{id}` | A value inside the name of a flag, a pair with no value | `https://example.com/spip.php?article{id}` |
+| `?name{id}` | A value inside the name of a flag, a pair with no value | `https://example.com/page.php?article{id}` |
 | `{?name*}` | Every pair no other part of the template names, as a map, or `{&name*}` behind a query the template writes | `https://example.com/search{?q,query*}` |
 | `{name}` as the scheme | The URL's scheme | `{scheme}://example.com/feed` |
 | `{name}` as the whole host | A host the table lists | `{scheme}://{host}/feed` |
@@ -222,7 +222,7 @@ A template is a full URL written in the [RFC 6570](https://www.rfc-editor.org/rf
 | `{+name}` | At the end of a template with no query or fragment, the rest of the URL | `https://example.com/proxy/{+url}` |
 | `{#name}` | The whole fragment as written, at the end of a template | `https://example.com/{page}{#section}` |
 
-A placeholder's job in the scheme, the host and the query comes from where it sits, so any name works there, as `{?extra*}` for a passed query, and a name like `host` in the path is an ordinary value. `base` and `tail` are the two keywords: `{/base*}` goes only right behind the host and `{/tail*}` only at the end of the path, and a template that writes either name anywhere else throws. `{/tail*}` reads whatever follows without returning it as a value, so a URL with segments behind the tail is never exact and gets no main URL. An alias whose main URL has no `{/tail*}` drops the tail, as it drops any value the main URL does not write, so `/app/{id}{/tail*}` under the main `/app/{id}` gives `/app/10` for `/app/10/Counter_Strike` and `/app/10/`.
+A placeholder's job in the scheme, the host and the query comes from where it sits, so any name works there, as `{?extra*}` for a passed query, and a name like `host` in the path is an ordinary value. `base` and `tail` are the two keywords: `{/base*}` goes only right behind the host and `{/tail*}` only at the end of the path, and a template that writes either name anywhere else throws. `{/tail*}` reads whatever follows without returning it as a value, so a URL with segments behind the tail is never exact and gets no main URL. An alias whose main URL has no `{/tail*}` drops the tail, as it drops any value the main URL does not write, so `/app/{id}{/tail*}` under the main `/app/{id}` gives `/app/10` for `/app/10/Some_Title` and `/app/10/`.
 
 <details>
 <summary>Values, lists and maps</summary>
