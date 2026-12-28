@@ -64,7 +64,7 @@ const takenVerdicts: Array<GateVerdict> = ['taken', 'markTaken']
 
 const fixedPathTextRegex = /[^/]/
 
-// Whether the path behind the base holds fixed text, as `viewtopic.php`, which shows where the
+// Whether the path behind the base holds fixed text, as `topic.php`, which shows where the
 // base ends. A path of values alone fits behind a base of any length.
 const hasFixedPath = (parsed: ParsedTemplate): boolean => {
   return fixedPathTextRegex.test(parsed.path.replace(placeholderRegex, ''))
@@ -605,7 +605,7 @@ export const createReads = <Row extends UrlRow>(
       return readBehind(false, baseLength)
     }
 
-    // A row of values alone reads `/forum/viewtopic.php` with no base, as a user in a group, so
+    // A row of values alone reads `/forum/topic.php` with no base, as a user in a group, so
     // the bases a row with fixed text reads the URL under go first, each list shortest first.
     for (const baseLength of baseLengths) {
       const rooted = readBehind(true, baseLength) ? readBehind(false, baseLength) : undefined
