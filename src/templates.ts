@@ -269,6 +269,7 @@ const reservedRegex = /\{\+([\w-]+)\}/g
 const listSplitRegex = /\{\/(?<list>[\w-]+)\*\}\/\{\+(?<reserved>[\w-]+)\}/
 // The whole fragment as one value, which ends a template: `{#section}`.
 const fragmentSuffixRegex = /\{#([\w-]+)\}$/
+const lastSlashesRegex = /\/+$/
 const wholePlaceholderRegex = /^\{([\w-]+)\}$/
 
 // The characters that end a host in a URL.
@@ -550,6 +551,19 @@ export const toRegexSource = ({
     })
   }
 
+  // The fixed text up to a segment of several values. A value whose pattern takes a slash can start
+  // inside the run in front of it, so only the end of a run, under two lengths of a segment, is
+  // given back a slash at a time. The slashes before that are taken a whole length at once.
+  const toSegmentHead = (literal: string, maxLength: number): string => {
+    if (!isSlashRun) {
+      return toLiteral(literal)
+    }
+
+    const front = toLiteral(literal.replace(lastSlashesRegex, ''))
+
+    return `${front}(?:/{${maxLength}})*(?!/{${2 * maxLength}})/+`
+  }
+
   // Fixed text as a pattern, at its place among the pieces.
   const toFixedPiece = (piece: string, index: number): string => {
     const firstSlash = piece.indexOf('/')
@@ -565,10 +579,7 @@ export const toRegexSource = ({
       return `${closing}${toLiteral(rest)}`
     }
 
-    // A value whose pattern takes a slash can start inside a run, so the run gives back slashes, but
-    // fewer than a segment may hold, or a long run is read again from each of them.
-    const runEnd = isSlashRun ? `(?!/{${capture.segmentMaxLength}})` : ''
-    const head = `${toLiteral(rest.slice(0, slash + 1))}${runEnd}`
+    const head = toSegmentHead(rest.slice(0, slash + 1), capture.segmentMaxLength)
     const tail = toLiteral(rest.slice(slash + 1))
     const guard = toLengthGuard(capture.segmentMaxLength, '/')
 

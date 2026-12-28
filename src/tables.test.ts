@@ -8059,6 +8059,18 @@ describe('defineTable', () => {
       expect(table.readUrl(value)).toBeUndefined()
     })
 
+    it('should read nothing from 100 URLs of 400 kB of slashes in front of a segment that opens on digits', () => {
+      const table = defineTable([{ key: 'forum', main: 'https://example.com/{id}-{slug}' }], {
+        checks: { id: digitsRegex },
+        lenient: { slashRun: true },
+      })
+      const values = Array.from({ length: 100 }, (_item, index) => {
+        return `https://example.com${'/'.repeat(400000)}q${index}`
+      })
+
+      expect(values.filter((value) => table.readUrl(value))).toHaveLength(0)
+    })
+
     it('should read a reserved value behind a fixed doubled slash in front of another value', () => {
       const table = defineTable([{ key: 'diff', main: 'https://example.com//{+from}-{to}' }], {
         lenient: { slashRun: true },
