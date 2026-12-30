@@ -1,4 +1,12 @@
-import { escapeRegex, isAnyOf, isFunction, isHostOf, isString, parseUrl } from 'trousse'
+import {
+  escapeRegex,
+  getParentDomains,
+  isAnyOf,
+  isFunction,
+  isHostOf,
+  isString,
+  parseUrl,
+} from 'trousse'
 import type { UrlHostCheck, UrlTableOptions } from '../types.js'
 import {
   caseFreeEscapeRegex,
@@ -105,19 +113,7 @@ export const isListedIn = (value: string, entries: Array<HostEntry> = []): boole
 // The host or its nearest parent domain an entry lists, tried as `a.b.example.com`, then
 // `b.example.com`, `example.com` and `com`.
 export const getListedDomain = (host: string, entries?: Array<HostEntry>): string | undefined => {
-  let start = 0
-
-  while (start !== -1) {
-    const domain = host.slice(start)
-
-    if (isListedIn(domain, entries)) {
-      return domain
-    }
-
-    const dot = host.indexOf('.', start)
-
-    start = dot === -1 ? -1 : dot + 1
-  }
+  return [host, ...getParentDomains(host)].find((domain) => isListedIn(domain, entries))
 }
 
 // Whether a table reads a host it writes or lists with or without `www` in front.

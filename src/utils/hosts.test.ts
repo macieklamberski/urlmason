@@ -1,6 +1,28 @@
 import { describe, expect, it } from 'bun:test'
 import type { UrlTableOptions } from '../types.js'
-import { isListedHost } from './hosts.js'
+import { getListedDomain, isListedHost } from './hosts.js'
+
+describe('getListedDomain', () => {
+  it('should return the nearest listed parent of a host', () => {
+    const entries = ['example.com', 'b.example.com']
+
+    expect(getListedDomain('a.b.example.com', entries)).toBe('b.example.com')
+  })
+
+  it('should return a listed host itself', () => {
+    expect(getListedDomain('example.com', ['example.com'])).toBe('example.com')
+  })
+
+  it('should return undefined for a host with no listed parent', () => {
+    expect(getListedDomain('a.example.org', ['example.com'])).toBeUndefined()
+  })
+
+  it('should return the listed domain of a host of 200,000 labels', () => {
+    const value = `${'a.'.repeat(200000)}example.com`
+
+    expect(getListedDomain(value, ['example.com'])).toBe('example.com')
+  })
+})
 
 describe('isListedHost', () => {
   it('should answer two hosts asked in turn on one table', () => {
