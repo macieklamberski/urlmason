@@ -4,23 +4,31 @@ import { getListedDomain, isListedHost } from './hosts.js'
 
 describe('getListedDomain', () => {
   it('should return the nearest listed parent of a host', () => {
+    const value = 'a.b.example.com'
     const entries = ['example.com', 'b.example.com']
+    const expected = 'b.example.com'
 
-    expect(getListedDomain('a.b.example.com', entries)).toBe('b.example.com')
+    expect(getListedDomain(value, entries)).toBe(expected)
   })
 
   it('should return a listed host itself', () => {
-    expect(getListedDomain('example.com', ['example.com'])).toBe('example.com')
+    const value = 'example.com'
+    const expected = 'example.com'
+
+    expect(getListedDomain(value, ['example.com'])).toBe(expected)
   })
 
   it('should return undefined for a host with no listed parent', () => {
-    expect(getListedDomain('a.example.org', ['example.com'])).toBeUndefined()
+    const value = 'a.example.org'
+
+    expect(getListedDomain(value, ['example.com'])).toBeUndefined()
   })
 
   it('should return the listed domain of a host of 200,000 labels', () => {
     const value = `${'a.'.repeat(200000)}example.com`
+    const expected = 'example.com'
 
-    expect(getListedDomain(value, ['example.com'])).toBe('example.com')
+    expect(getListedDomain(value, ['example.com'])).toBe(expected)
   })
 })
 
