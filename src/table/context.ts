@@ -1,5 +1,4 @@
 import type { CompiledPairs, PairsPart, PartPairs } from '../pairs.js'
-import type { CheckNames } from '../rules.js'
 import type { ParsedTemplate, ReadMatches, TemplatePart, TemplateRead } from '../templates.js'
 import type {
   UrlEncoding,
@@ -197,9 +196,6 @@ export type TableParts<Key extends string, Row> = {
     options: UrlWriteOptions | undefined,
     origin: ReadOrigin,
   ) => string | undefined
-  // The names the row checks and the value case mark give, checked on the table given, not a
-  // stand-in.
-  checkNames: CheckNames
   findHiddenRows: () => Array<UrlHiddenRow<Row>>
 }
 
