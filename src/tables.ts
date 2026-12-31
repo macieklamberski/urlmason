@@ -266,8 +266,6 @@ const compileRowTemplate = ({
   lenient,
   originNames,
 }: RowTemplateOptions): RowTemplate => {
-  validateRowTemplate({ built, row, options, checks, rowChecks, lenient })
-
   const { checks: givenRowChecks, lenient: rowLenient } = row
   const hasBase = built.path.startsWith(basePlaceholder)
   const parsed = toOwnTemplate(built)
@@ -1291,27 +1289,6 @@ const createTable = <const Row extends UrlRow>({
   })
   const compiled = compiledRows.flat()
 
-  const namedTemplates = compiled.map((template) => {
-    return {
-      key: rows[template.rowIndex].key,
-      names: template.names,
-      optionalNames: toOptionalNames(template.pairs),
-      passedNames: toPassedNames(template.pairs),
-    }
-  })
-
-  validateListNames(namedTemplates)
-
-  const checkNames = toCheckNames(
-    rows,
-    compiled.map((template) => ({
-      rowIndex: template.rowIndex,
-      checkNames: template.checkNames,
-      reservedNames: template.reservedValueNames,
-    })),
-    lenient,
-  )
-
   // Rows are read in the order written. Inside a row, a template without an open end is read
   // before one with it, and of two with one the deeper first. Then the one that writes more query
   // parameters and flags, then one with a fragment, then the one with more fixed text.
@@ -1564,7 +1541,6 @@ const createTable = <const Row extends UrlRow>({
       isOwnHost,
       forSite,
     },
-    checkNames,
     readStandIn: readOwn,
     getStandInMainUrl: writeOwnMainUrl,
     findHiddenRows,
